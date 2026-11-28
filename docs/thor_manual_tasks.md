@@ -1,7 +1,12 @@
 # Thor Manual Tasks
 
 > Tasks that require Chuck's manual intervention.
-> Updated: 2026-11-15 (cleanup pass — items 2/3/4/5/8/9/10 verified done or
+> Updated: 2026-11-28 (Phase 16a pre-work added — generate + install SSH
+> keypairs on laptop + Mac Studio on both servers BEFORE Phase 16; Phase 16
+> rewritten for headless safety — cloud-init drop-in trap, ufw v4+v6 rules
+> incl. the router ULA prefix, 10-min auto-rollback watchdog; D4 resolved:
+> single /22 segment)
+> Prior: 2026-11-15 (cleanup pass — items 2/3/4/5/8/9/10 verified done or
 > superseded against the live system; only #12 SSH hardening remains open)
 > Prior: 2026-11-06 (Phase 16 added — SSH hardening on thor, LAN session
 > only; Tailscale plan dropped in favor of router OpenVPN)
@@ -307,42 +312,136 @@ Validation:
 
 ---
 
-## Phase 16 - SSH Hardening on Thor (LAN session only — do when at home)
+## Phase 16a - SSH keypairs: laptop + Mac Studio → thor + matrix (PRE-WORK — do before Phase 16)
+
+> **WHY:** Phase 16 turns off password SSH on thor. Both servers are
+> headless — a working key is the lifeline. Thor's
+> `~/.ssh/authorized_keys` is **empty (0 bytes, verified 2026-11-28)** and
+> chuck logs in by password today, so this must land and be **verified**
+> before any sshd/ufw change. Zero-risk: nothing is removed or changed,
+> only a key line is added. Do it from each machine over the LAN
+> (Wi-Fi/Ethernet at home).
+
+**Key registry (fill in as each lands):**
+
+| Machine | Key file | Comment | Installed on | Verified key-only |
+|---|---|---|---|---|
+| laptop | `~/.ssh/id_ed25519` | `chuck-laptop` | thor + matrix | ☐ |
+| Mac Studio | `~/.ssh/id_ed25519` | `chuck-studio` | thor + matrix | ☐ |
+
+```text
+MANUAL TASK FOR CHUCK (on the LAPTOP first, then repeat on the MAC STUDIO):
+Reason:
+Generate a dedicated SSH keypair on each client machine and install it on
+both servers (thor 192.168.4.54 + matrix 192.168.4.55), so key auth is the
+verified lifeline before Phase 16 disables password auth.
+Command:
+1. Generate a key if none exists (on the laptop, then the studio):
+   `ssh-keygen -t ed25519 -f ~/.ssh/id_ed25519 -C "chuck-laptop"`
+   (studio: `-C "chuck-studio"`).
+   - If a keypair already exists and you're happy with it, reuse it —
+     just make the comment identify the machine:
+     `ssh-keygen -c -C "chuck-laptop" -f ~/.ssh/id_ed25519`
+   - Passphrase: none — matches the existing thor `id_ed25519_matrix`
+     convention (LAN-only key, low value if the laptop is stolen; an
+     attacker would need LAN access anyway). Use a passphrase if you
+     prefer — just make sure you can type it at 2am.
+2. Install on BOTH servers (password prompt expected — that's today's auth):
+   `ssh-copy-id -i ~/.ssh/id_ed25519.pub chuck@192.168.4.54`
+   `ssh-copy-id -i ~/.ssh/id_ed25519.pub chuck@192.168.4.55`
+   (no ssh-copy-id? `cat ~/.ssh/id_ed25519.pub | ssh chuck@192.168.4.54
+   'mkdir -p ~/.ssh && chmod 700 ~/.ssh && cat >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys'`)
+3. VERIFY key-only login in a NEW terminal (old session stays open):
+   `ssh -o PasswordAuthentication=no -i ~/.ssh/id_ed25519 chuck@192.168.4.54`
+   `ssh -o PasswordAuthentication=no -i ~/.ssh/id_ed25519 chuck@192.168.4.55`
+   Optional convenience: `~/.ssh/config` entries
+   (`Host thor` / `HostName 192.168.4.54` / `User chuck` /
+   `IdentityFile ~/.ssh/id_ed25519` / `IdentitiesOnly yes`, same for matrix).
+4. Confirm the key landed with the machine-identifying comment:
+   `ssh chuck@192.168.4.54 'tail -n 3 ~/.ssh/authorized_keys'`
+   (expect the `chuck-laptop` / `chuck-studio` comment) — tick the
+   registry table above.
+Expected impact:
+Adds one line to authorized_keys on each server per machine. Password auth
+still works — nothing is removed. Zero-risk.
+Rollback:
+Remove the added line from ~/.ssh/authorized_keys on the server(s).
+Validation:
+- key-only session succeeds on BOTH servers from BOTH machines
+- password auth still works (unchanged until Phase 16)
+```
+
+---
+
+## Phase 16 - SSH Hardening + ufw on Thor (LAN session only — do when at home)
 
 > **WHEN:** Next time at home, from a **LAN session** (Wi-Fi/Ethernet on the
-> home network) — **not via the router OpenVPN**. Remote access currently
-> rides the router's OpenVPN, so a lockout mid-change would kill the only
-> remote path. Full context: `security_todo.md` Phase 5 (SSH baseline F9 +
-> ufw allow-list).
+> home network) — **not via the router OpenVPN** (`10.8.0.2` is NOT in the
+> ufw allow-list). Remote access currently rides the router's OpenVPN, so a
+> lockout mid-change would kill the only remote path. Full context:
+> `security_todo.md` Phase 5 (SSH baseline F9 + ufw allow-list).
+>
+> **⚠️ HEADLESS (2026-11-28):** thor has no monitor/KVM/IPMI/BMC (`ipmitool`
+> absent) — a lockout means physical re-cabling. Safety nets baked into the
+> steps below: (a) laptop key installed + verified in a fresh key-only
+> session FIRST (step 0), (b) keep a live session open the whole time
+> (established connections survive ufw enable), (c) a 10-minute
+> auto-rollback watchdog on ufw (step 4). Do step 0 on **both** servers
+> (thor + matrix) before touching sshd/ufw on either.
 
 ```text
 MANUAL TASK FOR CHUCK:
 Reason:
-Harden sshd on thor (key-only, no root login). The Tailscale plan was
-dropped 2026-11-06 in favor of the router's OpenVPN, so host sshd is the
-main remote entry point and should be defense-in-depth'd. Do it from a LAN
-session so a misstep can't lock out the only remote access path.
+Harden sshd on thor (key-only, no root login) + enable the ufw host
+firewall (single /22 LAN allow, v4 + v6). Tailscale was dropped 2026-11-06;
+host sshd is the main remote entry point. Do it from a LAN session so a
+misstep can't lock out the only remote access path.
 Command:
+0. KEY FIRST — PRE-WORK (Phase 16a, both client machines × both servers,
+   zero-risk): laptop + Mac Studio keypairs generated and installed on
+   thor + matrix, key-only login verified from each machine. If not done
+   yet, do Phase 16a NOW before continuing. Keep the old (password)
+   session open as the lifeline until the key-only session is verified.
 1. Baseline: `sshd -T | grep -iE '^(passwordauthentication|permitrootlogin|kbdinteractiveauthentication|pubkeyauthentication)'`
-2. Drop-in file in `/etc/ssh/sshd_config.d/` ensuring:
-   `passwordauthentication no`, `permitrootlogin no`,
-   `pubkeyauthentication yes` (check `sshd -t` BEFORE reload).
-3. Open a SECOND terminal and verify key auth works there before
-   closing the first session.
-4. (Same session, same LAN-only rule) optionally finish `security_todo.md`
-   Phase 5 ufw allow-list: default-deny + allow 192.168.4.0/24 and
-   192.168.5.0/24, then verify per that doc.
+2. sshd drop-in — ⚠️ CLOUD-INIT TRAP: `/etc/ssh/sshd_config.d/` contains
+   `50-cloud-init.conf` (27 bytes, almost certainly `PasswordAuthentication
+   yes`). sshd is first-match-wins in lexical order — a `99-*.conf` file
+   will NOT override it. Either edit `50-cloud-init.conf` in place
+   (yes -> no) or name the new drop-in `10-hardening.conf` (sorts first).
+   Ensure: `passwordauthentication no`, `permitrootlogin no`,
+   `pubkeyauthentication yes`. Check `sshd -t` BEFORE reload.
+3. `systemctl reload ssh` (reload, not restart — keeps this session).
+   Open a SECOND terminal, verify key auth works there BEFORE closing the
+   first session.
+4. ufw (security_todo.md Phase 5) — with auto-rollback watchdog:
+   sudo ufw default deny incoming
+   sudo ufw default allow outgoing
+   sudo ufw allow from 192.168.4.0/22              # home LAN v4 (DHCP .4–.7)
+   sudo ufw allow from fdc0:ae56:ce7f:49b5::/64    # home LAN v6 (router ULA)
+   nohup sudo bash -c 'sleep 600 && ufw disable' >/dev/null 2>&1 &
+   echo $! | sudo tee /tmp/ufw-watchdog.pid        # WATCHDOG: self-disables in 10 min
+   sudo ufw enable
+   (The v6 rule is REQUIRED: the current SSH session to thor rides IPv6 ULA
+   — ufw default-deny covers v6 too, so v4-only rules would break v6
+   reconnects.)
+5. Verify per security_todo.md Phase 5 (LAN v4 + v6, a .5.x device,
+   cellular negative test, `ss -tlnp` unchanged). Then kill the watchdog:
+   `sudo kill $(cat /tmp/ufw-watchdog.pid)`.
 Expected impact:
-Password ssh to thor stops working; key auth unchanged. Nothing changes
-for LAN sessions while working.
+Password ssh to thor stops working; key auth unchanged. ufw: only the home
+LAN (v4 /22 + v6 ULA) can reach thor; everything else denied. Nothing
+changes for LAN sessions while working.
 Rollback:
-Remove/revert the sshd drop-in + `systemctl reload ssh` (and
-`sudo ufw disable` if ufw was enabled).
+- ufw: `sudo ufw disable` (or do nothing — the watchdog self-disables
+  within 10 minutes)
+- sshd: revert the drop-in / `50-cloud-init.conf` change +
+  `systemctl reload ssh`
 Validation:
 - `sshd -T | grep -iE '^(passwordauthentication|permitrootlogin|pubkeyauthentication)'`
-  shows the hardened values
+  shows the hardened values (passwordauthentication no, permitrootlogin no)
 - fresh LAN session logs in with key; password login refused
-- (if ufw enabled) `sudo ufw status verbose` + LAN client still reaches Thor
+- `sudo ufw status verbose` shows the 2 allow rules; LAN client (v4 AND v6)
+  still reaches thor; cellular direct-connect to 192.168.4.54:3001 fails
 ```
 
 ---
@@ -485,7 +584,8 @@ Validation:
 | 9 | 14 | Skill runner Caddy routing | ✅ DONE — `siri.choukalos.com` `/siri/*` → skill-runner:8091 (verified 2026-11-15) |
 | 10 | 14 | Cloudflare tunnel (if needed) | ✅ RESOLVED — no extra routes needed; all public access on the existing 6 tunnel domains (verified 2026-11-15) |
 | 11 | 15 | Cloudflare cache rules: `/media/pipeline/dl/*` (siri) + `/files/*` (portal, 60s edge TTL) + purge stale video entry | Done — 2026-09-07 (verified: /files/* 60s revalidation; /dl/* DYNAMIC = bypass; T1 overwrite test passed) |
-| 12 | 16 | SSH hardening on thor (key-only, no root; optional ufw) | **OPEN** — High — **LAN session only (at home), not via OpenVPN** |
+| 12a | 16a | SSH keypairs: laptop + Mac Studio → thor + matrix (Phase 16 pre-work) | **OPEN** — High — zero-risk, do FIRST (LAN, from each machine) |
+| 12 | 16 | SSH hardening + ufw on thor (key-first, key-only ssh, /22 v4+v6 allow) | **OPEN** — High — **LAN session only (at home), not via OpenVPN; headless — follow the step-0 key + watchdog safety nets** |
 | 13 | 12 (file bridge) | Matrix 8189 → LAN-only (rebind/ufw on matrix after P12-A cutover is live) | ✅ DONE 2026-11-26 — validated from thor: LAN 200, external vantage timeout, public chain via bridge 200 + sha256 identical |
 | 14 | 6 | Install key-watch timers (one-time sudo: `sudo scripts/key-watch-install-timers.sh`) | ✅ DONE 2026-11-27 23:23 UTC — both timers active, first service run clean |
 | 15 | 6 | Post-absence log review (401s + spend + alerts) | **OPEN — habit** — ~2 min after any trip/absence (commands in the Phase 6 section above) |

@@ -7,7 +7,7 @@
 > removed), LAN exposure shrunk (all rebinds/mapping removals applied +
 > verified; `ss -tlnp` matches expected survivors; device-side confirmations
 > done from Mac Studio 2026-11-15). **Phase 7 DONE 2026-11-21** (docs sync —
-> see §5). Phase 5 not started (blocked on D4). **Phase 8 DONE 2026-11-28**
+> see §5). Phase 5 ready to execute (D4 fully resolved 2026-11-28 — single /22 segment, no guest network; execute from a LAN session). **Phase 8 DONE 2026-11-28**
 > (dedicated `internal-service` key — all 7 internal LLM consumers repointed
 > off the master key; master key now admin-only; 7 carrier containers
 > purged of the stale master via recreate; key-sync-check ALL IN SYNC). **Phase 6 DONE 2026-11-27** (monitoring
@@ -403,32 +403,39 @@ Defense in depth: even if a future service binds 0.0.0.0, only the home LAN
 gets in. (Cloudflare Tunnel is outbound from the caddy container — an inbound
 deny does **not** break it.)
 
+**Network topology (D4 resolved 2026-11-28, verified live):** single L2 segment —
+`enp3s0` = `192.168.4.54/22` (netmask 255.255.252.0; per chuck: DHCP pool spans
+`.4`–`.7`), gateway `192.168.4.1`. The old "two subnets" assumption
+(`.4.0/24` + `.5.0/24`) was wrong: `.5.x` devices (e.g. `192.168.5.100`,
+`.110`) ARP on the **same** `enp3s0` interface → no separate VLAN/gateway.
+One ufw rule covers the whole LAN.
+
 - [ ] SSH baseline (F9): `sshd -T | grep -iE '^(passwordauthentication|permitrootlogin|kbdinteractiveauthentication|pubkeyauthentication)'`
-  - [ ] ensure `passwordauthentication no`, `permitrootlogin no`, `pubkeyauthentication yes` (edit `/etc/ssh/sshd_config.d/`, `systemctl reload ssh`)
+  - [ ] **KEY FIRST pre-work (2026-11-28, `docs/thor_manual_tasks.md` Phase 16a):** `~/.ssh/authorized_keys` on thor is **empty (0 bytes)** — chuck logs in by password today. Generate dedicated keypairs on the **laptop** (`chuck-laptop`) and **Mac Studio** (`chuck-studio`), install both on thor + matrix (`192.168.4.55`), and verify key-only login from each machine BEFORE turning password auth off. Both servers are headless (no KVM/IPMI) — a lockout means re-cabling.
+  - [ ] ensure `passwordauthentication no`, `permitrootlogin no`, `pubkeyauthentication yes` (⚠️ `/etc/ssh/sshd_config.d/50-cloud-init.conf` exists — sshd is first-match-wins in lexical order, so edit it in place or name the new drop-in `10-*.conf`, not `99-*.conf`; `sshd -t` before `systemctl reload ssh`)
   - [ ] ⚠️ **LAN session only — do at home, not via the router OpenVPN.**
         Remote access currently rides the router's OpenVPN (Tailscale plan
         dropped 2026-11-06); a lockout mid-change would kill the only remote
         path. Tracked as a manual task in `docs/thor_manual_tasks.md`
-        (Phase 16).
-- [ ] ufw (draft — **discuss before executing**, see §6 open questions):
+        (Phase 16 — full copy-paste incl. headless safety nets).
+- [ ] ufw (rules settled 2026-11-28 — single /22 allow v4 + router-ULA allow v6; execute from a LAN session):
   ```bash
   sudo ufw default deny incoming
   sudo ufw default allow outgoing
-  sudo ufw allow from 192.168.4.0/24          # home LAN (Thor 192.168.4.54, Mac Studio, phones)
-  sudo ufw allow from 192.168.5.0/24          # second home subnet (Lego, Matrix, ...)
+  sudo ufw allow from 192.168.4.0/22            # home LAN v4: single /22 segment (DHCP .4–.7), GW 192.168.4.1
+  sudo ufw allow from fdc0:ae56:ce7f:49b5::/64  # home LAN v6: router ULA prefix — REQUIRED: SSH to thor rides IPv6 and ufw default-deny covers v6 too
   sudo ufw enable
   sudo ufw status verbose
   ```
   (The explicit `port 22` rule is subsumed by the subnet allows; keep a narrower SSH-only rule only if we decide SSH should be tighter than the rest.)
+  **Headless safety (2026-11-28 — no KVM/IPMI/BMC on thor):** laptop key verified in a fresh key-only session first (step 0, both servers); keep a live session open (established connections survive `ufw enable`); 10-min auto-rollback watchdog — `nohup sudo bash -c 'sleep 600 && ufw disable' >/dev/null 2>&1 & echo $! | sudo tee /tmp/ufw-watchdog.pid` — killed after verification. Full copy-paste: `docs/thor_manual_tasks.md` Phase 16.
 - [ ] Verify after enable (do NOT do this from a remote session that isn't on the LAN):
-  - [ ] LAN client can reach Thor (Open WebUI, SSH)
+  - [ ] LAN client (Mac Studio, `.4.x`) can reach Thor over **v4 and v6**: SSH, Grafana `:3001`, kanban board `:3000`, `llm.choukalos.com` / `siri.choukalos.com`
+  - [ ] `.5.x` device (e.g. `192.168.5.100`) reaches the same — proves the /22 covers the second DHCP range
   - [ ] public routes (tunnel) still work from cellular
-  - [ ] `ss -tlnp` unchanged (ufw doesn't rebind anything)
-- [ ] **Open discussion (D4):** home has two subnets — `192.168.4.0/24` (Thor `192.168.4.54`, Mac Studio) and `192.168.5.0/24` (Lego, Matrix, ...). Questions to settle before executing:
-  - [ ] Is `192.168.5.0/24` a separate VLAN/SSID with its own gateway? (If the router routes `.5 → .4`, the two subnet-allow rules above are sufficient — Thor's ufw only sees traffic addressed to Thor.)
-  - [ ] Which Thor services do `.5` devices legitimately need (Open WebUI `:3000`, Grafana `:3001`, presenton `:5000`, skill-runner `:8091`)? Anything else from `.5` can be denied after Phase 4 rebinding.
-  - [ ] Is there a guest network (third range)? If yes → default-deny covers it; confirm no guest device needs Thor.
-  - [ ] SSH: allow both subnets, or `192.168.4.0/24` only?
+  - [ ] `ss -tlnp` unchanged (ufw doesn't rebind anything) — expected set (2026-11-28): `0.0.0.0:{22,80,443}` + `192.168.4.54:{3000,3001,3306,4000,5000,6333,8081,8082,8091,8100,8101,9090,9091,9100}`
+  - [ ] Negative test (cellular): direct connect to `192.168.4.54:3001` fails (already NAT-blocked; ufw adds the host-level deny)
+- [x] **Guest network (D4, closed 2026-11-28):** none (chuck). An **IoT SSID** exists but is granted the **same DHCP range** (`.4`–`.7`, inside the /22) → IoT devices are indistinguishable from regular devices by IP, so no IP-based carve-out is possible or needed. Their traffic targets **Homebridge on Lego (`192.168.5.100`**, backup Athena `192.168.5.110`) — L2 peers in the same segment, no path through Thor. Residual (accepted): IoT devices could technically reach Thor's LAN-bound services above — trusted home LAN, low-value services, and they're already bound to `192.168.4.54`, not `0.0.0.0`.
 
 Rollback: `sudo ufw disable`.
 
@@ -663,7 +670,7 @@ intentional change — silent drift is the signal.
   - [x] record capture timestamp; refresh only via explicit `--update` flag (auto-refresh would defeat the diff)
         — verified: plain run is status-only, baseline mtime unchanged
 - [x] **Daily scan** `scripts/security-scan.sh` + `scripts/systemd/security-scan-daily.{service,timer}` (mirror the `backup-nas-daily` pattern; root service, ~00:30 UTC off-peak) — **built + verified 2026-11-27** (units NOT installed — deploy step 1):
-  - [x] **auth.log (last 24h):** failed passwords, invalid users, source IPs outside the known set (`10.8.0.2`, `192.168.4.0/24`, `192.168.5.0/24`) → anomaly
+  - [x] **auth.log (last 24h):** failed passwords, invalid users, source IPs outside the known set (`10.8.0.2`, `192.168.4.0/22` — single /22 segment, D4 resolved 2026-11-28; `security-scan.conf` updated) → anomaly
   - [x] **port diff:** `ss -tlnp` vs baseline → new or removed listener = anomaly (a new listener is the classic implant signature)
   - [x] **outbound connections:** ESTAB on SMTP ports (25/465/587) → immediate anomaly; new external peer IPs (excluding LAN + known CDN/Cloudflare ranges) → note
   - [x] **account/cron/timer drift:** new UID ≥ 1000 users, new crontabs, new timers → anomaly
@@ -1113,7 +1120,7 @@ rotation runbooks (MySQL, Qdrant, app keys).
 
 | # | Question | Notes |
 |---|---|---|
-| D4 | ufw rules for the two home subnets (`192.168.4.0/24` + `192.168.5.0/24`) | See Phase 5 discussion list — settle before executing |
+| D4 | ufw rules for the home LAN | **RESOLVED 2026-11-28** (chuck + live verification): single /22 segment (`192.168.4.0/22`, DHCP `.4`–`.7`, GW `192.168.4.1`) — one ufw allow rule. No guest network; IoT SSID shares the same DHCP range (indistinguishable by IP) and targets Homebridge on Lego, not Thor — accepted |
 | D7 | Alert delivery channel for Phase 10 anomalies | File + Grafana metric now, Siri/Shortcuts push later? See Phase 10 options (a/b/c) |
 | D8 | Vantage point for external black-box probes (Phase 11.2) | Must be **off-LAN** — self-hosted runners run on Thor, so a GitHub Actions workflow would need `ubuntu-latest` (not the self-hosted runner); options: (a) GitHub-hosted cron workflow (free, probe keys as GH secrets), (b) CF Workers cron trigger, (c) small VPS, (d) Mac Studio (unreliable — sleep/travel). Working recommendation: **(a)** |
 | D9 | WAF / rate-limiting posture on `api.choukalos.com` (Phase 11.3) | CF Managed Ruleset (OWASP Core) + rate limit — on/off + thresholds; block logs become a log source if on |

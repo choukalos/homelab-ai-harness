@@ -56,7 +56,7 @@ OBSERVATION_MODE="${OBSERVATION_MODE:-1}"
 BASELINE_STALE_DAYS="${BASELINE_STALE_DAYS:-30}"
 # Defaults if the conf is absent (or omits them).
 if [[ ${#KNOWN_IPS[@]} -eq 0 ]]; then
-  KNOWN_IPS=(10.8.0.2 192.168.4.0/24 192.168.5.0/24)
+  KNOWN_IPS=(10.8.0.2 192.168.4.0/22)  # home LAN: single /22 segment (D4 resolved 2026-11-28)
 fi
 if [[ ${#SMTP_PORTS[@]} -eq 0 ]]; then
   SMTP_PORTS=(25 465 587)
