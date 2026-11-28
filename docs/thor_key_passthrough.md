@@ -7,10 +7,8 @@
 > The 2 Matrix wrapper fixes (`pi` PATH + LAN base URL) are applied and
 > verified in the T4 run.
 > Contract of record (Matrix repo): `docs/matrix_key_passthrough.md`
-> Handoff: `thor_key_passthrough_handoff.md` (T1 transport, T2 key hygiene,
-> T3 caller intake, T4 verification)
-> Cross-ref: Matrix `docs/matrix_thor_contract.md` v1.6 (chosen transport is
-> recorded there once live — TODO 6)
+> Cross-ref: Matrix `docs/matrix_thor_contract.md` v1.7 §10 (chosen transport
+> recorded — LIVE 2026-11-28). Handoff doc retired 2026-11-28 (T4 CLOSED).
 
 ## 1. Purpose
 

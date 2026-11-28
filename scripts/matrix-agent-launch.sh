@@ -5,8 +5,8 @@
 # Contracts:
 #   - Matrix contract of record: docs/matrix_key_passthrough.md (Matrix repo)
 #   - Thor-side contract doc: docs/thor_key_passthrough.md (T1 transport,
-#     T2 hygiene, T3 intake). Closeout record: thor_key_passthrough_handoff.md
-#     (T4 CLOSED 2026-11-28 — all checks pass end-to-end).
+#     T2 hygiene, T3 intake; T4 CLOSED 2026-11-28 — all checks pass
+#     end-to-end; handoff doc retired 2026-11-28).
 #
 # T2 key hygiene (hard rules):
 #   * The key is taken from the MATRIX_CALLER_KEY env var or from stdin (line 1)
