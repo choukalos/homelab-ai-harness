@@ -714,8 +714,10 @@ Rollback: `systemctl disable --now security-scan-daily.timer` (+ weekly); script
 > **Scope of this build:** 11.0 (registry + lint), 11.2 (probes + canaries),
 > 11.3 DB state diff, 11.4 plausible block, 11.5 daily CVE cross-check, 11.6
 > (reporting + runbook). **Still open (marked below):** 11.1 tunnel layer,
-> 11.3 API anomaly detection / WAF / dependency scan, 11.4 content integrity /
-> read-only posture / Hugo pin, D8 off-LAN vantage, 11.5 monthly §9 process.
+> 11.2 off-LAN vantage (D8 decided 2026-11-28 — GitHub-hosted keyless
+> probes), 11.3 API anomaly detection / WAF (D9 decided 2026-11-28 — Detect +
+> auth-endpoint rate limit) / dependency scan, 11.4 content integrity /
+> read-only posture / Hugo pin, 11.5 monthly §9 process.
 
 **Current public surface (verified 2026-11-24 from `caddy/Caddyfile` + `docker ps`):**
 
@@ -795,7 +797,7 @@ Rollback: `systemctl disable --now security-scan-daily.timer` (+ weekly); script
 #### 11.2 — External black-box probes (per registry entry)
 
 - [x] `scripts/security-probe.sh` (or .py): per registry domain — TLS (protocol floor ≥1.2, cert expiry ≥14d), security headers (HSTS, X-Content-Type-Options, no version disclosure in `Server`/error pages), all registry `probes` (expected 200/401/404 per auth state), admin-route absence (`/ui/`, `/admin`, `/api/keys` → 404/401) — **built + verified 2026-11-27** as `scripts/security-surface-scan.sh` (+ `security-surface-scan.conf`): real read-only run — 17/17 registry probes OK (all auth-gate canaries hold), 8× TLSv1.3 (69d to expiry), headers per conf (HSTS `note` — CF terminates TLS — / X-Content-Type-Options `anomaly`), no Server version disclosure
-- [ ] **Must run from outside the LAN** — D8 (vantage point). Results → daily report (per-domain section) + `alerts.log` on any deviation — **partially built:** the per-domain report sections + `alerts.log` deviations are built and verified; the probes currently run from the host via public DNS (full public chain CF edge → tunnel → Caddy, except the external resolver) — the off-LAN vantage is a D8 follow-up
+- [ ] **Must run from outside the LAN — D8 (decided 2026-11-28):** GitHub-hosted cron workflow (`ubuntu-latest`, free tier) running the **keyless** probe set — all 401/404 negative canaries + TLS/headers/redirect checks, **zero secrets in GitHub** (the key-gated 200 probes stay on Thor, where the keys already live); a real off-LAN source (no self-interference with the D9 WAF/rate-limit) and probes keep running when Thor is down. Results → daily report (per-domain section) + `alerts.log` on any deviation — **partially built:** the per-domain report sections + `alerts.log` deviations are built and verified; the probes currently run from the host via public DNS (full public chain CF edge → tunnel → Caddy, except the external resolver) — the GitHub workflow + the probe script's `--keyless` mode flag are unbuilt
 - [x] **Negative-path canary (P0 semantics):** a probe that should 401/404 returning 200 unauthenticated is an **auth regression / leak**, not a probe failure → immediate alert (D7 channel) — **built + verified 2026-11-27**: a 4xx-expected probe answering 2xx is classified `critical` ("NEGATIVE CANARY FAILED … P0 per spec 11.2") and appended to `alerts.log` — proven with a synthetic registry (expected 404, got 200 → critical alert line)
 
 #### 11.3 — InvestHub deep-dive (public input + DB)
@@ -807,7 +809,7 @@ Highest-risk surface: public user input → Express → Prisma → MySQL. (Log s
   - [ ] **invest-hub-server logs:** SQL-error spikes (SQLi signature — distinct from the known LLM-SQL `1054` noise in mcp_mysql, different container + different signature), 5xx spikes per endpoint, JWT failures (invalid/expired bursts), payload-size outliers (abnormally large POST bodies)
   - [ ] note: HikariCP connection-leak warnings already appear in normal logs (2026-11-24) — baseline them as noise, don't alert on them
 - [x] **DB state diff** (weekly, `investorhub`): snapshot `information_schema` (tables, columns, users + privileges) → diff vs previous → **schema or privilege change = P0** (catches malicious DDL and accidental drift alike) — **built + verified 2026-11-27** as `scripts/security-surface-weekly.sh`: snapshot = tables + columns + the app user's `schema_privileges` (enumerating `mysql.user` needs a DBA account — out of scope for the app credential); any change = critical P0 (proven with a synthetic 3-line diff → `alerts.log`); real run captured the baseline (26 tables / 244 columns / 18 privilege rows) + a 7-day digest of the daily scans
-- [ ] **WAF / rate limiting (D9):** Cloudflare Managed Ruleset (OWASP Core) + per-domain rate limit on `api.choukalos.com` — decide on/off + thresholds; if on, CF WAF block logs become an extra 11.3 log source
+- [ ] **WAF / rate limiting (D9, decided 2026-11-28):** Cloudflare Managed Ruleset (OWASP Core) in **Detect mode** (log only — the flip to Block is a later decision from the observation data, matching the Phase 10 observe → tune → enforce cadence) + **rate limiting scoped to the auth endpoints only** (login/refresh on `api.choukalos.com`, ~10–20 req/min/IP — well above any human, well below a stuffing bot); no global per-IP limit for now. CF WAF detection/block logs become an extra 11.3 log source. Unbuilt (CF dashboard/API change — no code)
 - [ ] **Dependency scan** (weekly): `npm audit` + OSV on the invest-hub repo (currently ad-hoc per §9) → alert on new high/critical; results into the weekly digest
 
 #### 11.4 — Blog + Plausible integrity (read-only verification)
@@ -1104,6 +1106,7 @@ rotation runbooks (MySQL, Qdrant, app keys).
 | D1 | Dylan's MCP scope | **Full** — family trust = Chuck's level (all 10 MCP servers) |
 | D2 | Budget for chuck/dylan | **Unlimited** — family power users, no `max_budget` |
 | D3 | The 3 `default_user_id` keys | Investigated: **orphaned dashboard test keys** (F5) → confirm with Dylan → block → observe → delete |
+| D4 | ufw rules for the home LAN | **RESOLVED 2026-11-28** (chuck + live verification): single /22 segment (`192.168.4.0/22`, DHCP `.4`–`.7`, GW `192.168.4.1`) — one ufw allow rule. No guest network; IoT SSID shares the same DHCP range (indistinguishable by IP) and targets Homebridge on Lego, not Thor — accepted |
 | D5 | Dead `.env` keys | `LITELLM_PUBLIC_API_KEY` = dead → remove. `SIRI_API_KEY` + `HARNESS_API_KEY` = **in use** (CLI, open-webui) → keep. **2026-11-15:** `LITELLM_PUBLIC_API_KEY` removed (Phase 3); `HARNESS_API_KEY` removed same day (open-webui gone); `SIRI_API_KEY` stays |
 | D6 | `internal-service` key | **Yes** — formalized as Phase 8 |
 | D2b | Rate guardrails for chuck/dylan | **None** — family decision 2026-11-15 (Chuck: no rate limits on the public keys). Consistent with D2 (unlimited budget): the keys are family-only (Caddy gate, Phase 1), spend tracking is live (Phase 3) so abuse is visible, and power-user agent sessions (pi, parallel tool calls) can hit ~60 RPM — any cap would just cause false positives. |
@@ -1115,15 +1118,14 @@ rotation runbooks (MySQL, Qdrant, app keys).
 | D15 | File-bridge phasing (Phase 12) | **Agreed** (2026-11-24): P12-A public face (relays + `/media/files` migration) → P12-B MCP tools + registry → P12-C publish engine |
 | D16 | File-bridge naming (Phase 12) | **`mcp_filebridge`** (chuck, 2026-11-24) — "the bridge files cross between public and internal"; no collision with `mcp_filesystem`/`_readonly`. Alternatives considered: `mcp_filegate`, `mcp_fileport`, `mcp_fileedge` |
 | D17 | Key-management architecture (Phase 13) | **No new secrets manager** (chuck, 2026-11-26 — Vault/Infisical rejected: crown-jewel daemon, overkill for single-operator). Keep proxy-as-source-of-truth + `.env` bootstrap; fix the operations layer: one `.env`, `key rotate` (block → observe → delete), alias-based kanban capability map, generated key inventory. SOPS/at-rest stays a Phase 9 question |
+| D8 | Vantage point for external black-box probes (Phase 11.2) | **RESOLVED 2026-11-28 (chuck):** GitHub-hosted cron workflow (`ubuntu-latest`, free tier) running the **keyless** probe set — all 401/404 negative canaries + TLS/headers/redirect checks, **zero secrets in GitHub** (the key-gated 200 probes stay on Thor, where the keys already live). Real off-LAN source (no self-interference with the D9 WAF/rate-limit) + probes keep running when Thor is down. Unbuilt: the workflow + the probe script's `--keyless` mode flag |
+| D9 | WAF / rate-limiting posture on `api.choukalos.com` (Phase 11.3) | **RESOLVED 2026-11-28 (chuck):** OWASP Core Managed Ruleset in **Detect mode** (log only — the flip to Block is a later decision from the observation data, matching the Phase 10 observe → tune → enforce cadence) + **rate limiting scoped to the auth endpoints only** (login/refresh, ~10–20 req/min/IP — well above any human, well below a stuffing bot); no global per-IP limit for now. CF WAF detection/block logs become an extra 11.3 log source. Unbuilt (CF dashboard/API change — no code) |
 
 ### Open
 
 | # | Question | Notes |
 |---|---|---|
-| D4 | ufw rules for the home LAN | **RESOLVED 2026-11-28** (chuck + live verification): single /22 segment (`192.168.4.0/22`, DHCP `.4`–`.7`, GW `192.168.4.1`) — one ufw allow rule. No guest network; IoT SSID shares the same DHCP range (indistinguishable by IP) and targets Homebridge on Lego, not Thor — accepted |
 | D7 | Alert delivery channel for Phase 10 anomalies | File + Grafana metric now, Siri/Shortcuts push later? See Phase 10 options (a/b/c) |
-| D8 | Vantage point for external black-box probes (Phase 11.2) | Must be **off-LAN** — self-hosted runners run on Thor, so a GitHub Actions workflow would need `ubuntu-latest` (not the self-hosted runner); options: (a) GitHub-hosted cron workflow (free, probe keys as GH secrets), (b) CF Workers cron trigger, (c) small VPS, (d) Mac Studio (unreliable — sleep/travel). Working recommendation: **(a)** |
-| D9 | WAF / rate-limiting posture on `api.choukalos.com` (Phase 11.3) | CF Managed Ruleset (OWASP Core) + rate limit — on/off + thresholds; block logs become a log source if on |
 
 ---
 
