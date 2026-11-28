@@ -39,7 +39,7 @@ done (per-flow timeouts up to 2h; LiteLLM `timeout: 7200` set for this server).
 | `media_kill_job` | `DELETE /jobs/{id}` (sync) | Kill a **queued** job — frees its FIFO slot so the next queued job starts (M2, 2026-11-19). Running → refused (409, GPU work is never killed); terminal → idempotent no-op. Optional `client` tag scope (mismatch → 403). Returns `{job_id, killed, status, queue_position_freed?}` |
 | `media_queue_status` | `GET /health` (sync) | Queue summary (M3, 2026-11-19): `{ok, pending, running, queued, max_concurrent, max_queue_depth, queue: {counts, queued_jobs (FIFO: job_id/flow/client/created/waited_s), oldest_queued}, features}` — check before submitting (full queue → 503) and to estimate wait |
 
-**Film project store (Films B1, 2026-11-27 — `thor_films_handoff_nov27.md`):** NAS-durable film projects on the GPU host — a **sync** surface (no `job_id`, no queue, no `non_blocking`): the durable source of truth for film pre-production (assets, two-tier shotplan, storyboard pages, approval state), mirrored **append-only** to the NAS after every mutation (a NAS failure never fails a mutation — `nas_sync.pending` + hourly retry). Slugs: `^[a-z0-9_]{1,64}$` (400 otherwise; 409 if it exists). Project files live under `media_projects/<slug>/` on the GPU host (OUTSIDE the 14-day media_jobs sweep — the retention sweeper never touches them).
+**Film project store (Films B1, 2026-11-27):** NAS-durable film projects on the GPU host — a **sync** surface (no `job_id`, no queue, no `non_blocking`): the durable source of truth for film pre-production (assets, two-tier shotplan, storyboard pages, approval state), mirrored **append-only** to the NAS after every mutation (a NAS failure never fails a mutation — `nas_sync.pending` + hourly retry). Slugs: `^[a-z0-9_]{1,64}$` (400 otherwise; 409 if it exists). Project files live under `media_projects/<slug>/` on the GPU host (OUTSIDE the 14-day media_jobs sweep — the retention sweeper never touches them).
 
 | Tool | Pipeline endpoint | Purpose |
 |---|---|---|
@@ -54,8 +54,8 @@ done (per-flow timeouts up to 2h; LiteLLM `timeout: 7200` set for this server).
 
 No DELETE endpoint (`DELETE /projects/{slug}` → 405) — projects persist until the 14-day retention sweep.
 
-**Films handoff status** (`thor_films_handoff_nov27.md`, 2026-11-27): the handoff's
-"BLOCKED on matrix" header is **stale** — all matrix batches B1–B5 are live
+**Films closeout** (2026-11-27 handoff, retired 2026-11-28 — durable record is this
+README + the films plan): all matrix batches B1–B5 are live
 (pipeline `/health` `features`: `projects`, `storyboard-pages`, `animatic`,
 `extract-frame`, `assemble-grade`, `qc-montage`, `montage`, `lipsync`; the
 films plan `media-pipeline/films_plan_matrix.md` is CLOSED — B1 QA 35/35, B2
@@ -282,8 +282,7 @@ Verified end-to-end 2026-09-09: pipeline job payloads on Matrix now show
 
 ## History
 
-2026-11-28: **Films B1–B5 mcp_media tools** (`thor_films_handoff_nov27.md` —
-all matrix batches live; the handoff's "BLOCKED on matrix" header is stale —
+2026-11-28: **Films B1–B5 mcp_media tools** (all matrix batches live —
 the films plan `media-pipeline/films_plan_matrix.md` is CLOSED: B1 QA 35/35,
 B2 24/24 CPU + FLF2V GPU, B3 19/19, B4 gate PASS 9079 MiB + QA 23/23, B5
 22/22, final regression 26/26; contracts per the live pipeline + the shipped

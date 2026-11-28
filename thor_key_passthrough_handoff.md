@@ -3,18 +3,14 @@
 > **For:** the Thor agent (owner of the LiteLLM proxy + client-facing services,
 > `192.168.4.54`)
 > **From:** Matrix (GPU host) — 2026-11-27
-> **Status:** Matrix side READY (step 1 live, step 2 cutover scripted + gated).
-> Thor side: **T1–T3 DONE 2026-11-28** (commit `505f417` — restricted
-> Thor→Matrix SSH transport + `scripts/matrix-agent-launch.sh` + intake
-> validation; Thor-side contract doc: `docs/thor_key_passthrough.md`).
-> **T4 VERIFIED 2026-11-28 (partial)** — transport + keyless rejection +
-> revoked-key fail-fast all PASS; the happy path is blocked on **2
-> Matrix-side wrapper fixes** (see T4 below + `docs/thor_validation_log.md`
-> part 15): (1) `pi` not in the forced-command PATH (exit 127 — add
-> `export PATH="$HOME/.pi/agent/bin:$PATH"` before `exec pi`), (2) the
-> wrapper pins the public proxy URL but caller keys only traverse the LAN
-> (switch `LITELLM_BASE_URL` to `http://192.168.4.54:4000`). Re-run T4 once
-> the fixes are live on Matrix.
+> **Status:** **T4 CLOSED 2026-11-28** — all checks pass end-to-end over the
+> fixed restricted SSH transport (evidence: `docs/thor_validation_log.md`
+> part 15). Matrix step 2 HAS run (chuck confirmed 2026-11-28 — the films
+> long task finished, B1–B5 live). Thor side: T1–T3 DONE (commit `505f417`
+> — restricted Thor→Matrix SSH transport + `scripts/matrix-agent-launch.sh`
+> + intake validation; Thor-side contract doc: `docs/thor_key_passthrough.md`).
+> The Matrix wrapper fixes (pi PATH + LAN base URL) are live; the
+> reconstructed wrapper is in the Matrix clone pending commit.
 > **Contract of record:** `docs/matrix_key_passthrough.md` (Matrix repo — pull
 > current main). Cross-ref: `docs/matrix_thor_contract.md` v1.6.
 
@@ -44,9 +40,9 @@ subagents) runs under that key.** Jobs launched without a key fail loudly
   `auth.json` credentials beat the env var, so the step-2 scrub is what makes
   pass-through mandatory.
 - **Step-2 cutover:** `scripts/enable-key-passthrough.sh` (removes chuck's
-  hard copy; idempotent; aborts while a `pi -p` session runs). **Pending** —
-  gated on the active films long task finishing. Until it runs, a keyless launch
-  on Matrix still falls back to chuck's key.
+  hard copy; idempotent; aborts while a `pi -p` session runs). **RAN
+  2026-11-28** (the films long task finished; chuck confirmed) — a keyless
+  launch on Matrix is now rejected (T4 check 3), no chuck-key fallback.
 - **No media-pipeline change:** `matrix:8189` makes no LLM calls (GPU work is
   ledger-metered) — `mcp_media` and the film skills are unaffected.
 
@@ -98,8 +94,9 @@ once live.
 3. **Ephemeral:** the key lives only in the launched process tree's env on
    Matrix and in the caller's transient job state on Thor.
 4. **Caller's key only:** Thor must not substitute its own or chuck's key when
-   the caller supplied one. (Fallback to chuck's key is a Matrix-side,
-   pre-step-2 behavior only — see §2.)
+   the caller supplied one. (The chuck-key fallback was a Matrix-side,
+   pre-step-2 behavior only — removed at the step-2 cutover 2026-11-28;
+   T4 check 4 verified no substitution end-to-end.)
 
 ### T3 — Caller side ✅ DONE 2026-11-28 (intake validation in `scripts/matrix-agent-launch.sh`)
 
@@ -109,42 +106,39 @@ once live.
 - Validate key shape at intake (`sk-…`, non-empty); reject otherwise. Do not
   store it beyond the job's lifetime.
 
-### T4 — Verification (after Matrix step 2 runs) — **RAN 2026-11-28 (partial)**
+### T4 — Verification (after Matrix step 2 runs) — **CLOSED 2026-11-28**
 
-Ran 2026-11-28 with a minted-and-revoked test key (`t4-test-20261128`,
-$1.00 budget) — evidence in `docs/thor_validation_log.md` part 15:
+Ran 2026-11-28 with minted-and-revoked test keys (`t4-test7` $1.00,
+`t4-test8` $0.50) — evidence in `docs/thor_validation_log.md` part 15
+(appendix: the reconstructed wrapper + the 2 fixes). All checks pass
+end-to-end:
 
 | # | Check | Result |
 |---|---|---|
-| 1 | Trivial job with the test key | ❌ BLOCKED (Matrix wrapper) — exit 127: `exec: pi: not found` (PATH, fix 1 below) |
-| 2 | Success + spend on the TEST key, not chuck's | ⚠️ PARTIAL (proxy-side) — no LLM call reached; attribution unverified until check 1 passes |
-| 3 | Keyless launch fails with no fallback | ✅ PASS — exit 2, `no key on stdin (keyless launches are rejected)`; Thor intake also rejects |
-| 4 | Revoked key fails fast, no fallback | ⚠️ PARTIAL (proxy-side PASS) — revoked key → HTTP 401 in 0.048 s (`token_not_found_in_db`); session-level launch blocked by fix 1 |
+| 1 | Trivial job with the test key | ✅ PASS — `MATRIX_CALLER_KEY=<t4-test7> matrix-agent-launch.sh -- -p "Reply OK"` → `OK`, exit 0 |
+| 2 | Success + spend on the TEST key, not chuck's | ✅ PASS — t4-test7 $0.0000712 + t4-test8 $0.000398 on the test keys; chuck's spend in the window is all 172.18.0.8 (thor docker, unrelated) — zero from Matrix |
+| 3 | Keyless launch fails with no fallback | ✅ PASS — `ssh matrix-agent </dev/null>` → exit 2 `no key on stdin`; Thor intake also rejects (exit 2) |
+| 4 | Revoked key fails fast, no fallback | ✅ PASS — revoked t4-test8 → HTTP 401 in 0.052 s (`token_not_found_in_db`); launch exits 1 in 1.12 s, $0 spend |
 | 5 | Evidence in both validation logs | ✅ PASS — Thor part 15 + Matrix `docs/matrix_validation_log.md` Run 2026-11-28 |
 
-**Blockers (Matrix-side wrapper fixes):**
-1. `pi` not in the forced-command PATH — add
-   `export PATH="$HOME/.pi/agent/bin:$PATH"` (or absolute-path exec) before
-   the `exec pi` line.
-2. Base URL must be the LAN proxy — the wrapper pins
+**Wrapper fixes (applied 2026-11-28, verified in the T4 run):**
+1. `pi` not in the forced-command PATH — fixed with
+   `export PATH="$HOME/.pi/agent/bin:$PATH"` before the `exec pi` line
+   (check 1 now passes end-to-end).
+2. Base URL switched to the LAN proxy — the wrapper pinned
    `https://llm.choukalos.com`, but the public route is Caddy key-gated to
    chuck's + dylan's keys (verified 2026-11-28: test key 401 public / 200
-   LAN); caller keys only traverse the LAN → use
-   `http://192.168.4.54:4000`.
+   LAN); caller keys only traverse the LAN → `http://192.168.4.54:4000`
+   (check 1's spend attributed correctly over the LAN).
 
-**Note:** the live stdin-patched wrapper is ahead of the pushed Matrix repo
-(as of `ca618d0` the repo still carries the argv-only `run-with-key.sh`) —
-the stdin patch + the two fixes need to be committed from the Matrix working
-tree. **Re-run checks 1–2 once the fixes are live.**
+**Note:** the reconstructed wrapper (stdin patch + both fixes) is in the
+Matrix clone pending commit (sha256 in the validation log part 15).
 
 ## 4. Timing
 
-- T1–T3 done 2026-11-28 (commit `505f417`); T4 ran 2026-11-28 — transport +
-  rejection paths verified, happy path blocked on the 2 Matrix wrapper fixes
-  (T4 section).
-- Matrix will announce step-2 completion in the films-plan closeout
-  (`media-pipeline/films_plan_matrix.md` Status header) — or just run
-  `scripts/enable-key-passthrough.sh` when the long task is done.
+- T1–T3 done 2026-11-28 (commit `505f417`); Matrix step 2 ran 2026-11-28
+  (the films long task finished — B1–B5 live); **T4 CLOSED 2026-11-28**
+  (all 5 checks pass end-to-end).
 - Once the wrapper fixes are live on Matrix: re-run T4 checks 1–2, then
   revoke any test keys and close.
 

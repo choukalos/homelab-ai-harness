@@ -1,11 +1,11 @@
 # Thor — Agent-Job Key Pass-Through (Thor-side contract)
 
-> Created: 2026-11-28 · **Status:** Thor side implemented (T1–T3, commit
-> `505f417`); Matrix install LIVE (T4 run proved the forced command); Matrix
-> step 2 HAS run (chuck confirmed 2026-11-28). **T4 ran 2026-11-28 (partial):**
-> transport + keyless rejection + revoked-key fail-fast PASS; happy path
-> blocked on 2 Matrix wrapper fixes (`pi` PATH + LAN base URL — see
-> `docs/thor_validation_log.md` part 15).
+> Created: 2026-11-28 · **Status: T4 CLOSED 2026-11-28** — all checks pass
+> end-to-end (evidence: `docs/thor_validation_log.md` part 15). Thor side
+> T1–T3 (commit `505f417`); Matrix install LIVE; Matrix step 2 HAS run
+> (chuck confirmed 2026-11-28 — the films long task finished, B1–B5 live).
+> The 2 Matrix wrapper fixes (`pi` PATH + LAN base URL) are applied and
+> verified in the T4 run.
 > Contract of record (Matrix repo): `docs/matrix_key_passthrough.md`
 > Handoff: `thor_key_passthrough_handoff.md` (T1 transport, T2 key hygiene,
 > T3 caller intake, T4 verification)
@@ -91,10 +91,11 @@ printf '%s\n' "$CALLER_KEY" | scripts/matrix-agent-launch.sh -- -p "..."
 - [x] T2/T3 launch path: `scripts/matrix-agent-launch.sh`
 - [x] chuck installs the `authorized_keys` line + wrapper patch on Matrix
       (live — the T4 run 2026-11-28 exercised the forced command end-to-end)
-- [x] T4 verification (TODO 6) — **ran 2026-11-28 (partial)**; Matrix step 2
-      HAS run (chuck confirmed 2026-11-28); evidence → `docs/thor_validation_log.md`
-      part 15 + Matrix `docs/matrix_validation_log.md` Run 2026-11-28. Happy
-      path re-run pending the 2 Matrix wrapper fixes (PATH + LAN base URL)
+- [x] T4 verification (TODO 6) — **CLOSED 2026-11-28**; Matrix step 2 HAS
+      run (chuck confirmed 2026-11-28); all 5 checks pass end-to-end (happy
+      path, spend attribution, keyless rejection, revoked-key fail-fast,
+      evidence in both logs). Evidence → `docs/thor_validation_log.md`
+      part 15 + Matrix `docs/matrix_validation_log.md` Run 2026-11-28.
 - [ ] Record the chosen transport in Matrix `docs/matrix_thor_contract.md`
       (new § or §10 note) once live (TODO 6)
 

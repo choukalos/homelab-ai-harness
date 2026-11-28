@@ -345,7 +345,7 @@ def _staging_error(path: str, what: str = "file") -> Optional[dict]:
 
 
 # ---------------------------------------------------------------------------
-# Films B1–B5 input validation (2026-11-27, thor_films_handoff_nov27.md)
+# Films B1–B5 input validation (2026-11-28; spec: live matrix pipeline contract — see README "Films B1–B5")
 # ---------------------------------------------------------------------------
 
 _SLUG_RE = re.compile(r"^[a-z0-9_]{1,64}$")
@@ -1588,7 +1588,7 @@ async def media_pull(path: str, ttl_hours: float = 24, local_dir: str = "",
 
 
 # ---------------------------------------------------------------------------
-# Film project store (Films B1, 2026-11-27 — thor_films_handoff_nov27.md)
+# Film project store (Films B1, 2026-11-28 — see README "Film project store")
 # NAS-durable film projects on the GPU host: a SYNC surface (no job_id, no
 # queue) — assets, two-tier shotplan, storyboard pages, the approve gate,
 # and the append-only NAS mirror. Every mutation is mirrored to the NAS
