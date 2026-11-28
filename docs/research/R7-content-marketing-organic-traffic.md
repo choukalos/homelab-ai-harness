@@ -134,7 +134,7 @@ The strategy doc should produce, in order:
 7. **Measurement** — the KPI set from Q6: search visibility, organic conversions, non-branded traffic, (AI mentions + AI share of voice once tooling exists) [S4]; cluster-level, not post-level, measurement [S1]; ROI method chosen up front (one of the three, applied consistently) [S12]; the refresh-trigger list as the maintenance cadence [S7].
 8. **Content calendar** — first 30/60/90 days sequenced: pillar first, then clusters [S7: "Start with your pillar pages and work outward"]; cadence set against the team's realistic output (the "content output" North Star pattern) [S12].
 
-Format note for the build: S12's spec in `todo_agent_skills.md` says "follow the sibling pattern (SKILL.md wrapper + skill-runner job with `mcp_search` research) or a pure pi-native skill — decide at build time". R7's findings don't change that decision; the research step (SERP three Cs, competitor gaps, intent check) is where `mcp_search` earns its keep [inferred].
+Format note for the build: S12's spec in `todo_agent_skills.md` (retired 2026-11-28 — all phases done) says "follow the sibling pattern (SKILL.md wrapper + skill-runner job with `mcp_search` research) or a pure pi-native skill — decide at build time". R7's findings don't change that decision; the research step (SERP three Cs, competitor gaps, intent check) is where `mcp_search` earns its keep [inferred].
 
 ### MKT-1 `brand-strategy` — strategy doc + voice (see R9 for the voice/cadence detail)
 

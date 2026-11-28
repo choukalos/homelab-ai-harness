@@ -1,6 +1,6 @@
 # Agent Skill Authoring — Best Practices (R1 research digest)
 
-> Research item **R1** of the agent-skills plan (`todo_agent_skills.md`), run
+> Research item **R1** of the agent-skills plan (`todo_agent_skills.md`, retired 2026-11-28), run
 > 2026-11-22. Method: every load-bearing claim below was verified by direct fetch of
 > the primary source on that date (digest discipline — a structured model with
 > verified claims, not a summary). The sanctioned `deep_research` pass (job

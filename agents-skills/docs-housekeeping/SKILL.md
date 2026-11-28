@@ -54,8 +54,9 @@ Pattern: the archive + the Current-state refresh land in the **same change**
 When a todo/plan file is done:
 
 1. **Durable content moves first** — decisions → the relevant proposal or doc;
-   status/outcomes → the doc's header (the `todo_agent_skills.md` status lines
-   are the pattern: "built 2026-11-23 (…)").
+   status/outcomes → the doc's header (the agent-skills todo's status lines —
+   `todo_agent_skills.md`, retired 2026-11-28 — are the pattern:
+   "built 2026-11-23 (…)").
 2. **Then retire the file** (archive or delete) — the `todo_mcp_kanban.md`
    retirement is the reference case.
 3. Never delete durable content; never leave a completed todo file looking open.

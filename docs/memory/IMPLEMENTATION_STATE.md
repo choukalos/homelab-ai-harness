@@ -4,6 +4,9 @@
 > file. **The plan file (`memory_todo.md`) was deleted 2026-08-29** — all
 > phases (0–9) are complete; this file is the memory state doc (architecture,
 > decisions, phase log, ops gotchas). Open items are in §Open items below.
+> **The 2026-09-02 reconstruction at `skills/runner/memory_todo.md` (fully
+> closed 2026-11-14) was deleted 2026-11-28** — this file is the sole record
+> of the memory plan.
 > Keep < ~5K tokens of *current* content (phase log is history).
 > **No secret values here — ever.** (Key names/paths yes; key contents no.)
 

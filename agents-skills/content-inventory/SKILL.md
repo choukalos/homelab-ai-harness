@@ -13,7 +13,7 @@ it before pitching (dedupe/repurpose). Grounded in R9
 content-inventory concept from the voice-calibration step [R9 S1], the
 planned-vs-published pipeline check from the editorial-calendar benefits [R9
 S9], the repurpose-first rule [R9 S9 step 2]) and the org model (gap G10 in
-`todo_agent_skills.md`).
+`todo_agent_skills.md`, retired 2026-11-28).
 
 ## When to use
 

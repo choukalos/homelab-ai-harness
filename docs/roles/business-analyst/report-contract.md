@@ -1,6 +1,6 @@
 # BA→Role Report Contract (G4)
 
-> **Gap G4 from `todo_agent_skills.md`** — "No BA→role analytics handoff
+> **Gap G4 from `todo_agent_skills.md` (retired 2026-11-28)** — "No BA→role analytics handoff
 > contract (report format + location)". Defined 2026-11-27 when the G3 wiring
 > landed (Plausible → data-hub feed + Grafana Product KPIs, `docs/plausible_ops.md`
 > P5). This is the contract the Business Analyst role follows when it measures

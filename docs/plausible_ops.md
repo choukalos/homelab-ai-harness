@@ -2,7 +2,8 @@
 
 > Durable ops doc. Retired from `todo_plausible.md` 2026-11-28 (the todo's
 > P1–P5 plan was DONE 2026-11-27; this keeps the decisions, architecture,
-> site registry, and diagnosis knowledge). WS1 of `todo_agent_skills.md`.
+> site registry, and diagnosis knowledge). WS1 of `todo_agent_skills.md`
+> (retired 2026-11-28 — all phases done).
 
 **Status: LIVE 2026-11-27** — first user created, 3 sites created, snippet
 wired + deployed on all 3 live sites, end-to-end ingest verified, data-hub

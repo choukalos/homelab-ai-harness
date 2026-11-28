@@ -79,9 +79,9 @@
   review), then retire it to `proposals/archive/`-style docs if the org is
   holding. Nothing here is a pending build; the open questions below are
   the ones that survive into the verification window.
-- source: workstreams 3–4 of `todo_agent_skills.md` (decomposed 2026-11-22);
+- source: workstreams 3–4 of `todo_agent_skills.md` (decomposed 2026-11-22; file retired 2026-11-28 — all phases done);
   this is the own-TODO-doc that doc proposed for WS3+WS4
-- companions: `todo_agent_skills.md` (WS2 — the role/step skills the agents
+- companions: the agent-skills plan (WS2 — the role/step skills the agents run; `todo_agent_skills.md` retired 2026-11-28, all phases done)
   follow), `docs/plausible_ops.md` (WS1 — the instrumentation the KRs measure against; own plan retired 2026-11-28)
 
 ## Scope

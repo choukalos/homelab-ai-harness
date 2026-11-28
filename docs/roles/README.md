@@ -8,7 +8,7 @@ while it's in flight, but the durable, versioned copy lands here when the work
 lands (filed with S5 `docs-housekeeping` discipline).
 
 Established 2026-11-23 (Phase 2, gap G12 from the workflow audit in
-`todo_agent_skills.md`). The `pm/` layout was locked first by the five PM step
+`todo_agent_skills.md`, retired 2026-11-28). The `pm/` layout was locked first by the five PM step
 skills (PM-1/2/3/4/5, built 2026-11-23); the rest of the tree follows the same
 shape.
 

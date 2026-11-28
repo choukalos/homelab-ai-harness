@@ -55,7 +55,7 @@ Tier is a priority bucket, not a reflection-pipeline tier (the
 "Tier 1 propose-only / Tier 2 human applies" language in older footers
 refers to the reflection pipeline's own roles).
 
-## Current state (2026-11-24)
+## Current state (2026-11-28)
 
 - **tier1:** (none open — pinned-reference-values +
   reference-json-overwrite-guard applied 2026-11-23: market-research-brief
@@ -82,11 +82,14 @@ refers to the reflection pipeline's own roles).
   stack removed, test.choukalos.com reserved for future public-facing tests;
   its proposal file was never committed and was reconstructed from the DB row
   2026-11-24 — see `archive/2026-11-23-tier2-tipcalc-ship-docs.md`))
-- **tier3:** housekeeping (in progress — H1 image pins + H2 approval gate
-  applied 2026-11-20; H3 `/model/info` restriction left open by chuck
-  2026-11-23 after the feature check (v1.104.0: no native per-endpoint key
-  roles; only `litellm_settings.custom_auth`, which replaces the whole auth
-  flow — options being researched); H4 Dylan scoping deferred by design)
+- **tier3:** (none open — housekeeping complete 2026-11-28: H1 image pins +
+  H2 approval gate applied 2026-11-20; H3 `/model/info` restriction
+  **dismissed 2026-11-28 by chuck** — not easily supported in v1.104.0 (no
+  native per-endpoint key roles; the `custom_auth` route rejected: a broken
+  script locks out every key, low-risk benefit not worth it; residual
+  accepted: `/model/info` stays key-gated-but-reachable-with-any-key); H4
+  Dylan scoping deferred by design → see
+  `archive/2026-11-19-tier3-housekeeping.md`)
 - **archive:** 7 closed 2026-11-08 proposals (window guard, publish-file
   dedup, checkpoint, etc. — the reflection pipeline's first batch) +
   2026-11-19: litellm-model-config-pass, litellm-health-visibility,
@@ -107,7 +110,9 @@ refers to the reflection pipeline's own roles).
   reference.py`; verified: 20 stdlib tests pass, both live reference datasets
   pass the write guard, skill.py render path exercised end-to-end) +
   2026-11-23: kanban-remote-client-file-intake (applied — durable file store
-  + intake + preflight live on mcp_kanban; E2E round-trip + GC verified)
+  + intake + preflight live on mcp_kanban; E2E round-trip + GC verified) +
+  2026-11-28: tier3-housekeeping (terminal — H1+H2 applied, H3 dismissed,
+  H4 deferred by design)
   + 2026-11-24 housekeeping: kanban-start-task-mysql-returning (applied —
   the MySQL transition() fix; file moved from repo root + DB row added) and
   tier2-tipcalc-ship-docs (applied — reconstructed from the DB row; the
