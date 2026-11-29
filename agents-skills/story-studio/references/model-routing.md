@@ -53,10 +53,50 @@ python3 agents-skills/story-studio/tools/llm_call.py \
    while ComfyUI is hot, is **evicted when a media job starts**, and
    serves CPU-offloaded at ~2.5 tok/s while a render holds GPU 1.
    **Scheduling rule:** before a heavy writing stage (S7 drafts, S1
-   portfolio), check `media_queue_status`. If the queue is busy, either
-   (a) wait for a slot, or (b) write on `matrix-coder` (slightly different
-   voice — note it in the artifact header so the critic knows). Never
-   assume a slow response is a hang — check the queue first.
+   portfolio), check `media_queue_status`. Never assume a slow response
+   is a hang — check the queue first. If the queue is busy, run the stage
+   **degraded in time-boxed chunks** (the protocol below) — do not
+   default to waiting or switching the writer model.
+
+## The degraded-writer protocol (time-boxed chunks)
+
+When the queue is busy (or the first call times out at 300 s), the writer
+is CPU-offloaded at ~2.5 tok/s — a whole-chapter call (8000 tokens) will
+never fit the 300 s budget. **Do not wait for a slot and do not switch the
+writer model mid-stage** (voice consistency). Run the stage degraded in
+time-boxed chunks instead. Proven on the M2 smoke run (2026-11-29, task
+#25): 3× 300 s timeouts on the full-chapter call, then per-act chunks
+completed the draft while the queue stayed busy — degraded = slow, not
+broken.
+
+1. **Split the stage into chunks** — per act, or per scene block of
+   ~500–1500 words. Each chunk prompt names its exact scope: "WRITE ACT 1
+   ONLY (scenes CH01-SC01..SC03, ~800 words total). Continue from:
+   <last line of the previous chunk>."
+2. **Size `--max-tokens` to the chunk** — ~2× the word target, not the
+   stage default.
+3. **State file after every chunk** (crash-proofing): append the chunk
+   path + word count to the stage's state file. A restart resumes at the
+   first missing chunk — chunks are files, so re-running one overwrites
+   its own file only (idempotent).
+4. **Bounded calls + heartbeat** — each chunk is one `llm_call.py` call
+   inside the 300 s budget; for background calls, monitor with a
+   heartbeat loop (`sleep 280; ps -p $PID`) so a stuck call is detected,
+   not discovered.
+5. **Retry the same chunk on timeout** (≤3×); if a chunk still fails,
+   split it in half — do not abandon the chunk.
+6. **Concatenate in order** — the stage artifact is the ordered
+   concatenation of the chunks; chunk boundaries are invisible to the
+   critic (S8/S10 consume the whole).
+7. **Record the degradation** — note in the stage artifact header: "written
+   degraded (queue busy), N chunks, ~X s each". Spend and wall-time are
+   what they are; the point is the stage completes on the right model.
+
+Budget: a 3-act draft ≈ 3–6 chunks ≈ 30–60 min of wall-time at ~2.5 tok/s.
+Keep the run moving. Last resort only (a multi-hour render ahead and the
+stage too big to chunk within a sane budget): wait for a slot, or write on
+`matrix-coder` with a header note (slightly different voice — the critic
+needs to know).
 
 ## Critic prompts (matrix-coder)
 

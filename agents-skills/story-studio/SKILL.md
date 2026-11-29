@@ -104,7 +104,8 @@ python3 agents-skills/story-studio/tools/llm_call.py \
 - **Extraction/tagging** (bible maintenance, metadata): `matrix-coder-fast`.
 - **Scheduling (XOR):** `matrix-copywriter` shares matrix GPU 1 with the
   media pipeline — check the queue (`media_queue_status`) before heavy
-  writing; if it's busy, write on `matrix-coder` or wait. Details:
+  writing; if it's busy, run the stage **degraded in time-boxed chunks**
+  (the degraded-writer protocol — slow, not blocked, same model). Details:
   `references/model-routing.md`.
 
 ## Validation
