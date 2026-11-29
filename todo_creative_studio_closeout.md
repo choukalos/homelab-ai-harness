@@ -1,14 +1,15 @@
 # Todo — Creative Studio Smoke Run: M2 closeout + M1/M3/M4 watch
 
 - date: 2026-11-29
-- status: **OPEN — M2 in flight (kanban task #25, project 13)** — the
-  closeout below runs when task #25 lands. M1 comic (task #26) / M3 video
-  (task #27) / M4 album (task #28) run end-to-end from the backlog,
-  serialized behind M2 (all kind=media); each gets the same closeout
-  treatment. Gates were pre-approved by chuck 2026-11-29 (the gate is
-  exercised — artifact + recorded approval — but no human stop).
+- status: **M2 task #25 DONE (2026-11-29 — kanban state `done`, verified
+  2026-11-29 ~18:25 UTC)** — the M2 closeout below is READY to run (chuck
+  runs it at the next check). M1 comic (task #26) RUNNING; M3 video
+  (task #27) / M4 album (task #28) in the backlog, serialized behind M1
+  (all kind=media); each gets the same closeout treatment. Gates were
+  pre-approved by chuck 2026-11-29 (the gate is exercised — artifact +
+  recorded approval — but no human stop).
 - serves: `org/homelab/O1-KR1` (content output)
-- related: `todo_creative_studio_plan.md` (the plan — v9),
+- related: `todo_creative_studio_plan.md` (the plan — v10),
   `scripts/creative_spend.py` (per-milestone spend report),
   kanban project 13 "Creative Studio Smoke" (constraints = authoritative)
 

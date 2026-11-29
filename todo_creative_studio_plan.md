@@ -1,17 +1,22 @@
 # Todo — Creative Studio: narrative engine, art studio, and cross-medium production
 
-- date: 2026-11-29 (v9 — 2026-11-29: critic model confirmed (matrix-coder, big critique passes as a new turn/session); P5 spend tracking BUILT (scripts/creative_spend.py, verified against the live M2 run); todo_agentic_framework.md retired (decisions durable in docs/org/ + charters + skills))
+- date: 2026-11-29 (v10 — 2026-11-29: creative-regression harness (P5) BUILT + baseline recorded (LLM subset 8/8 writing pass; GPU subset deferred — M1 comic task #26 running); story-studio degraded-writer protocol codified from the M2 smoke run; critic model confirmed (matrix-coder, big critique passes as a new turn/session); P5 spend tracking BUILT (scripts/creative_spend.py, verified against the live M2 run); todo_agentic_framework.md retired (decisions durable in docs/org/ + charters + skills))
 - status: **P0 DONE (2026-11-29 — matrix M1–M6 + thor harness
   pass-through; M2/M3/M6 acceptance verified from thor against the live
   pipeline + NAS mount); P1–P4 skills built + registered (2026-11-29);
   SMOKE RUN IN FLIGHT (2026-11-29 — concept gate approved: STATIC SAINTS;
-  gates pre-approved by chuck for the smoke run; M2 story task #25 RUNNING
-  (drafting stage — writer degraded per the GPU-1 XOR constraint, proceeding
-  via time-boxed chunks); M1 comic / M3 video / M4 album end-to-end tasks in
-  backlog, serialized behind M2 (kind=media); superseded Phase-1 ideas #40/#42
-  stay in the icebox; **closeout checklist: `todo_creative_studio_closeout.md`**);
+  gates pre-approved by chuck for the smoke run; M2 story task #25 DONE
+  (2026-11-29 — ran degraded per the GPU-1 XOR constraint via time-boxed
+  chunks; closeout checklist open in todo_creative_studio_closeout.md);
+  M1 comic task #26 RUNNING; M3 video / M4 album end-to-end tasks in
+  backlog, serialized behind (kind=media); superseded Phase-1 ideas
+  #40/#42 stay in the icebox; **closeout checklist:
+  `todo_creative_studio_closeout.md`**);
   P5 spend tracking BUILT (scripts/creative_spend.py);
-  P5 meta-skill + creative regression testing not started**
+  P5 creative regression testing BUILT + baseline recorded (2026-11-29 —
+  agents-skills/creative-regression: 16-challenge set + runner, reasoning-
+  model token floors, catalog-rate costs; LLM baseline 20261129-185124,
+  GPU subset re-run when the queue is idle); P5 meta-skill not started**
 - source: the four insight docs (moved to `docs/research/` 2026-11-29:
   R11 narrative-intelligence-engine, R12 graphic-novel-studio, R13
   ai-music-production-pipeline, R14 ai-art-department) +
