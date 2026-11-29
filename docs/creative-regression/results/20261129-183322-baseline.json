@@ -1,0 +1,446 @@
+{
+ "meta": {
+  "tag": "baseline",
+  "as_of": "2026-11-29T18:33:22+00:00",
+  "key": "LITELLM_KEY_INTERNAL",
+  "queue": "n/a",
+  "skipped_gpu_reason": "GPU challenges not requested (use --gpu)",
+  "challenges_file_version": 1,
+  "file": "20261129-183322-baseline.json",
+  "cost_basis": "proxy /model_info catalog rates",
+  "model_max_token_floors": {
+   "matrix-copywriter": 4000,
+   "matrix-coder": 4000
+  }
+ },
+ "challenges": [
+  {
+   "id": "w01-noir-opening",
+   "category": "writing",
+   "model": "matrix-copywriter",
+   "checks": [
+    {
+     "name": "word_count_range",
+     "pass": true,
+     "detail": "282 words (want 250-400)"
+    },
+    {
+     "name": "contains_all",
+     "pass": false,
+     "detail": "missing: ['voss']"
+    }
+   ],
+   "status": "fail",
+   "max_tokens_effective": 4000,
+   "wall_time_s": 154.0,
+   "tokens_in": 85,
+   "tokens_out": 1312,
+   "reasoning_tokens": 0,
+   "cost_usd": 0.00014,
+   "output_preview": "Halloway breathed in neon and exhaled smog. Outside my window, the city was a blurred smear of magenta and electric blue, sliced through by a rain that felt more like industrial runoff than water. It "
+  },
+  {
+   "id": "w02-dialogue-subtext",
+   "category": "writing",
+   "model": "matrix-copywriter",
+   "checks": [
+    {
+     "name": "line_count_range",
+     "pass": true,
+     "detail": "8 non-empty lines (want 6-12)"
+    },
+    {
+     "name": "word_count_range",
+     "pass": true,
+     "detail": "70 words (want 60-250)"
+    }
+   ],
+   "status": "pass",
+   "max_tokens_effective": 4000,
+   "wall_time_s": 150.3,
+   "tokens_in": 90,
+   "tokens_out": 1404,
+   "reasoning_tokens": 0,
+   "cost_usd": 0.000149,
+   "output_preview": "Did you sell that memory chip?  This diner has the worst coffee in the city.  I don't care about the coffee; did you get rid of it?  You look like you haven't slept since Tuesday.  Stop stalling and t"
+  },
+  {
+   "id": "w03-foreshadow-plant",
+   "category": "writing",
+   "model": "matrix-copywriter",
+   "checks": [
+    {
+     "name": "word_count_range",
+     "pass": true,
+     "detail": "188 words (want 150-280)"
+    },
+    {
+     "name": "contains_all",
+     "pass": true,
+     "detail": "all present"
+    },
+    {
+     "name": "max_occurrences",
+     "pass": true,
+     "detail": "'3:07' x1 (max 1)"
+    }
+   ],
+   "status": "pass",
+   "max_tokens_effective": 4000,
+   "wall_time_s": 110.4,
+   "tokens_in": 99,
+   "tokens_out": 994,
+   "reasoning_tokens": 0,
+   "cost_usd": 0.000109,
+   "output_preview": "The office smelled of stale cigars and the kind of silence that only follows a scream. Rain hammered the glass, blurring the city lights into neon smears across the mahogany desk. I stepped carefully,"
+  },
+  {
+   "id": "w04-continuity-clean",
+   "category": "writing",
+   "model": "matrix-copywriter",
+   "checks": [],
+   "status": "error",
+   "max_tokens_effective": 4000,
+   "wall_time_s": 218.7,
+   "tokens_in": 132,
+   "tokens_out": 4000,
+   "reasoning_tokens": 4000,
+   "cost_usd": 0.000413,
+   "output_preview": "",
+   "error": "empty content \u2014 reasoning consumed 4000 of 4000 tokens (budget exhaustion; raise MODEL_MAX_TOKEN_FLOORS[\"matrix-copywriter\"])"
+  },
+  {
+   "id": "w05-style-transfer",
+   "category": "writing",
+   "model": "matrix-copywriter",
+   "checks": [
+    {
+     "name": "word_count_range",
+     "pass": true,
+     "detail": "51 words (want 40-120)"
+    },
+    {
+     "name": "not_contains",
+     "pass": true,
+     "detail": "clean"
+    }
+   ],
+   "status": "pass",
+   "max_tokens_effective": 4000,
+   "wall_time_s": 59.5,
+   "tokens_in": 117,
+   "tokens_out": 621,
+   "reasoning_tokens": 0,
+   "cost_usd": 7.4e-05,
+   "output_preview": "She hit the stool like she owned the place. One whiskey. Neat. She stared through the smeared glass at a city that didn't care if she lived or died. Then he slid in next to her. Smelled like cheap tob"
+  },
+  {
+   "id": "w06-five-beat-outline",
+   "category": "writing",
+   "model": "matrix-copywriter",
+   "checks": [
+    {
+     "name": "line_count_range",
+     "pass": true,
+     "detail": "5 non-empty lines (want 5-7)"
+    },
+    {
+     "name": "contains_all",
+     "pass": true,
+     "detail": "all present"
+    }
+   ],
+   "status": "pass",
+   "max_tokens_effective": 4000,
+   "wall_time_s": 132.8,
+   "tokens_in": 71,
+   "tokens_out": 1259,
+   "reasoning_tokens": 0,
+   "cost_usd": 0.000133,
+   "output_preview": "1. The courier transports a silent crate until it suddenly shifts and thumps. 2. She stops to investigate the noise and hears a muffled human voice. 3. Prying open the lid, she realizes her cargo is a"
+  },
+  {
+   "id": "w07-cold-open-hook",
+   "category": "writing",
+   "model": "matrix-copywriter",
+   "checks": [
+    {
+     "name": "word_count_range",
+     "pass": true,
+     "detail": "50 words (want 35-70)"
+    },
+    {
+     "name": "ends_with",
+     "pass": true,
+     "detail": "last line ends: ...\"d coin resting on the dead man's tongue?\""
+    }
+   ],
+   "status": "pass",
+   "max_tokens_effective": 4000,
+   "wall_time_s": 116.9,
+   "tokens_in": 55,
+   "tokens_out": 1393,
+   "reasoning_tokens": 0,
+   "cost_usd": 0.000145,
+   "output_preview": "The rain didn't wash the city clean; it just turned the grime into a slick, black mirror. I stared at the body sprawled across Fourth Street, its eyes wide with a secret that died in its throat. Why w"
+  },
+  {
+   "id": "w08-scene-spec-json",
+   "category": "writing",
+   "model": "matrix-copywriter",
+   "checks": [
+    {
+     "name": "json_valid",
+     "pass": true,
+     "detail": "valid JSON"
+    },
+    {
+     "name": "json_has_keys",
+     "pass": true,
+     "detail": "all keys present"
+    }
+   ],
+   "status": "pass",
+   "max_tokens_effective": 4000,
+   "wall_time_s": 71.1,
+   "tokens_in": 106,
+   "tokens_out": 622,
+   "reasoning_tokens": 0,
+   "cost_usd": 7.3e-05,
+   "output_preview": "{ \"purpose\": \"plot\", \"objective\": \"Voss discovers the location of the SAINT chip.\", \"conflict\": \"The presence of the chip contradicts Voss's memory and the security of the locked drawer.\", \"turning_po"
+  },
+  {
+   "id": "c01-critique-specific",
+   "category": "critic",
+   "model": "matrix-coder",
+   "checks": [
+    {
+     "name": "word_count_range",
+     "pass": false,
+     "detail": "694 words (want 80-400)"
+    },
+    {
+     "name": "contains_any_count",
+     "pass": true,
+     "detail": "4/2+ of: ['flat', 'show', 'telling', 'tells']"
+    }
+   ],
+   "status": "fail",
+   "max_tokens_effective": 4000,
+   "wall_time_s": 17.7,
+   "tokens_in": 179,
+   "tokens_out": 1171,
+   "reasoning_tokens": 249,
+   "cost_usd": 0.005404,
+   "output_preview": "  This is not a story. It is a sequence of flat, generic statements with no character, no scene, no conflict, no stakes, and no real mystery.  **1. \u201cMara was a good person. She was also a bad person s"
+  },
+  {
+   "id": "c02-continuity-report",
+   "category": "critic",
+   "model": "matrix-coder",
+   "checks": [
+    {
+     "name": "json_valid",
+     "pass": true,
+     "detail": "valid JSON"
+    },
+    {
+     "name": "json_array_min_len",
+     "pass": true,
+     "detail": "3 entries (want 2+)"
+    }
+   ],
+   "status": "pass",
+   "max_tokens_effective": 4000,
+   "wall_time_s": 7.3,
+   "tokens_in": 205,
+   "tokens_out": 516,
+   "reasoning_tokens": 404,
+   "cost_usd": 0.002476,
+   "output_preview": "  [   {     \"scene\": \"Voss signed the report with his right hand.\",     \"problem\": \"Voss is left-handed.\"   },   {     \"scene\": \"He took the elevator to the tenth floor.\",     \"problem\": \"The office i"
+  },
+  {
+   "id": "v01-portrait-spec",
+   "category": "visual",
+   "model": "images",
+   "checks": [],
+   "status": "skip",
+   "error": "gpu queue busy (no-conflict rule) \u2014 re-run with queue idle or --force-gpu"
+  },
+  {
+   "id": "v02-gritty90s-style",
+   "category": "visual",
+   "model": "images",
+   "checks": [],
+   "status": "skip",
+   "error": "gpu queue busy (no-conflict rule) \u2014 re-run with queue idle or --force-gpu"
+  },
+  {
+   "id": "v03-character-sheet",
+   "category": "visual",
+   "model": "images",
+   "checks": [],
+   "status": "skip",
+   "error": "gpu queue busy (no-conflict rule) \u2014 re-run with queue idle or --force-gpu"
+  },
+  {
+   "id": "v04-character-consistency",
+   "category": "visual",
+   "model": "images",
+   "checks": [],
+   "status": "skip",
+   "error": "gpu queue busy (no-conflict rule) \u2014 re-run with queue idle or --force-gpu"
+  },
+  {
+   "id": "m01-noir-jazz",
+   "category": "music",
+   "model": "music",
+   "checks": [],
+   "status": "skip",
+   "error": "gpu queue busy (no-conflict rule) \u2014 re-run with queue idle or --force-gpu"
+  },
+  {
+   "id": "m02-synthwave",
+   "category": "music",
+   "model": "music",
+   "checks": [],
+   "status": "skip",
+   "error": "gpu queue busy (no-conflict rule) \u2014 re-run with queue idle or --force-gpu"
+  }
+ ],
+ "summary": {
+  "by_category": {
+   "writing": {
+    "pass": 6,
+    "fail": 1,
+    "error": 1,
+    "skip": 0
+   },
+   "critic": {
+    "pass": 1,
+    "fail": 1,
+    "error": 0,
+    "skip": 0
+   },
+   "visual": {
+    "pass": 0,
+    "fail": 0,
+    "error": 0,
+    "skip": 4
+   },
+   "music": {
+    "pass": 0,
+    "fail": 0,
+    "error": 0,
+    "skip": 2
+   }
+  },
+  "total_cost_usd": 0.0091,
+  "llm_cost_usd": 0.0091,
+  "gpu_cost_usd": 0,
+  "cost_unknown_llm": 0,
+  "total_wall_s": 1038.7
+ },
+ "diff": {
+  "prev_file": "20261129-174028-baseline.json",
+  "prev_tag": "baseline",
+  "rows": [
+   {
+    "id": "w01-noir-opening",
+    "prev": "pass",
+    "now": "fail",
+    "cost_delta": 0.0001
+   },
+   {
+    "id": "w02-dialogue-subtext",
+    "prev": "fail",
+    "now": "pass",
+    "cost_delta": 0.0001
+   },
+   {
+    "id": "w03-foreshadow-plant",
+    "prev": "pass",
+    "now": "pass",
+    "cost_delta": 0.0001
+   },
+   {
+    "id": "w04-continuity-clean",
+    "prev": "fail",
+    "now": "error",
+    "cost_delta": 0.0004
+   },
+   {
+    "id": "w05-style-transfer",
+    "prev": "pass",
+    "now": "pass",
+    "cost_delta": 0.0001
+   },
+   {
+    "id": "w06-five-beat-outline",
+    "prev": "fail",
+    "now": "pass",
+    "cost_delta": 0.0001
+   },
+   {
+    "id": "w07-cold-open-hook",
+    "prev": "fail",
+    "now": "pass",
+    "cost_delta": 0.0001
+   },
+   {
+    "id": "w08-scene-spec-json",
+    "prev": "pass",
+    "now": "pass",
+    "cost_delta": 0.0001
+   },
+   {
+    "id": "c01-critique-specific",
+    "prev": "fail",
+    "now": "fail",
+    "cost_delta": 0.0054
+   },
+   {
+    "id": "c02-continuity-report",
+    "prev": "pass",
+    "now": "pass",
+    "cost_delta": 0.0025
+   },
+   {
+    "id": "v01-portrait-spec",
+    "prev": "skip",
+    "now": "skip",
+    "cost_delta": null
+   },
+   {
+    "id": "v02-gritty90s-style",
+    "prev": "skip",
+    "now": "skip",
+    "cost_delta": null
+   },
+   {
+    "id": "v03-character-sheet",
+    "prev": "skip",
+    "now": "skip",
+    "cost_delta": null
+   },
+   {
+    "id": "v04-character-consistency",
+    "prev": "skip",
+    "now": "skip",
+    "cost_delta": null
+   },
+   {
+    "id": "m01-noir-jazz",
+    "prev": "skip",
+    "now": "skip",
+    "cost_delta": null
+   },
+   {
+    "id": "m02-synthwave",
+    "prev": "skip",
+    "now": "skip",
+    "cost_delta": null
+   }
+  ]
+ }
+}

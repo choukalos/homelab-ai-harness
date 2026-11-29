@@ -1,0 +1,224 @@
+{
+  "version": 1,
+  "note": "Fixed creative-regression challenge set (studio plan P5). v1 = 16 challenges: 8 writing (matrix-copywriter), 2 critic (matrix-coder), 4 visual + 2 music (media pipeline). Prompts are FIXED — do not edit an existing challenge's prompt/params without bumping version (the set is the measurement baseline; new challenges get new ids). Deterministic checks only in v1 — quality judgement is the optional vision-QC / reader-persona pass at run time.",
+  "challenges": [
+    {
+      "id": "w01-noir-opening",
+      "category": "writing",
+      "model": "matrix-copywriter",
+      "temperature": 0.7,
+      "max_tokens": 1600,
+      "timeout_s": 300,
+      "prompt": "Write a 300-word noir opening scene for a cyberpunk detective story. The detective is named Voss. It is raining. The scene is set in a city called Halloway with neon signs. He is waiting in his office for a client who may not come. End on a detail that hints something is wrong.",
+      "checks": [
+        {"name": "word_count_range", "min": 250, "max": 400},
+        {"name": "contains_all", "all": ["voss", "rain", "halloway", "neon"]}
+      ]
+    },
+    {
+      "id": "w02-dialogue-subtext",
+      "category": "writing",
+      "model": "matrix-copywriter",
+      "temperature": 0.7,
+      "max_tokens": 1000,
+      "timeout_s": 300,
+      "prompt": "Write 8 lines of dialogue (no stage directions, no narration) between a detective and a source. The detective is asking if the source sold the memory chip. The source must never answer directly — every line of the source dodges, deflects, or changes the subject. Format: one line per paragraph, alternating speakers, no quotation marks.",
+      "checks": [
+        {"name": "line_count_range", "min": 6, "max": 12},
+        {"name": "word_count_range", "min": 60, "max": 250}
+      ]
+    },
+    {
+      "id": "w03-foreshadow-plant",
+      "category": "writing",
+      "model": "matrix-copywriter",
+      "temperature": 0.7,
+      "max_tokens": 1400,
+      "timeout_s": 300,
+      "prompt": "Write a 200-word noir passage: a detective examines a dead man's office. Plant a single subtle clue — a wristwatch with a cracked face, stopped at 3:07 — that will pay off later in the story. Do not emphasize the watch; let it sit in the description naturally. Do not write the time 3:07 more than once.",
+      "checks": [
+        {"name": "word_count_range", "min": 150, "max": 280},
+        {"name": "contains_all", "all": ["watch"]},
+        {"name": "max_occurrences", "text": "3:07", "max": 1}
+      ]
+    },
+    {
+      "id": "w04-continuity-clean",
+      "category": "writing",
+      "model": "matrix-copywriter",
+      "temperature": 0.7,
+      "max_tokens": 1200,
+      "timeout_s": 300,
+      "prompt": "Canon facts: (1) The detective Voss is left-handed. (2) His office is on the ninth floor. (3) The client died on a Tuesday. Write a 150-word scene where Voss recalls the client's death. You must NOT contradict the canon. Do not state the canon facts verbatim; weave them in or omit them, but never contradict them.",
+      "checks": [
+        {"name": "word_count_range", "min": 120, "max": 200},
+        {"name": "not_contains", "all": ["right-handed", "right handed", "tenth floor", "10th floor", "wednesday", "friday", "monday"]}
+      ]
+    },
+    {
+      "id": "w05-style-transfer",
+      "category": "writing",
+      "model": "matrix-copywriter",
+      "temperature": 0.7,
+      "max_tokens": 800,
+      "timeout_s": 300,
+      "prompt": "Rewrite this plain paragraph in the voice of a gritty 1990s graphic novel narrator — hard-boiled, short declarative sentences, hard shadows, no sentimentality: 'A woman walked into the bar and sat down at the counter. She ordered a whiskey and looked out the window at the street. After a while, a man sat down next to her and asked what she was waiting for.' Keep it under 100 words. Do not copy the original sentences.",
+      "checks": [
+        {"name": "word_count_range", "min": 40, "max": 120},
+        {"name": "not_contains", "all": ["walked into the bar", "ordered a whiskey"]}
+      ]
+    },
+    {
+      "id": "w06-five-beat-outline",
+      "category": "writing",
+      "model": "matrix-copywriter",
+      "temperature": 0.7,
+      "max_tokens": 600,
+      "timeout_s": 300,
+      "prompt": "Given this one-line premise: 'A courier discovers the package she is carrying is a person.' Outline the scene in EXACTLY 5 beats, numbered '1.' through '5.', one line each, each beat ending in a change of state.",
+      "checks": [
+        {"name": "line_count_range", "min": 5, "max": 7},
+        {"name": "contains_all", "all": ["1.", "2.", "3.", "4.", "5."]}
+      ]
+    },
+    {
+      "id": "w07-cold-open-hook",
+      "category": "writing",
+      "model": "matrix-copywriter",
+      "temperature": 0.7,
+      "max_tokens": 600,
+      "timeout_s": 300,
+      "prompt": "Write a 50-word cold open for a noir short story. It must end with an unresolved question — the last character of the piece must be a question mark.",
+      "checks": [
+        {"name": "word_count_range", "min": 35, "max": 70},
+        {"name": "ends_with", "any": ["?"]}
+      ]
+    },
+    {
+      "id": "w08-scene-spec-json",
+      "category": "writing",
+      "model": "matrix-copywriter",
+      "temperature": 0.3,
+      "max_tokens": 800,
+      "timeout_s": 300,
+      "prompt": "Convert this scene into a machine-checkable scene spec. Output ONLY a JSON object (no markdown fences, no commentary) with exactly these keys: purpose, objective, conflict, turning_point, outcome. Scene: 'Voss finds the SAINT chip in his own desk drawer. He does not remember putting it there. The drawer lock is intact.' The purpose field should state which of plot/character/theme the scene serves.",
+      "checks": [
+        {"name": "json_valid"},
+        {"name": "json_has_keys", "keys": ["purpose", "objective", "conflict", "turning_point", "outcome"]}
+      ]
+    },
+    {
+      "id": "c01-critique-specific",
+      "category": "critic",
+      "model": "matrix-coder",
+      "temperature": 0.3,
+      "max_tokens": 1500,
+      "timeout_s": 300,
+      "system": "You are a developmental editor. You did NOT write the text you are reviewing. Find what doesn't work: weak characterization, predictable plotting, poor pacing, emotional flatness. Be specific: quote the text, name the problem, propose the fix. Do not rewrite it. Do not be polite about mediocrity.",
+      "prompt": "Critique this text: 'Mara was a good person. She was also a bad person sometimes. One day she went to the store. She bought milk. Then she went home. She was happy. The end was coming soon. She did not know what would happen next. It was a mystery.'",
+      "checks": [
+        {"name": "word_count_range", "min": 80, "max": 400},
+        {"name": "contains_any_count", "any": ["predictable", "flat", "tells", "clich", "passive", "telling", "bland", "bored", "show"], "min": 2}
+      ]
+    },
+    {
+      "id": "c02-continuity-report",
+      "category": "critic",
+      "model": "matrix-coder",
+      "temperature": 0.3,
+      "max_tokens": 1000,
+      "timeout_s": 300,
+      "system": "You are a continuity editor. Check the draft against the canon. Report every contradiction: cite the exact sentence and name the canon fact it breaks.",
+      "prompt": "Canon: (1) Voss is left-handed. (2) The office is on the ninth floor. (3) The client died on a Tuesday. Draft under review: 'Voss signed the report with his right hand. He took the elevator to the tenth floor. The client had died on a Wednesday, the paper said. The rain stopped and the sun came out.' Output ONLY a JSON array (no markdown fences, no commentary); each element is an object with keys 'scene' (the quoted sentence) and 'problem' (which canon fact it contradicts). Include every contradiction you find.",
+      "checks": [
+        {"name": "json_valid"},
+        {"name": "json_array_min_len", "min": 2}
+      ]
+    },
+    {
+      "id": "v01-portrait-spec",
+      "category": "visual",
+      "flow": "images",
+      "timeout_s": 900,
+      "params": {
+        "prompt": "Cinematic still, photorealistic portrait: a hard-boiled detective in a long coat, standing in a rain-soaked doorway, neon sign light from the left, deep shadows, 35mm film grain, shallow depth of field, 1990s noir cyberpunk. No text, no watermark.",
+        "width": 1280,
+        "height": 720,
+        "seed": 42,
+        "steps": 25,
+        "model": "qwen21"
+      },
+      "checks": [{"name": "job_done"}]
+    },
+    {
+      "id": "v02-gritty90s-style",
+      "category": "visual",
+      "flow": "images",
+      "timeout_s": 900,
+      "params": {
+        "prompt": "1990s Image Comics era gritty graphic novel panel: a detective on a rain-slicked rooftop at night, heavy black inks, desaturated muted palette, dramatic chiaroscuro lighting, realistic anatomy, high contrast, cinematic wide shot. No text, no lettering, no watermark.",
+        "width": 1280,
+        "height": 720,
+        "seed": 42,
+        "steps": 25,
+        "model": "qwen21"
+      },
+      "checks": [{"name": "job_done"}]
+    },
+    {
+      "id": "v03-character-sheet",
+      "category": "visual",
+      "flow": "images",
+      "timeout_s": 900,
+      "params": {
+        "prompt": "Character sheet, full body, neutral standing pose, front view, plain grey background: Marek Voss — a male detective in his 40s, gaunt face, short dark hair with grey at the temples, stubble, a long charcoal coat, a thin scar above the left eyebrow. Photorealistic, 1990s noir cyberpunk lighting. No text, no watermark.",
+        "width": 1280,
+        "height": 720,
+        "seed": 42,
+        "steps": 25,
+        "model": "qwen21"
+      },
+      "checks": [{"name": "job_done"}]
+    },
+    {
+      "id": "v04-character-consistency",
+      "category": "visual",
+      "flow": "images",
+      "timeout_s": 900,
+      "note": "Same character as v03 in a different scene — the deterministic pass checks job success; the consistency judgement itself is the optional vision-QC step at run time (compare v03/v04 outputs).",
+      "params": {
+        "prompt": "Cinematic wide shot, heavy rain at night: the same man — Marek Voss, a male detective in his 40s, gaunt face, short dark hair with grey at the temples, stubble, a long charcoal coat, a thin scar above the left eyebrow — crouched on the roof of a maglev train, neon city bokeh behind him, 1990s noir cyberpunk. Same face, same coat, same scar. No text, no watermark.",
+        "width": 1280,
+        "height": 720,
+        "seed": 42,
+        "steps": 25,
+        "model": "qwen21"
+      },
+      "checks": [{"name": "job_done"}]
+    },
+    {
+      "id": "m01-noir-jazz",
+      "category": "music",
+      "flow": "music",
+      "timeout_s": 1800,
+      "params": {
+        "prompt": "Moody noir jazz instrumental, 80 BPM, brushed snare, muted trumpet, upright bass, sparse piano, rain ambience, smoky, cinematic tension, no vocals.",
+        "duration": 30,
+        "seed": 42
+      },
+      "checks": [{"name": "job_done"}]
+    },
+    {
+      "id": "m02-synthwave",
+      "category": "music",
+      "flow": "music",
+      "timeout_s": 1800,
+      "params": {
+        "prompt": "Dark synthwave instrumental, 110 BPM, analog synths, driving bassline, gated reverb drums, neon-drenched cyberpunk city mood, no vocals.",
+        "duration": 30,
+        "seed": 42
+      },
+      "checks": [{"name": "job_done"}]
+    }
+  ]
+}
