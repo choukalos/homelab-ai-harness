@@ -17,8 +17,9 @@
   ai-music-production-pipeline, R14 ai-art-department) +
   `docs/research/R10-media-skills-gap-comics-memes-songs.md` +
   `todo_more_media_skills.md` (DONE — retired 2026-11-29) /
-  `missing_media_tooling_todo.md` (OPEN — matrix T1–T4, hand off when the
-  pipeline is quiet)
+  `missing_media_tooling_todo.md` (DONE — retired 2026-11-29; matrix T1–T4
+  deployed + live-verified, workstation repo `982427a` + closeout `7dcaa01`;
+  thor-side `mcp_media` surface + pipeline contract updated)
 - serves: `org/homelab/O1-KR1` (content output) — the creative studio is the
   production engine behind the content pillars (songs/clips, RPG content,
   arcade games, build learnings)
