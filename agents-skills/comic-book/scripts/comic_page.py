@@ -5,6 +5,9 @@ Grid layout with margins, gutters, optional panel borders, and bleed.
 Emits a layout JSON report (panel coordinates in full-res page pixels)
 that comic_text.py uses for balloon/SFX placement.
 
+Export mode (--export) assembles finished page images into a PDF
+(300 DPI) or a CBZ archive (mimetype + page-NNN.png, in order).
+
 Page formats (trim size @300 DPI):
   us     5.5 x 8.5 in      = 1650 x 2550 px, bleed 0.125 in (38 px)
   manga  B5 182 x 257 mm   = 2155 x 3043 px, bleed 3 mm (35 px)
@@ -17,12 +20,16 @@ Examples:
   comic_page.py -o page1.png --format us --panels p1.png p2.png p3.png p4.png
   comic_page.py -o page1.png --format manga --panels a.png b.png --cols 1
   comic_page.py -o splash.png --format gn --panels splash.png   # single-panel page
+  comic_page.py --export book.pdf --pages page1.png page2.png page3.png
+  comic_page.py --export book.cbz --pages page1.png page2.png page3.png
 """
 
 import argparse
 import json
 import math
+import os
 import sys
+import zipfile
 
 try:
     from PIL import Image, ImageDraw
@@ -55,12 +62,43 @@ def _crop_to_aspect(img: Image.Image, tw: int, th: int):
     return img.crop((sx, sy, sx + sw, sy + sh)), (sx, sy, sw, sh)
 
 
+def _export(paths, out) -> dict:
+    """Assemble finished page images into a PDF (300 DPI) or CBZ."""
+    ext = os.path.splitext(out)[1].lower()
+    if ext not in (".pdf", ".cbz"):
+        raise ValueError("--export must end in .pdf or .cbz")
+    for p in paths:
+        if not os.path.isfile(p):
+            raise ValueError(f"page not found: {p}")
+    if ext == ".pdf":
+        imgs = [Image.open(p).convert("RGB") for p in paths]
+        imgs[0].save(out, save_all=True, append_images=imgs[1:],
+                     resolution=300.0)
+        return {"mode": "export", "format": "pdf", "output": out,
+                "pages": len(paths), "size_bytes": os.path.getsize(out),
+                "ok": True}
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        zi = zipfile.ZipInfo("mimetype")
+        zi.compress_type = zipfile.ZIP_STORED  # CBZ spec: stored, first entry
+        z.writestr(zi, "application/vnd.comicbook+zip")
+        for i, p in enumerate(paths):
+            with open(p, "rb") as f:
+                data = f.read()
+            z.writestr(f"page-{i + 1:03d}.png", data)
+    return {"mode": "export", "format": "cbz", "output": out,
+            "pages": len(paths), "size_bytes": os.path.getsize(out),
+            "ok": True}
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("-o", "--output", required=True)
-    p.add_argument("--format", required=True, choices=sorted(FORMATS), dest="fmt")
-    p.add_argument("--panels", nargs="+", required=True, help="panel image paths (row-major order)")
+    p.add_argument("-o", "--output", help="compose mode: page output path")
+    p.add_argument("--format", choices=sorted(FORMATS), dest="fmt",
+                   help="compose mode: page format")
+    p.add_argument("--panels", nargs="+", help="compose mode: panel image paths (row-major order)")
+    p.add_argument("--export", metavar="PATH", help="export mode: assemble --pages into PATH (.pdf/.cbz)")
+    p.add_argument("--pages", nargs="+", help="export mode: finished page images, in order")
     p.add_argument("--cols", type=int, help="grid columns (default: 1 if 1 panel, 2 if <=4, else 3)")
     p.add_argument("--rows", type=int, help="grid rows (default: auto from panel count)")
     p.add_argument("--margin", type=int, default=45, help="page margin in px (default 45 = 0.15 in)")
@@ -71,6 +109,23 @@ def main() -> int:
     p.add_argument("--layout-json", metavar="PATH", help="write layout report to PATH")
     p.add_argument("--no-bleed", action="store_true", help="output trim size only (no bleed)")
     args = p.parse_args()
+
+    if args.export:
+        if not args.pages:
+            print(json.dumps({"ok": False, "error": "--export requires --pages"}))
+            return 1
+        try:
+            result = _export(args.pages, args.export)
+        except Exception as exc:
+            print(json.dumps({"ok": False, "error": str(exc)}))
+            return 1
+        print(json.dumps(result))
+        return 0
+
+    if not (args.output and args.fmt and args.panels):
+        print(json.dumps({"ok": False, "error": "compose mode requires -o, --format, --panels "
+                                                "(or use --export --pages)"}))
+        return 1
 
     trim_w, trim_h, bleed = FORMATS[args.fmt]
     bleed = 0 if args.no_bleed else bleed

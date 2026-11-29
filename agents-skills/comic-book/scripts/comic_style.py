@@ -8,6 +8,9 @@ Modes:
          inks); --spot-inks switches to traditional spot-ink tints (lossy).
   manga  B&W halftone screentone (classic manga shading) or pure line art.
   gn     Full color + optional simple grade (warm/cool) for graphic novels.
+  gritty90s  1990s Image Comics era: desaturated muted palette + punchy
+         S-curve contrast, no halftone (the deterministic half of the
+         gritty-90s GN style; the GPU half is the style block prompt).
 
 Designed for agent use: flags, no prompts, JSON result line on stdout,
 non-zero exit on error. Requires Pillow (pip3 install --user pillow).
@@ -15,9 +18,11 @@ non-zero exit on error. Requires Pillow (pip3 install --user pillow).
 Examples:
   comic_style.py cmyk  -i panel.png -o panel_4c.png
   comic_style.py cmyk  -i panel.png -o panel_4c.png --ink-layers
+  comic_style.py cmyk  -i panel.png -o panel_hero.png --palette primaries
   comic_style.py manga -i panel.png -o panel_bw.png
   comic_style.py manga -i panel.png -o panel_bw.png --lines-only
   comic_style.py gn    -i panel.png -o panel_grade.png --grade warm
+  comic_style.py gritty90s -i panel.png -o panel_90s.png
 """
 
 import argparse
@@ -31,6 +36,37 @@ try:
 except ImportError:
     print(json.dumps({"ok": False, "error": "Pillow not installed — pip3 install --user pillow"}))
     sys.exit(2)
+
+# Bold-primaries palette for the 4-color superhero variant (60s–70s
+# superhero: bold primaries, heavy blacks, skin + paper kept distinct).
+# The cmyk pass with --palette primaries snaps each quantized palette
+# color to the nearest of these before halftone separation.
+PRIMARIES = [
+    (255, 255, 255),  # paper
+    (24, 24, 30),      # near-black
+    (222, 32, 36),     # primary red
+    (28, 72, 178),     # primary blue
+    (250, 204, 24),    # primary yellow
+    (235, 188, 148),   # skin
+    (138, 22, 28),     # dark red
+    (16, 42, 96),      # dark blue
+]
+
+
+def _remap_primaries(img: Image.Image, n: int) -> Image.Image:
+    """Quantize to n colors, then snap each palette color to the nearest
+    bold primary (perceptual proxy: squared RGB distance)."""
+    q = img.quantize(colors=n)
+    pal = q.getpalette()[:n * 3]
+    new = []
+    for i in range(0, n * 3, 3):
+        c = tuple(pal[i:i + 3])
+        best = min(PRIMARIES,
+                   key=lambda t: (t[0] - c[0]) ** 2 + (t[1] - c[1]) ** 2
+                   + (t[2] - c[2]) ** 2)
+        new.extend(best)
+    q.putpalette(new)
+    return q.convert("RGB")
 
 # Pure process inks for the exact round-trip model (each absorbs exactly
 # one channel). Spot-ink sRGB approximations for the authentic (lossy)
@@ -166,7 +202,9 @@ def _comp(channel: Image.Image, k: Image.Image) -> Image.Image:
 
 def _do_cmyk(args) -> dict:
     img = Image.open(args.input).convert("RGB")
-    if args.colors > 1:
+    if args.palette == "primaries":
+        img = _remap_primaries(img, args.colors)
+    elif args.colors > 1:
         # Flatten to a limited palette so flat art stays flat after separation
         img = img.quantize(colors=args.colors).convert("RGB")
 
@@ -208,7 +246,7 @@ def _do_cmyk(args) -> dict:
     canvas.save(args.output)
     return {"mode": "cmyk", "input": args.input, "output": args.output, "size": list(img.size),
             "colors": args.colors, "dot_size": args.dot_size,
-            "spot_inks": args.spot_inks,
+            "spot_inks": args.spot_inks, "palette": args.palette,
             "ink_layers": bool(args.ink_layers)}
 
 
@@ -244,6 +282,31 @@ def _do_gn(args) -> dict:
             "grade": args.grade}
 
 
+def _do_gritty90s(args) -> dict:
+    """1990s Image Comics era grade: desaturate toward luma, then a punchy
+    S-curve (shadows down, highlights up). No halftone — the grit comes
+    from the inks (GPU style block) + this grade."""
+    img = Image.open(args.input).convert("RGB")
+    if args.sat > 0:
+        luma = img.convert("L").convert("RGB")
+        img = ImageChops.blend(img, luma, args.sat)
+    if args.contrast > 0:
+        k = args.contrast
+        lut = []
+        for v in range(256):
+            if v <= 128:
+                out = 128.0 * (v / 128.0) ** (1.0 + k)
+            else:
+                t = (v - 128) / 127.0
+                out = 128.0 + 127.0 * (t ** (1.0 - k))
+            lut.append(min(255, max(0, int(round(out)))))
+        r, g, b = img.split()
+        img = Image.merge("RGB", (r.point(lut), g.point(lut), b.point(lut)))
+    img.save(args.output)
+    return {"mode": "gritty90s", "input": args.input, "output": args.output,
+            "size": list(img.size), "sat": args.sat, "contrast": args.contrast}
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0],
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -255,6 +318,8 @@ def main() -> int:
 
     pc = sub.add_parser("cmyk", parents=[common], help="4-color CMYK halftone separation")
     pc.add_argument("--colors", type=int, default=5, help="palette size before separation (default 5)")
+    pc.add_argument("--palette", default="auto", choices=["auto", "primaries"],
+                    help="auto=no remap; primaries=snap palette to bold 60s–70s superhero primaries")
     pc.add_argument("--dot-size", type=int, default=6, help="halftone dot pitch in px (default 6)")
     pc.add_argument("--scale", type=int, default=1, choices=[1, 2, 4],
                     help="mask resolution: 1=print quality (2x supersampled), 2/4=fast draft")
@@ -274,6 +339,12 @@ def main() -> int:
     pg = sub.add_parser("gn", parents=[common], help="full color + grade")
     pg.add_argument("--grade", default="none", choices=["none", "warm", "cool"])
     pg.set_defaults(func=_do_gn)
+
+    p9 = sub.add_parser("gritty90s", parents=[common],
+                        help="1990s Image-era grade: desaturate + S-curve, no halftone")
+    p9.add_argument("--sat", type=float, default=0.55, help="desaturation 0.0–1.0 (default 0.55)")
+    p9.add_argument("--contrast", type=float, default=0.4, help="S-curve strength 0.0–1.0 (default 0.4)")
+    p9.set_defaults(func=_do_gritty90s)
 
     args = p.parse_args()
     t0 = time.time()

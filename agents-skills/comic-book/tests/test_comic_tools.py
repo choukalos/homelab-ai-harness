@@ -132,6 +132,66 @@ def check_gn(result):
     assert rmean > bmean, f"warm grade not warmer: r={rmean} b={bmean}"
 
 
+def _saturation(path):
+    """Mean per-pixel channel spread (max-min) — a saturation proxy."""
+    px = list(Image.open(path).convert("RGB").get_flattened_data())[:20000]
+    return sum(max(c) - min(c) for c in px) / len(px)
+
+
+def _gray_std(path):
+    return statistics.pstdev(list(Image.open(path).convert("L").get_flattened_data()))
+
+
+def check_gritty90s(result):
+    im = Image.open(result["output"])
+    assert im.size == (800, 600), f"size {im.size}"
+    src, out = result["input"], result["output"]
+    s_in, s_out = _saturation(src), _saturation(out)
+    assert s_out < s_in, f"not desaturated: in {s_in:.1f} out {s_out:.1f}"
+    assert _gray_std(out) > _gray_std(src), \
+        f"S-curve did not raise contrast: in {_gray_std(src):.1f} out {_gray_std(out):.1f}"
+
+
+def check_cmyk_primaries(result):
+    assert result["palette"] == "primaries", f"palette {result.get('palette')}"
+    im = Image.open(result["output"])
+    assert im.size == (800, 600), f"size {im.size}"
+    # primaries snap is a modest shift — the blurred output must still
+    # approximate the blurred source (color preserved through the remap)
+    from PIL import ImageFilter
+    src = Image.open(result["input"]).filter(ImageFilter.GaussianBlur(20)).convert("RGB")
+    outb = im.filter(ImageFilter.GaussianBlur(20)).convert("RGB")
+    diff = sum(abs(a[i] - b[i]) for a, b in zip(src.get_flattened_data(),
+                                                outb.get_flattened_data())
+               for i in range(3)) / (800 * 600 * 3)
+    assert diff < 60, f"primaries remap destroyed the source (diff {diff:.1f})"
+
+
+def check_thumbnails(result):
+    assert result["pages"] == 2, f"{result['pages']} pages"
+    for out in result["outputs"]:
+        im = Image.open(out)
+        assert im.size == (1650, 2550), f"US trim size {im.size}"
+
+
+def check_pdf(result):
+    assert result["pages"] == 2, f"{result['pages']} pages"
+    with open(result["output"], "rb") as f:
+        head = f.read(8)
+    assert head.startswith(b"%PDF-"), f"not a PDF: {head!r}"
+    assert result["size_bytes"] > 200_000, f"suspiciously small PDF: {result['size_bytes']}"
+
+
+def check_cbz(result):
+    import zipfile
+    with zipfile.ZipFile(result["output"]) as z:
+        names = z.namelist()
+        assert names[0] == "mimetype", f"mimetype not first: {names[:3]}"
+        assert names[1] == "page-001.png" and names[2] == "page-002.png", \
+            f"pages out of order: {names}"
+        assert z.read("mimetype") == b"application/vnd.comicbook+zip"
+
+
 def main():
     with tempfile.TemporaryDirectory() as tmp:
         panels = make_panels(tmp)
@@ -191,6 +251,64 @@ def main():
         nimg.save(neutral)
         run("t5_gn", [S, "gn", "-i", neutral, "-o", out, "--grade", "warm"],
             check_gn)
+
+        out = os.path.join(tmp, "gritty.png")
+        run("t6_gritty90s", [S, "gritty90s", "-i", panels[0], "-o", out],
+            check_gritty90s)
+
+        out = os.path.join(tmp, "hero.png")
+        run("t6b_cmyk_primaries", [S, "cmyk", "-i", panels[1], "-o", out,
+                                   "--palette", "primaries"],
+            check_cmyk_primaries)
+
+        thumb_spec = os.path.join(tmp, "thumbs.json")
+        json.dump({
+            "format": "us", "title": "The Last Signal",
+            "pages": [
+                {"id": "P1", "title": "First Contact", "cols": 3, "rows": 2,
+                 "panels": [{"beat": "Aria logs the anomaly",
+                             "note": "wide, low angle"},
+                            {"beat": "The pattern repeats on purpose",
+                             "note": "close on the scope"},
+                            {"beat": "She reports it against protocol",
+                             "note": "medium, two-shot"},
+                            {"beat": "Voss arrives on deck four",
+                             "note": "door frame, silhouette"},
+                            {"beat": "The signal answers her question",
+                             "note": "close on hands"},
+                            {"beat": "It knows her childhood nickname",
+                             "note": "extreme close, eyes"}]},
+                {"id": "P2", "title": "The Confrontation",
+                 "panels": [{"beat": "He finds her hand log",
+                             "note": "over-shoulder"},
+                            {"beat": "Aria does not deny it",
+                             "note": "close, flat"},
+                            {"beat": "Voss orders deck four sealed",
+                             "note": "wide, door closing"}]},
+            ],
+        }, open(thumb_spec, "w"))
+        run("t7_thumbnails", [os.path.join(SCRIPTS, "comic_thumbnails.py"),
+                              "--spec", thumb_spec,
+                              "--out-dir", os.path.join(tmp, "thumbs")],
+            check_thumbnails)
+
+        page2 = os.path.join(tmp, "page2.png")
+        run("t3c_page2", [P, "-o", page2, "--format", "us",
+                          "--panels", panels[1], panels[2], panels[3],
+                          "--cols", "2"], lambda r: None)
+
+        out = os.path.join(tmp, "book.pdf")
+        run("t8_pdf", [P, "--export", out, "--pages", page, page2], check_pdf)
+
+        out = os.path.join(tmp, "book.cbz")
+        run("t9_cbz", [P, "--export", out, "--pages", page, page2], check_cbz)
+
+        proc = subprocess.run([PY, P, "--export", os.path.join(tmp, "x.txt"),
+                               "--pages", page], capture_output=True, text=True)
+        ok = proc.returncode != 0 and ".pdf or .cbz" in proc.stdout
+        (PASS if ok else FAIL).append("t9b_export_bad_ext")
+        print(f"{'PASS' if ok else 'FAIL'} t9b_export_bad_ext"
+              + ("" if ok else f" {proc.stdout[:150]}"))
 
     print(f"\n{len(PASS)} passed, {len(FAIL)} failed")
     if FAIL:
