@@ -1,10 +1,11 @@
 # Todo — Creative Studio: narrative engine, art studio, and cross-medium production
 
-- date: 2026-11-29 (v5 — P1 + P2 skills implemented 2026-11-29; P3 + P4
-  local work done 2026-11-29)
-- status: **P1–P4 skills built + registered (P1/P2 + P3/P4, 2026-11-29);
-  P0 matrix M1 (mount) done, M4 reconcile next; M1–M4 smoke runs pending
-  P0; P5 not started**
+- date: 2026-11-29 (v6 — P0 complete + harness pass-through 2026-11-29)
+- status: **P0 DONE (2026-11-29 — matrix M1–M6 + thor harness
+  pass-through; M2/M3/M6 acceptance verified from thor against the live
+  pipeline + NAS mount); P1–P4 skills built + registered (2026-11-29);
+  next: the M1–M4 milestone smoke runs (need a user-approved outline/spec
+  + a GPU session); P5 not started**
 - source: the four insight docs (moved to `docs/research/` 2026-11-29:
   R11 narrative-intelligence-engine, R12 graphic-novel-studio, R13
   ai-music-production-pipeline, R14 ai-art-department) +
@@ -145,11 +146,19 @@ migrate the existing film mirror, write the matrix handoff) is done by pi
 on thor — see `p0_creative_store_matrix_todo.md`. Matrix-side work (the
 sudo mount + the pipeline code changes) needs a session on matrix (or
 chuck at the machine) — Thor→Matrix SSH is denied.
-**Status (2026-11-29):** matrix **M1 (CIFS mount) DONE** — verified on
-matrix (write test + SMB cross-check passed, `m1_workspace_mount.sh`
-acceptance output); next: **M4 reconcile** (rsync local projects →
-`creative-studio/projects/`), then M2 (flip) → M3 (schema) → M6
-(retire old mirror).
+**Status (2026-11-29): DONE** — matrix **M1 (CIFS mount) + M4 (reconcile)
++ M2 (flip) + M3 (schema) + M6 (retire old mirror) all complete** in the
+matrix session; thor-side NAS tree + film mirror migration done. M2/M3/M6
+acceptance verified from thor against the live pipeline + NAS mount
+(evidence in `p0_creative_store_matrix_todo.md`): `nas_root` = the new
+workspace-share root, all 8 projects in the new tree, `kind` + per-kind
+gates live (story/outline, comic/thumbnails+page_N, album/concept,
+art/spec, presentation/outline; film legacy unchanged), old
+backup-share mirror untouched by new mutations. **Harness pass-through
+(thor) DONE 2026-11-29** — `mcp_media` now passes through `kind`
+(`media_project_create`) + the per-kind approve gates, with
+NAS-canonical descriptions (container rebuilt + verified via live MCP
+`tools/list`). Next: the P1–P4 milestone smoke runs (M1–M4 in §5).
 
 - **Matrix CIFS mount for the workspace share** (one-time, sudo): mount
   `//lego.local/workspace` on matrix (pattern: the existing backup-share
