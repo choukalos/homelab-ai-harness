@@ -53,7 +53,11 @@ film-score orchestration with picture lock (`media-film`), TTS voice work
 Turn the request into a production spec (write it into the state file):
 
 - **Genre + subgenre** (the prompt's backbone — be specific: "dark cinematic
-  alternative rock", not "rock").
+  alternative rock", not "rock"). Genre conventions (instrumentation, rhythm,
+  vocal, arrangement, production tags): `references/genres/<genre>.md` —
+  rock, alternative-indie-rock, metal, punk, hip-hop-rap, rnb-soul,
+  electronic-house-techno, ambient, jazz, blues, country-folk,
+  cinematic-film-score. A new genre = a new doc with the same 5 sections.
 - **Mood/energy**, **tempo** (BPM target), **key** (optional — ACE-Step
   picks one; note it for the transcribe QC).
 - **Instrumentation** (what's in the mix: e.g. "clean electric guitar,
@@ -76,8 +80,9 @@ Turn the request into a production spec (write it into the state file):
 
 ### P2 — The ACE-Step prompt
 
-Format that works (genre tags first, then the arrangement, then the vocal
-brief):
+Format that works (genre tags first — pulled from
+`references/genres/<genre>.md` when available — then the arrangement, then
+the vocal brief):
 
 ```
 <genre/subgenre>, <mood>, <tempo> BPM, <key if chosen>,
