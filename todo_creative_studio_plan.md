@@ -16,7 +16,9 @@
   R11 narrative-intelligence-engine, R12 graphic-novel-studio, R13
   ai-music-production-pipeline, R14 ai-art-department) +
   `docs/research/R10-media-skills-gap-comics-memes-songs.md` +
-  `todo_more_media_skills.md` / `missing_media_tooling_todo.md` (both DONE)
+  `todo_more_media_skills.md` (DONE — retired 2026-11-29) /
+  `missing_media_tooling_todo.md` (OPEN — matrix T1–T4, hand off when the
+  pipeline is quiet)
 - serves: `org/homelab/O1-KR1` (content output) — the creative studio is the
   production engine behind the content pillars (songs/clips, RPG content,
   arcade games, build learnings)
@@ -149,14 +151,14 @@ previous unit's gate has passed** — errors don't multiply across a chapter.
 
 **Division of labor (2026-11-29):** thor-side work (create the NAS tree,
 migrate the existing film mirror, write the matrix handoff) is done by pi
-on thor — see `p0_creative_store_matrix_todo.md`. Matrix-side work (the
+on thor — see `p0_creative_store_matrix_todo.md` (retired 2026-11-29). Matrix-side work (the
 sudo mount + the pipeline code changes) needs a session on matrix (or
 chuck at the machine) — Thor→Matrix SSH is denied.
 **Status (2026-11-29): DONE** — matrix **M1 (CIFS mount) + M4 (reconcile)
 + M2 (flip) + M3 (schema) + M6 (retire old mirror) all complete** in the
 matrix session; thor-side NAS tree + film mirror migration done. M2/M3/M6
 acceptance verified from thor against the live pipeline + NAS mount
-(evidence in `p0_creative_store_matrix_todo.md`): `nas_root` = the new
+(evidence in `p0_creative_store_matrix_todo.md`, retired 2026-11-29): `nas_root` = the new
 workspace-share root, all 8 projects in the new tree, `kind` + per-kind
 gates live (story/outline, comic/thumbnails+page_N, album/concept,
 art/spec, presentation/outline; film legacy unchanged), old
@@ -303,7 +305,7 @@ NAS-canonical descriptions (container rebuilt + verified via live MCP
 
 ### Phase 3 — Music studio upgrade
 
-> **TASK DOC: `p3_music_studio_todo.md` (DONE 2026-11-29)** — local work
+> **TASK DOC: `p3_music_studio_todo.md` (DONE 2026-11-29 — task doc retired 2026-11-29)** — local work
 > shipped: `album-production` skill (SKILL.md + 3 references +
 > `validate_album.py`, 13/13 tests) registered on the skill hub; genre KB
 > (12 docs in `song-create/references/genres/`, 5 convention sections each)
@@ -330,7 +332,7 @@ NAS-canonical descriptions (container rebuilt + verified via live MCP
 
 ### Phase 4 — Comic studio upgrade
 
-> **TASK DOC: `p4_comic_studio_todo.md` (DONE 2026-11-29)** — local work
+> **TASK DOC: `p4_comic_studio_todo.md` (DONE 2026-11-29 — task doc retired 2026-11-29)** — local work
 > shipped: 2 new styles (4-color superhero, gritty-90s GN) + `gritty90s`
 > post-pass + primaries palette preset, `comic_thumbnails.py` (deterministic
 > thumbnail gate, PIL, no GPU), PDF/CBZ export, 15/15 tests, SKILL.md

@@ -79,6 +79,11 @@
   review), then retire it to `proposals/archive/`-style docs if the org is
   holding. Nothing here is a pending build; the open questions below are
   the ones that survive into the verification window.
+  **2026-11-29:** build items 1–19 all done; follow-up — frontier-model
+  design review of the agent tooling/skills/process (the quality layer:
+  gates, validators, critics, pipeline state — see the brief's §9 finding):
+  brief `docs/org/agent-org-review-brief-2026-12.md` + input pack
+  `docs/org/agent-org-review-input-pack-2026-12.md`.
 - source: workstreams 3–4 of `todo_agent_skills.md` (decomposed 2026-11-22; file retired 2026-11-28 — all phases done);
   this is the own-TODO-doc that doc proposed for WS3+WS4
 - companions: the agent-skills plan (WS2 — the role/step skills the agents run; `todo_agent_skills.md` retired 2026-11-28, all phases done)

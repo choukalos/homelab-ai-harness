@@ -7,7 +7,7 @@
   tier-2-matrix-media-pipeline-improvements convention). `mcp_media` on thor
   is a thin proxy to `matrix:8189`; nothing here runs on thor.
 - source: `docs/research/R10-media-skills-gap-comics-memes-songs.md` §6
-- companion doc: `todo_more_media_skills.md` (thor-side skills + the
+- companion doc: `todo_more_media_skills.md` (retired 2026-11-29 — thor-side skills + the
   `mcp_media` interface work that pairs with each item below)
 
 ## Context
