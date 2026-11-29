@@ -1,14 +1,16 @@
 # Todo — Creative Studio: narrative engine, art studio, and cross-medium production
 
-- date: 2026-11-29 (v7 — smoke run queued 2026-11-29)
+- date: 2026-11-29 (v8 — smoke run queue fixed 2026-11-29: M4 re-queued as #45 end-to-end; #42 Phase-1 spec superseded (invalid slug + gate-stop); kanban container harness clone reset to main so the new studio skills are on disk)
 - status: **P0 DONE (2026-11-29 — matrix M1–M6 + thor harness
   pass-through; M2/M3/M6 acceptance verified from thor against the live
   pipeline + NAS mount); P1–P4 skills built + registered (2026-11-29);
   SMOKE RUN QUEUED (2026-11-29 — concept gate approved: STATIC SAINTS;
   gates pre-approved by chuck for the smoke run; 4 end-to-end tasks on
   kanban project 13: M2 story #41, M1 comic #43, M3 video #44, M4 album
-  #42 — each produces its gate artifact, records the approval citing the
-  pre-approval, then runs to production + publish + archive); P5 not
+  #45 (supersedes #42 — Phase 1 only + invalid hyphenated slug; #42 and
+  the stale #40 M3-Phase-1 stay in the icebox, marked superseded in the
+  project notes) — each produces its gate artifact, records the approval
+  citing the pre-approval, then runs to production + publish + archive); P5 not
   started**
 - source: the four insight docs (moved to `docs/research/` 2026-11-29:
   R11 narrative-intelligence-engine, R12 graphic-novel-studio, R13
