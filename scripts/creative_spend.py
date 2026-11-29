@@ -157,22 +157,22 @@ const mysql = require('/app/node_modules/mysql2/promise');
       + 'WHERE t.id = %s', [ %s ]);
     out.tasks = rows;
     const [u] = await c.query(
-      'SELECT task_id, role, model, COUNT(*) calls, '
+      'SELECT task_id, owner, role, model, COUNT(*) calls, '
       + 'COALESCE(SUM(tokens_in),0) tin, COALESCE(SUM(tokens_out),0) tout, '
       + 'COALESCE(SUM(cost),0) cost FROM `usage` '
       + 'WHERE task_id = %s' + (sinceMs > 0 ? ' AND ts >= ' + sinceMs : '')
-      + ' GROUP BY task_id, role, model ORDER BY cost DESC', [ %s ]);
+      + ' GROUP BY task_id, owner, role, model ORDER BY cost DESC', [ %s ]);
     out.usage = u;
   }
   if (%s !== null) {
     const [p] = await c.query('SELECT id, name FROM `projects` WHERE id = %s', [ %s ]);
     out.project = p[0] || null;
     const [u2] = await c.query(
-      'SELECT task_id, model, COUNT(*) calls, '
+      'SELECT task_id, owner, role, model, COUNT(*) calls, '
       + 'COALESCE(SUM(tokens_in),0) tin, COALESCE(SUM(tokens_out),0) tout, '
       + 'COALESCE(SUM(cost),0) cost FROM `usage` WHERE project_id = %s'
       + (sinceMs > 0 ? ' AND ts >= ' + sinceMs : '')
-      + ' GROUP BY task_id, model ORDER BY cost DESC', [ %s ]);
+      + ' GROUP BY task_id, owner, role, model ORDER BY cost DESC', [ %s ]);
     out.project_usage = u2;
   }
   console.log(JSON.stringify(out));
@@ -215,11 +215,30 @@ def kanban_usage(task_id, project_id, since_ms):
 
 
 def kanban_section(data):
+    """Render the kanban-usage section.
+
+    Returns (lines, scope_totals) where scope_totals covers the WIDEST scope
+    requested (project > task): {calls, tokens, cost_usd, by_owner}.
+    Project-level rows (task_id NULL — e.g. grooming sessions) carry the
+    harness-stamped owner and are shown as '— (project-level)'.
+    """
     if data is None:
         return None, None
     if 'error' in data:
         return [f'_kanban usage query failed: {data["error"]}_'], None
-    lines, totals = [], {'tasks': 0, 'calls': 0, 'tokens': 0, 'cost_usd': 0.0}
+    lines = []
+
+    def fresh():
+        return {'calls': 0, 'tokens': 0, 'cost_usd': 0.0, 'by_owner': {}}
+
+    def add(t, u, cost):
+        t['calls'] += int(u['calls'])
+        t['tokens'] += int(u['tin']) + int(u['tout'])
+        t['cost_usd'] += cost
+        owner = u.get('owner') or 'unknown'
+        t['by_owner'][owner] = t['by_owner'].get(owner, 0.0) + cost
+
+    task_totals = fresh()
     if data.get('tasks'):
         lines.append('**Tasks in scope:**')
         for t in data['tasks']:
@@ -228,32 +247,42 @@ def kanban_section(data):
                          f"`{t.get('branch') or '-'}`, project {t['project_id']}): {title}")
         lines.append('')
     if data.get('usage'):
-        lines.append('| task | role | model | calls | tokens | cost (USD) |')
-        lines.append('|---|---|---|---|---|---|')
+        lines.append('| task | owner | role | model | calls | tokens | cost (USD) |')
+        lines.append('|---|---|---|---|---|---|---|')
         for u in data['usage']:
-            tok = int(u['tin']) + int(u['tout'])
-            totals['calls'] += int(u['calls'])
-            totals['tokens'] += tok
-            totals['cost_usd'] += float(u['cost'] or 0)
+            cost = float(u['cost'] or 0)
+            add(task_totals, u, cost)
             tid = u['task_id'] if u['task_id'] is not None else '—'
-            lines.append(f"| `{tid}` | {u['role']} | {u['model']} "
-                         f"| {u['calls']} | {tok} | {float(u['cost'] or 0):.4f} |")
-        totals['tasks'] = len({u['task_id'] for u in data['usage']})
+            lines.append(f"| `{tid}` | {u.get('owner') or 'unknown'} | {u['role']} "
+                         f"| {u['model']} | {u['calls']} "
+                         f"| {int(u['tin']) + int(u['tout'])} | {cost:.4f} |")
+
+    proj_totals = None
     if data.get('project'):
         p = data['project']
-        lines.append(f"\n**Kanban project `{p['id']}` — {p['name']}** (all tasks):")
+        lines.append(f"\n**Kanban project `{p['id']}` — {p['name']}** "
+                     f"(all tasks + project-level):")
         if data.get('project_usage'):
-            lines.append('| task | model | calls | tokens | cost (USD) |')
-            lines.append('|---|---|---|---|---|')
+            lines.append('| task | owner | role | model | calls | tokens | cost (USD) |')
+            lines.append('|---|---|---|---|---|---|---|')
+            proj_totals = fresh()
             for u in data['project_usage']:
-                tok = int(u['tin']) + int(u['tout'])
-                tid = u['task_id'] if u['task_id'] is not None else '— (unattributed)'
-                lines.append(f"| `{tid}` | {u['model']} | {u['calls']} "
-                             f"| {tok} | {float(u['cost'] or 0):.4f} |")
+                cost = float(u['cost'] or 0)
+                add(proj_totals, u, cost)
+                tid = u['task_id'] if u['task_id'] is not None else '— (project-level)'
+                lines.append(f"| `{tid}` | {u.get('owner') or 'unknown'} "
+                             f"| {u.get('role') or '-'} | {u['model']} | {u['calls']} "
+                             f"| {int(u['tin']) + int(u['tout'])} | {cost:.4f} |")
+
     if not lines:
         lines = ['_No kanban usage rows in the window._']
-    totals['cost_usd'] = round(totals['cost_usd'], 4)
-    return lines, totals
+    for t in (task_totals, proj_totals):
+        if t:
+            t['cost_usd'] = round(t['cost_usd'], 4)
+            for o in t['by_owner']:
+                t['by_owner'][o] = round(t['by_owner'][o], 4)
+    scope = proj_totals if proj_totals else (task_totals or None)
+    return lines, scope
 
 
 # ---------------------------------------------------------- LiteLLM keys
@@ -359,7 +388,7 @@ def main():
     md.append('- sources: media pipeline job ledger (14-day retention), '
               'kanban `usage` table, LiteLLM /spend/keys')
 
-    gpu_cost, kb_cost = 0.0, 0.0
+    gpu_cost, kb_cost, kb_owners = 0.0, 0.0, ''
     if 'jobs' in result:
         md.append('\n## GPU jobs (media pipeline ledger)\n')
         j = result['jobs']
@@ -376,16 +405,20 @@ def main():
                 gpu_cost = stats['cost_usd']
 
     if 'kanban' in result:
-        md.append('\n## LLM spend (kanban usage — orchestrator sessions)\n')
-        lines, totals = kanban_section(result['kanban'])
+        md.append('\n## LLM spend (kanban usage — orchestrator + grooming sessions)\n')
+        lines, scope = kanban_section(result['kanban'])
         if lines is None:
             md.append('_no kanban scope given_')
         else:
             md.extend(lines)
-            if totals:
-                md.append(f'\nTotals: **{totals["cost_usd"]:.4f} USD** '
-                          f'across {totals["calls"]} calls, {totals["tokens"]:,} tokens')
-                kb_cost = totals['cost_usd']
+            if scope:
+                owners = ', '.join(f'{o}: ${v:.4f}'
+                                   for o, v in sorted(scope['by_owner'].items()))
+                md.append(f'\nScope totals: **{scope["cost_usd"]:.4f} USD** across '
+                          f'{scope["calls"]} calls, {scope["tokens"]:,} tokens '
+                          f'(by owner — {owners})')
+                kb_cost = scope['cost_usd']
+                kb_owners = owners
 
     if 'keys' in result:
         md.append('\n## LiteLLM key context (totals, not project-attributed)\n')
@@ -397,7 +430,10 @@ def main():
 
     md.append('\n## Bottom line\n')
     md.append(f'- GPU (attributable, client-tagged): **${gpu_cost:.4f}**')
-    md.append(f'- LLM kanban sessions (attributable, task/project): **${kb_cost:.4f}**')
+    if 'kanban' in result:
+        extra = f' (by owner — {kb_owners})' if kb_owners else ''
+        md.append(f'- LLM kanban sessions (attributable, task/project): '
+                  f'**${kb_cost:.4f}**{extra}')
     md.append(f'- **Attributable project cost: ${gpu_cost + kb_cost:.4f}**')
     md.append('- Direct writer/critic LLM calls ride the LiteLLM key totals above '
               '(no per-project split available — Q8 visibility, not a cap).')
