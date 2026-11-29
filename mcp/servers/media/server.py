@@ -21,6 +21,9 @@ Tools (GPU-host media-pipeline service, MEDIA_PIPELINE_URL, :8189 on Matrix):
   - media_extract_frame(video, frame|time|positions|n)  Frame(s) for chaining/QC (Films B2)
   - media_qc_montage(video, n)                     Clip QC montage: one labeled hstack PNG (Films B3)
   - media_montage(video, n)                        Video -> labeled grid PNG (Films B5)
+  - media_montage_image(images, ...)               Stills -> labeled grid PNG (T1 2026-11-29)
+  - media_upscale_image(image, pipeline, ...)      Still -> upscaled (SeedVR2 / 4xUltrasharp) (T2)
+  - media_separate_stems(audio, model, ...)        Audio -> stems (demucs) (T3)
   - media_lipsync(video, audio, face_box)          MuseTalk lip-sync, lower face only (Films B4)
   - media_project_create(slug, title)              Film project store: create (sync) (Films B1)
   - media_project_list()                           List film projects (sync) (Films B1)
@@ -790,7 +793,10 @@ async def media_delete_voice(name: str, ctx: Context = None) -> dict:
     name="media_generate_music",
     description=(
         "Generate music or a song (ACE-Step) via the GPU-host media pipeline. "
-        "`lyrics` optional. Returns {path, location='gpu_host'}."
+        "`lyrics` optional. `duration` = seconds (default 30; verified "
+        "ACE-Step cap 240 — advertised in /health music_max_duration_s; "
+        "above the cap -> clean 400, never silent truncation). Returns "
+        "{path, location='gpu_host'}."
 " non_blocking=true submits without waiting — returns {job_id} in ~1s; poll media_job_result(job_id) for the result."
         + _CLIENT_NOTE + _TIMEOUT_NOTE
     ),
@@ -800,6 +806,15 @@ async def media_generate_music(prompt: str, lyrics: str = "", duration: int = 30
                                non_blocking: bool = False,
                                ctx: Context = None) -> dict:
     """Prompt (+lyrics) -> song/instrumental wav (GPU host)."""
+    if not isinstance(duration, int) or isinstance(duration, bool) or duration < 1:
+        return {"error": f"duration must be an int >= 1 second (got {duration!r})"}
+    try:
+        cap = (await asyncio.to_thread(PIPELINE.health)).get("music_max_duration_s")
+    except Exception:
+        cap = None  # health unavailable — the pipeline's own 400 is the guard
+    if cap and duration > cap:
+        return {"error": f"duration {duration}s exceeds the verified ACE-Step cap of "
+                         f"{cap}s (see /health music_max_duration_s)"}
     user = await asyncio.to_thread(_resolve_user, ctx)
     tag = client or MEDIA_CLIENT
     try:
@@ -2044,6 +2059,151 @@ async def media_montage(
         return _non_blocking_result(res)
     out = dict(res)
     out["path"] = out.pop("image")
+    out["location"] = "gpu_host"
+    out["note"] = _HOST_PATH_NOTE
+    return out
+
+
+@mcp.tool(
+    name="media_montage_image",
+    description=(
+        "Stills -> labeled grid PNG (the stills sibling of media_montage, "
+        "which is video-only; job, ffmpeg only — no GPU). Use for panel / "
+        "contact-sheet QC: comics, any stills batch. `images` = 2..36 paths, "
+        "each an absolute GPU-host path or run-dir-relative path OR a local "
+        f"staging file ({MEDIA_STAGING_DIR}, auto-uploaded per entry). "
+        "`cols`/`rows` optional (default cols=ceil(sqrt(n)); last row padded "
+        "black). `width`/`height` = cell px (default 480x270), `label` = "
+        "index labels (default true), `gutter` = black pad px (default 4). "
+        "~1-2 s. Returns {path, cells, grid, location}."
+        + _CLIENT_NOTE + _TIMEOUT_NOTE
+    ),
+)
+async def media_montage_image(
+    images: List[str],
+    cols: Optional[int] = None,
+    rows: Optional[int] = None,
+    width: int = 480,
+    height: int = 270,
+    label: bool = True,
+    gutter: int = 4,
+    client: Optional[str] = None,
+    non_blocking: bool = False,
+    ctx: Context = None,
+) -> dict:
+    """Stills -> grid PNG (GPU host, ffmpeg)."""
+    if not isinstance(images, list) or not (2 <= len(images) <= 36):
+        n = len(images) if isinstance(images, list) else type(images).__name__
+        return {"error": f"images must be a list of 2..36 paths (got {n!r})"}
+    user = await asyncio.to_thread(_resolve_user, ctx)
+    tag = client or MEDIA_CLIENT
+    try:
+        res = await asyncio.to_thread(
+            PIPELINE.montage_image, images, cols, rows, width, height,
+            label, gutter,
+            client=tag, user=user, on_job=_job_logger("media_montage_image", tag),
+            non_blocking=non_blocking,
+        )
+    except Exception as exc:
+        return _pipeline_error(exc, {"images": images})
+    if non_blocking:
+        return _non_blocking_result(res)
+    out = dict(res)
+    out["path"] = out.pop("image")
+    out["location"] = "gpu_host"
+    out["note"] = _HOST_PATH_NOTE
+    return out
+
+
+@mcp.tool(
+    name="media_upscale_image",
+    description=(
+        "Upscale a STILL image (the stills sibling of media_upscale_video; "
+        "job, GPU). Use for print-quality stills — comic panels (300 DPI "
+        "pages), cover art, any high-res still. `image` = absolute GPU-host "
+        "path or run-dir-relative path OR local staging file "
+        f"({MEDIA_STAGING_DIR}, auto-uploaded). `pipeline` 'a2' (4xUltrasharp "
+        "fast path ~1 min, default) | 'b' (SeedVR2 quality). `resolution` = "
+        "longest-side target px (default 1080, >= 64; aspect preserved). "
+        "`noise_scale`/`seed` apply to SeedVR2 (b) only. Returns {path, "
+        "width, height, location}."
+        + _CLIENT_NOTE + _TIMEOUT_NOTE
+    ),
+)
+async def media_upscale_image(
+    image: str,
+    pipeline: str = "a2",
+    resolution: int = 1080,
+    noise_scale: float = 0.0,
+    seed: int = 42,
+    client: Optional[str] = None,
+    non_blocking: bool = False,
+    ctx: Context = None,
+) -> dict:
+    """Still image -> upscaled (GPU host)."""
+    if pipeline not in ("a2", "b"):
+        return {"error": "pipeline must be 'a2' (4xUltrasharp) or 'b' (SeedVR2)"}
+    if not isinstance(resolution, int) or isinstance(resolution, bool) or resolution < 64:
+        return {"error": f"resolution must be an int >= 64 (got {resolution!r})"}
+    user = await asyncio.to_thread(_resolve_user, ctx)
+    tag = client or MEDIA_CLIENT
+    try:
+        res = await asyncio.to_thread(
+            PIPELINE.upscale_image, image, pipeline, resolution, noise_scale, seed,
+            client=tag, user=user, on_job=_job_logger("media_upscale_image", tag),
+            non_blocking=non_blocking,
+        )
+    except Exception as exc:
+        return _pipeline_error(exc, {"image": image})
+    if non_blocking:
+        return _non_blocking_result(res)
+    out = dict(res)
+    out["path"] = out.pop("image")
+    out["location"] = "gpu_host"
+    out["note"] = _HOST_PATH_NOTE
+    return out
+
+
+@mcp.tool(
+    name="media_separate_stems",
+    description=(
+        "Separate an audio track into stems (demucs — job, GPU). Use for "
+        "vocal/instrumental splits: karaoke, remixes, A/B vocal takes, clean "
+        "instrumentals from generated or recorded songs. `audio` = absolute "
+        "GPU-host path or run-dir-relative path OR local staging file "
+        f"({MEDIA_STAGING_DIR}, auto-uploaded); must carry an audio stream. "
+        "`model` 'htdemucs' (default) | 'htdemucs_ft' (fine-tuned, higher "
+        "quality, slower). `six_stems` false (default) -> {vocals, "
+        "accompaniment}; true -> {vocals, drums, bass, other}. ~2-4x source "
+        "duration on the GPU queue (a 3-min song ~6-12 min). Returns "
+        "{vocals, accompaniment | drums, bass, other, location}."
+        + _CLIENT_NOTE + _TIMEOUT_NOTE
+    ),
+)
+async def media_separate_stems(
+    audio: str,
+    model: str = "htdemucs",
+    six_stems: bool = False,
+    client: Optional[str] = None,
+    non_blocking: bool = False,
+    ctx: Context = None,
+) -> dict:
+    """Audio -> stems (GPU host, demucs)."""
+    if model not in ("htdemucs", "htdemucs_ft"):
+        return {"error": "model must be 'htdemucs' or 'htdemucs_ft'"}
+    user = await asyncio.to_thread(_resolve_user, ctx)
+    tag = client or MEDIA_CLIENT
+    try:
+        res = await asyncio.to_thread(
+            PIPELINE.separate_stems, audio, model, six_stems,
+            client=tag, user=user, on_job=_job_logger("media_separate_stems", tag),
+            non_blocking=non_blocking,
+        )
+    except Exception as exc:
+        return _pipeline_error(exc, {"audio": audio})
+    if non_blocking:
+        return _non_blocking_result(res)
+    out = dict(res)
     out["location"] = "gpu_host"
     out["note"] = _HOST_PATH_NOTE
     return out

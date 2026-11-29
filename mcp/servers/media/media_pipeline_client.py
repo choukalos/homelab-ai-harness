@@ -87,8 +87,19 @@ class MediaPipelineClient:
         req = urllib.request.Request(
             f"{self.base}{endpoint}", data=json.dumps(payload).encode(),
             headers={"Content-Type": "application/json"}, method="POST")
-        with urllib.request.urlopen(req, timeout=120) as r:
-            jid = json.loads(r.read())["job_id"]
+        try:
+            with urllib.request.urlopen(req, timeout=120) as r:
+                jid = json.loads(r.read())["job_id"]
+        except urllib.error.HTTPError as e:
+            body = {}
+            try:
+                body = json.loads(e.read())
+            except Exception:
+                pass
+            # FastAPI wraps HTTPException bodies in `detail`.
+            detail = body.get("detail", body) if isinstance(body, dict) else body
+            raise PipelineError(
+                f"POST {endpoint} rejected (HTTP {e.code}): {detail}")
         if on_job:
             on_job(jid, "submitted", None)
         return jid
@@ -192,8 +203,18 @@ class MediaPipelineClient:
         req = urllib.request.Request(
             f"{self.base}{endpoint}", data=json.dumps(payload).encode(),
             headers={"Content-Type": "application/json"}, method="POST")
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            return json.loads(r.read())
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            body = {}
+            try:
+                body = json.loads(e.read())
+            except Exception:
+                pass
+            detail = body.get("detail", body) if isinstance(body, dict) else body
+            raise PipelineError(
+                f"POST {endpoint} rejected (HTTP {e.code}): {detail}")
 
     def _ensure_source(self, source: str) -> str:
         """Return a matrix media_jobs path for trim/freeze/caption `source`:
@@ -1122,6 +1143,82 @@ class MediaPipelineClient:
         payload = {"source": self._resolve_input(source), "n": n, "label": label,
                    "width": width, "height": height}
         jid = self._post_json("/montage", payload, user, client, on_job)
+        if non_blocking:
+            return {"job_id": jid}
+        return self._wait(jid, timeout, on_job)
+
+    def montage_image(self, images: list, cols: int | None = None,
+                      rows: int | None = None, width: int = 480, height: int = 270,
+                      label: bool = True, gutter: int = 4,
+                      user: str | None = None, client: str | None = None,
+                      on_job: OnJob | None = None, non_blocking: bool = False,
+                      timeout: float = 1800) -> dict:
+        """POST /montage_image (job, ffmpeg only, T1 2026-11-29): the stills
+        sibling of montage (video-only) — N still images -> a labeled grid
+        PNG. `images` = 2..36 paths, each an absolute GPU-host path, a
+        run-dir-relative path, or a LOCAL file (auto-uploaded per entry).
+        cols default ceil(sqrt(n)); rows default ceil(n/cols); last row
+        padded black. width/height = cell px; label = index labels; gutter
+        = black pad px (right/bottom). Out-of-range n -> clean 400 at
+        submit; non-image input -> job error. -> {image (abs .png), cells,
+        grid ('<cols>x<rows>')}.
+        non_blocking=True -> submit only; returns {"job_id"} immediately."""
+        if not isinstance(images, list) or not (2 <= len(images) <= 36):
+            raise PipelineError("images must be a list of 2..36 paths")
+        payload = {"images": [self._resolve_input(str(p)) for p in images],
+                   "width": width, "height": height, "label": label,
+                   "gutter": gutter}
+        if cols is not None:
+            payload["cols"] = cols
+        if rows is not None:
+            payload["rows"] = rows
+        jid = self._post_json("/montage_image", payload, user, client, on_job)
+        if non_blocking:
+            return {"job_id": jid}
+        return self._wait(jid, timeout, on_job)
+
+    def upscale_image(self, image: str, pipeline: str = "a2",
+                      resolution: int = 1080, noise_scale: float = 0.0,
+                      seed: int = 42, user: str | None = None,
+                      client: str | None = None, on_job: OnJob | None = None,
+                      non_blocking: bool = False, timeout: float = 7200) -> dict:
+        """POST /upscale_image (job, GPU, T2 2026-11-29): the stills sibling
+        of upscale (video-only) — SeedVR2 / 4xUltrasharp on a single frame.
+        `image` = absolute GPU-host path or LOCAL file (auto-uploaded).
+        pipeline 'a2' = 4xUltrasharp fast path (~1 min, default) | 'b' =
+        SeedVR2 quality (noise_scale/seed apply to b). resolution =
+        longest-side target px (>= 64; aspect preserved). -> {image (abs
+        .png), width, height}.
+        non_blocking=True -> submit only; returns {"job_id"} immediately."""
+        if pipeline not in ("a2", "b"):
+            raise PipelineError("pipeline must be 'a2' (4xUltrasharp) or 'b' (SeedVR2)")
+        if not isinstance(resolution, int) or isinstance(resolution, bool) or resolution < 64:
+            raise PipelineError("resolution must be an int >= 64")
+        payload = {"image": self._resolve_input(image), "pipeline": pipeline,
+                   "resolution": resolution, "noise_scale": noise_scale,
+                   "seed": seed}
+        jid = self._post_json("/upscale_image", payload, user, client, on_job)
+        if non_blocking:
+            return {"job_id": jid}
+        return self._wait(jid, timeout, on_job)
+
+    def separate_stems(self, audio: str, model: str = "htdemucs",
+                       six_stems: bool = False, user: str | None = None,
+                       client: str | None = None, on_job: OnJob | None = None,
+                       non_blocking: bool = False, timeout: float = 3600) -> dict:
+        """POST /separate_stems (job, GPU, T3 2026-11-29): demucs stem
+        separation (the transcribe flow's internal demucs, exposed). `audio`
+        = absolute GPU-host path or LOCAL file (auto-uploaded); must carry
+        an audio stream. model 'htdemucs' (default) | 'htdemucs_ft'
+        (fine-tuned, slower). six_stems=False -> {vocals, accompaniment};
+        True -> {vocals, drums, bass, other} (all abs .wav GPU-host paths).
+        ~2-4x source duration on the GPU queue.
+        non_blocking=True -> submit only; returns {"job_id"} immediately."""
+        if model not in ("htdemucs", "htdemucs_ft"):
+            raise PipelineError("model must be 'htdemucs' or 'htdemucs_ft'")
+        payload = {"audio": self._resolve_input(audio), "model": model,
+                   "six_stems": six_stems}
+        jid = self._post_json("/separate_stems", payload, user, client, on_job)
         if non_blocking:
             return {"job_id": jid}
         return self._wait(jid, timeout, on_job)
