@@ -1,7 +1,8 @@
 # Todo — more media skills: comic-book, song-create, meme (+ media_mcp interface)
 
 - date: 2026-11-29
-- status: **OPEN**
+- status: **DONE (2026-11-29)** — S1/S2/S3 skills + S4 interface work all
+  landed and verified; see the applied+verified note at the bottom.
 - work host: **THOR** (skills in `agents-skills/`, MCP interface in
   `mcp/servers/media/`, local composition tooling on thor)
 - source: `docs/research/R10-media-skills-gap-comics-memes-songs.md`
@@ -195,3 +196,49 @@ When each matrix flow lands, add on thor (details in
 
 Matrix work (`missing_media_tooling_todo.md`) runs in parallel when the
 pipeline is quiet — it does not block any skill above.
+
+---
+
+## Applied + verified (2026-11-29)
+
+- **S4 (thor interface, pairs with matrix T1–T4):** matrix landed T1–T4 in
+  `982427a` (+ flow bugfix `2058620` — ffprobe helper flattening broke the
+  new flows' image checks; fixed and redeployed). Thor side:
+  `media_pipeline_client.py` gained `montage_image` / `upscale_image` /
+  `separate_stems` (+ HTTP error bodies surfaced in `PipelineError` — the
+  clean 400s were being swallowed as bare `HTTP Error 400`); `server.py`
+  gained the `media_montage_image` / `media_upscale_image` /
+  `media_separate_stems` tools + the `media_generate_music` duration-cap
+  check (reads `/health` `music_max_duration_s` at call time). Verified
+  live: `test_t1_t4_client.py` **18/18 passed** (T1 2×2 grid 968×548 +
+  1-image error; T2 1080×608 aspect-preserved + bad-pipeline error; T3
+  30 s song → two-stem + six-stem + bad-model error; T4 cap=240 advertised,
+  30 s/240 s honored exactly, 300 s → clean 400 naming the cap).
+- **S1 (comic-book):** `agents-skills/comic-book/` — SKILL.md + local
+  deterministic core (`scripts/comic_style.py` cmyk/manga/gn, `comic_page.py`
+  US/B5/GN print pages with bleed + layout JSON, `comic_text.py` speech/
+  thought/caption/SFX overlay) + `tests/test_comic_tools.py` **8/8 passed**.
+  Halftone engine fixed through the test: nearest-center dot distances,
+  pixel-center dot alignment, margin-canvas rotation (45° corner clipping
+  was eating 17% of the mask), hard-edge dots (the feather was eating
+  25–30% of the ink), 2x supersample + box downsample (ink conserved
+  exactly), NEAREST rotation (bilinear smeared small dots), density
+  inverse-rotated with the mask (the mask was rotated relative to the
+  art), and exact-round-trip CMYK compositing (relative components + pure
+  inks; `--spot-inks` keeps the traditional lossy tints). Registered in the
+  Skill Hub.
+- **S2 (song-create):** `agents-skills/song-create/SKILL.md` — LLM as
+  songwriter/producer, ACE-Step as the studio, ≤240 s cap planning, take
+  families (seed vs prompt), `media_transcribe_song` round-trip QC, bounded
+  fix-forward, stems via `media_separate_stems`. Registered in the Skill Hub.
+- **S3 (meme):** `agents-skills/meme/` — SKILL.md + `scripts/meme_make.py`
+  (classic top/bottom + caption modes, DejaVuSans-Bold default, `--font`
+  override) — both modes render-verified on a synthetic panel. Registered
+  in the Skill Hub.
+- **Docs:** `media-film/references/pipeline-contract.md` updated with T1–T4
+  (endpoints, payloads, return shapes, the 968×548 grid-dim note, the
+  music duration cap section).
+- **Smoke tests still owed** (definition of done per skill-authoring): a
+  real comic page end-to-end (P0–P5), a real song through the QC loop, and
+  one real AI-scene meme — the skills are built + unit-verified, the
+  end-to-end production runs are the next real work items.

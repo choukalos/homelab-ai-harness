@@ -1,4 +1,4 @@
-# mcp_media pipeline contract (self-contained summary, updated 2026-11-28 — films handoff B1–B5 tools added)
+# mcp_media pipeline contract (self-contained summary, updated 2026-11-29 — T1–T4 stills/audio tooling added)
 
 The canonical contract lives on the GPU host (`docs/matrix_media_pipeline_api.md`)
 — unreachable off-LAN. This file is the
@@ -44,7 +44,7 @@ endpoints are on `matrix:8189` (LAN-only).
 | `media_edit_image` | compose keyframe w/ identity refs | `image, prompt, references≤9 (qwen21), seed, steps` | `{path}` |
 | `media_generate_shot` | I2V clip | `keyframe, prompt, model="wan14b"\|"ltxv2b" (omit=server default), width/height/frames/fps (omit=model defaults — ltxv2b 1280×720 drafts supported → 1280×704 out; wan14b 81f recommended, 129f experimental), seed=42, strength=0.7 (ltxv2b only), end_keyframe? (Films B2 — optional SECOND keyframe → FLF2V, the clip interpolates start→end; wan14b-only: clean 400 with ltxv2b; 720p admitted)` | `{path}` (job output carries `end_keyframe: true`) |
 | `media_text_to_speech` | VO | `text, voice="trailer"\|library name\|ref wav path` | `{path}` |
-| `media_generate_music` | ACE-Step | `prompt, lyrics="", duration=30, seed=42` | `{path}` |
+| `media_generate_music` | ACE-Step | `prompt, lyrics="", duration=30 (HARD CAP — see "Music duration cap"), seed=42` | `{path}` |
 | `media_sfx` | MMAudio SFX bed | `video, description, duration=8.0` | `{path}` |
 | `media_assemble` | final cut | `shots:[gpu path \| {path,in?,out?,duration? (ENFORCED since 2026-11-19 — see "Assemble semantics")}], vo?, music?, sfx?: path\|[{path,at}], vo_start=0, loudnorm=false, text_overlays:[{text,start?,end?,position?,size?,color?}], upscale_each=false, width=1920, height=1080, fps=24, *_volume, lut? (Films B2 — .cube 3D LUT on the final concat: bundled name `cinematic_teal_amber`/`warm_neutral`/`cool_noir`, run-dir-relative path, or absolute path; unresolvable → clean 400 at submit), grain? (Films B2 — 0.0–1.0 temporal film grain; out of range → clean 400; both absent = no grade)` | `{path}` (+ `duration_adjustments` in the job output when any shot requested a duration) |
 | `media_upscale_video` | SeedVR2 / fast | `video, pipeline="b"\|"a2", resolution=1080` | `{path}` |
@@ -70,6 +70,9 @@ endpoints are on `matrix:8189` (LAN-only).
 | `media_extract_frame(video, frame?/time?/positions?/n?)` | frame chaining + QC (job, ffmpeg only) | `POST /extract_frame` | **exactly one of** `frame` (int index) / `time` (s) / `positions` (list of `first`/`middle`/`last`) / `n` (int even-spacing) — else clean 400; last frame clamped 100 ms before the end → `{frames: [abs .png], count, location}` — **F3 step 4: last clean frame → next shot's `start` when `chain_from_prev_shot`** |
 | `media_qc_montage(video, n=3, label=true)` | clip QC montage (job, ffmpeg only) | `POST /qc_montage` | n even-spaced frames (first/middle/last for n=3) → a SINGLE hstack PNG with index+timestamp labels — one image → one vision call; `n` 2..12 → `{path, location, frames, timestamps}` — **F6: 2–3 frames per clip post-I2V; F7: final cut at 6–8 points** |
 | `media_montage(video, n=9, label=true, width=480, height=270)` | video → montage grid (job, ffmpeg only) | `POST /montage` | n even-spaced frames → grid PNG (`cols=ceil(sqrt(n)) × rows=ceil(n/cols)`; default 9 = 3×3; last row padded black); `n` 2..36 → `{path, location, frames, grid, timestamps}` |
+| `media_montage_image(images, cols?, rows?, width=480, height=270, label=true, gutter=4)` | **stills → grid PNG** (T1 2026-11-29, job, ffmpeg only) | `POST /montage_image` | `images` = list of **2..36** GPU-host/run-dir-relative/staging paths (a single image → clean error at submit); `cols`/`rows` optional (derived from count when absent); grid cell size `width`×`height` (default 480×270); `label` = index labels; `gutter` px between cells (default 4 — applied per cell, so a 2×2 at defaults = **968×548**, not 964×544) → `{path, location, cells, grid, note}` — **comic/meme/film still contact sheets** |
+| `media_upscale_image(image, pipeline="a2", resolution=1080, noise_scale=0.0, seed=42)` | **still image upscale** (T2 2026-11-29, job, GPU) | `POST /upscale_image` | the stills sibling of `media_upscale_video`: `pipeline` `a2` (4xUltrasharp fast path, ~1 min, default) or `b` (SeedVR2 quality — `noise_scale`/`seed` apply to `b` only); `resolution` = longest-side target px (default 1080, ≥64; **aspect preserved** — a 16:9 in → 1080×608 out) → `{path, location, width, height, note}` — **print-quality comic panels (300 DPI pages), cover art** |
+| `media_separate_stems(audio, model="htdemucs", six_stems=false)` | **audio → stems** (T3 2026-11-29, job, GPU — demucs) | `POST /separate_stems` | `audio` must carry an audio stream (wav/mp3); `model` `htdemucs` (default) or `htdemucs_ft` (fine-tuned, higher quality, slower); `six_stems` false → `{vocals, accompaniment}`, true → `{vocals, drums, bass, other}` (all GPU-host paths) + `location` — **vocal/instrumental splits: karaoke, remixes, A/B vocal takes, clean instrumentals from generated songs**; ~2–4× source duration on the queue (a 3-min song ≈ 6–12 min) |
 | `media_lipsync(video, audio, face_box?, save_coord=false)` | MuseTalk v1.5 lip-sync (job, GPU 1) | `POST /lipsync` | `video` + `audio` (wav — must carry an audio stream; a TTS wav) → clip with the LOWER face re-animated to the audio (upper face untouched; source audio muxed in unchanged); `face_box` optional `[x1,y1,x2,y2]` pixel ints (absent = auto-detect; malformed → clean 400 at submit); `save_coord` → per-frame face boxes (pkl). Output duration ≈ audio length (keep the line shorter than the shot — F4). ~90 s for an 8 s clip → `{path, location, duration_s, width, height, audio_codecs, face_boxes?}` — **F8: post-render on `lip_sync_required` shots** |
 
 ## Film project store + films tools (2026-11-27, films handoff)
@@ -114,6 +117,20 @@ on GPU 1 (dedicated musetalk worker container — MuseTalk v1.5, gate PASS
 `projects`, `storyboard-pages`, `animatic`, `extract-frame`,
 `assemble-grade`, `qc-montage`, `montage`, `lipsync` when all films batches
 are live.
+
+## Music duration cap (T4, 2026-11-29)
+
+ACE-Step generation is capped at **`music_max_duration_s` (currently 240 s)**:
+
+- Advertised in `/health` as `music_max_duration_s` — the MCP
+  `media_generate_music` tool reads it at call time and rejects over-cap
+  `duration` with a clean error before submitting (no wasted queue slot).
+- A direct `POST /music` with `duration > cap` returns a **clean 400** naming
+  the cap (verified 2026-11-29: 30 s and 240 s generations honored exactly —
+  `media_info` durations 30.0 s / 240.0 s; 300 s → 400).
+- Longer songs: generate in ≤240 s sections and stitch (ffmpeg `concat`), or
+  treat the cap as a hard planning constraint. The cap is a pipeline-side
+  constant — re-check `/health` before planning around it.
 
 ## Models
 
