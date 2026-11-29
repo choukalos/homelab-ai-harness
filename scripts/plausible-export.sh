@@ -8,6 +8,14 @@
 # source_pattern and upserts it into hub.ds_plausible — idempotent, keyed on
 # (date, site_id), so re-running for the same day updates in place.
 #
+# The current (incomplete) day is EXCLUDED: only complete days are exported,
+# so hub.ds_plausible always holds a clean "through yesterday" picture (the
+# Grafana Product KPIs dashboard relies on that 1-day lag). The timer fires
+# at 06:00 America/Chicago, so by the time the report is opened in the
+# morning the previous day is complete and present. Note: `today()` is the
+# ClickHouse server date (UTC) — safe because the timer always fires in the
+# local morning (11:00-12:00 UTC), when the UTC date == the Chicago date.
+#
 # This is the first NON-FINANCE consumer of the data-hub v2 generic-datasets
 # ingest framework. See docs/data-hub-ingest.md for the general pattern and
 # how to add more datasets (projects/reports/etc).
@@ -44,12 +52,13 @@ aggregates=$(docker exec "$CH_CONTAINER" clickhouse client --query "
     uniq(session_id)                AS unique_visitors,
     countIf(name != 'pageview')     AS custom_events
   FROM ${CH_DB}.events_v2
-  WHERE timestamp >= now() - INTERVAL ${DAYS} DAY
+  WHERE toDate(timestamp) >= today() - INTERVAL ${DAYS} DAY
+    AND toDate(timestamp) < today()
   GROUP BY date, site_id
   ORDER BY date, site_id" 2>/dev/null)
 
 if [ -z "$aggregates" ]; then
-  echo "WARNING: no events in the last ${DAYS} days — writing a header-only CSV" >&2
+  echo "WARNING: no events in the last ${DAYS} complete days — writing a header-only CSV" >&2
 fi
 
 # --- build the CSV ------------------------------------------------------------

@@ -1,10 +1,12 @@
 [Unit]
-Description=Daily Plausible analytics export to data-hub (02:00 UTC)
+Description=Daily Plausible analytics export to data-hub (06:00 America/Chicago)
 
 [Timer]
-# After the security scans (00:30 host, 01:15 surface). Persistent=true
-# catches up a missed run if thor was off at 02:00.
-OnCalendar=*-*-* 02:00:00
+# Fires in the morning (Chicago) so the Product KPIs dashboard shows complete
+# data through the previous day when chuck opens it in the morning. The export
+# itself excludes the current (incomplete) day — see plausible-export.sh.
+# Persistent=true catches up a missed run if thor was off at 06:00.
+OnCalendar=*-*-* 06:00:00 America/Chicago
 Persistent=true
 RandomizedDelaySec=300
 Unit=plausible-export-daily.service

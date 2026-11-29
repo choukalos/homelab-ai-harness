@@ -4,9 +4,10 @@
 #
 #   sudo bash scripts/plausible-install-timer.sh
 #
-# The timer runs scripts/plausible-export.sh daily at 02:00 UTC, which drops
-# a Plausible daily-aggregates CSV into the data-hub inbox; the data-hub
-# watcher ingests it into hub.ds_plausible.
+# The timer runs scripts/plausible-export.sh daily at 06:00 America/Chicago
+# (complete days only — the current day is excluded), which drops a Plausible
+# daily-aggregates CSV into the data-hub inbox; the data-hub watcher ingests
+# it into hub.ds_plausible.
 set -euo pipefail
 
 REPO="${REPO:-/home/chuck/homelab}"
