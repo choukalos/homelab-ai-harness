@@ -5,13 +5,18 @@
   pass-through; M2/M3/M6 acceptance verified from thor against the live
   pipeline + NAS mount); P1–P4 skills built + registered (2026-11-29);
   SMOKE RUN IN FLIGHT (2026-11-29 — concept gate approved: STATIC SAINTS;
-  gates pre-approved by chuck for the smoke run; M2 story task #25 DONE
-  (2026-11-29 — ran degraded per the GPU-1 XOR constraint via time-boxed
-  chunks; closeout checklist open in todo_creative_studio_closeout.md);
-  M1 comic task #26 RUNNING; M3 video / M4 album end-to-end tasks in
-  backlog, serialized behind (kind=media); superseded Phase-1 ideas
-  #40/#42 stay in the icebox; **closeout checklist:
-  `todo_creative_studio_closeout.md`**);
+  gates pre-approved by chuck for the smoke run; M2 story task #25 DONE +
+  closeout verified (2026-11-29 — acceptance met: outline gate exercised
+  with the pre-approval note, independent matrix-coder critique, continuity
+  report clean (validator 141 checks), 2,161-word final story + story bible
+  on the NAS, published at choukalos.com/files/smoke-test/story/ + blog post
+  deployed, $5.91 attributable; ran degraded per the GPU-1 XOR constraint
+  via time-boxed chunks; closeout evidence in
+  todo_creative_studio_closeout.md); M1 comic task #26 RUNNING; M3 video /
+  M4 album end-to-end tasks in backlog, serialized behind (kind=media);
+  superseded Phase-1 ideas #40/#42 stay in the icebox; **closeout
+  checklist: `todo_creative_studio_closeout.md`** (M2 verified, M1/M3/M4
+  pending));
   P5 spend tracking BUILT (scripts/creative_spend.py);
   P5 creative regression testing BUILT + baseline recorded (2026-11-29 —
   agents-skills/creative-regression: 16-challenge set + runner, reasoning-

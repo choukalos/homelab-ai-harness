@@ -15,39 +15,49 @@
 
 ## M2 closeout (task #25 — STATIC SAINTS short story)
 
-When task #25 reaches `done` (check `mcp_kanban_board_status`):
+Task #25 reached `done` 2026-11-29; closeout verified 2026-11-29 ~19:10 UTC
+(evidence below). Remaining: chuck's sign-off on the two flagged notes
+(QA-row fields, library archive convention).
 
-- [ ] **Verify the run** — task state `done`, QA verdict passed
-      (task_status: qaRounds + resolution), board back to 0 needs-attention;
-      read the task report
-- [ ] **Verify the gate was exercised** — `media_project_get`
-      (static_saints_story, kind=story): story bible + master outline +
-      scene specs registered as assets, synced to the NAS, outline gate
-      approved with the pre-approval note
-      ('chuck pre-approved smoke-run gates 2026-11-29')
-- [ ] **Verify the production chain** — draft (~2–3k words) → independent
-      `matrix-coder` critique (new turn/session per the 2026-11-29 decision)
-      → revision → continuity report clean (story-studio validator); story
-      bible on the NAS
-      (`/mnt/lego-media-store/creative-studio/projects/static_saints_story/`)
-- [ ] **Verify publish** — final artifact at
-      `https://choukalos.com/files/smoke-test/m2-story/` (HTTP 200 + size
-      match) + blog post committed & deployed
-      (`homelab-blog/content/lab/smoke-test/m2-story.md`)
-- [ ] **Verify archive** — finished media in the NAS library
-      (`creative-studio/library/`) + the project entry (mandatory before
-      task end — confirm it happened)
-- [ ] **Spend line** — `python3 scripts/creative_spend.py --slug
-      static_saints_story --task 25 --project 13 --since 2026-11-29` →
-      record the attributable cost (owner-attributed: task sessions +
-      project-level grooming) in the plan's status line
-- [ ] **Plan status** — `todo_creative_studio_plan.md`: M2 DONE + evidence
-      (acceptance: 11 stages, outline gate exercised, matrix-coder critique,
-      clean continuity report, story bible on the NAS)
-- [ ] **Record lessons back** — smoke-run findings into the story-studio
-      skill docs (degraded-writer time-boxed-chunk pattern, gate-protocol
-      friction, anything that surprised) — the plan's "record results back"
-      rule
+- [x] **Verify the run** — task state `done` (kanban DB, branch
+      `task/25`, last_commit 3b87ff0), board 0 needs-attention; QA sessions
+      ran (22 qa-role matrix-coder calls, $0.74). NOTE: the tasks row has
+      `qa_rounds=0` / `resolution=null` — media tasks may not record the
+      resolution field; chuck to confirm that's expected.
+- [x] **Verify the gate was exercised** — `project.json` (NAS) gates:
+      concept approved by chuck (alternates B/C rejected); outline approved
+      16:09:58Z "chuck (pre-approval) — chuck pre-approved smoke-run gates
+      2026-11-29"; continuity 17:38:29Z ("G4: validator clean 141 checks +
+      critic continuity pass CLEAN"); handoff 17:38:29Z ("G5: production
+      handoff"). Assets registered (concepts, outline, scenes, bible) and
+      synced to the NAS.
+- [x] **Verify the production chain** — drafts/ on the NAS: ch01.md (13.7 KB
+      first draft) → per-act chunks (the degraded-writer pattern) → v2
+      revisions → final-story.md (2,161 words, in the 2–3k target);
+      critiques/ch01.md (independent matrix-coder critique) +
+      continuity-report.md (validator clean, 141 checks); story bible on
+      the NAS (`story-bible/story-bible.md` 3,738 words + world.md).
+- [x] **Verify publish** — live at `https://choukalos.com/files/smoke-test/story/`
+      (the task used `story/`, not the checklist's `m2-story/`): static-
+      saints.md 200/11,995 B (exact match vs final-story.md), story-bible.md
+      200/21,151 B, continuity-report.md 200/5,972 B; blog post committed
+      (homelab-blog e8ba369) + deployed (200 at /lab/smoke-test-static-
+      saints-a-short-story-through-the-story-studio-pipeline/).
+- [x] **Verify archive** — `project.json` status = `complete_published`;
+      canonical artifacts in the NAS project store, published copies in the
+      drop zone + blog. NOTE: `creative-studio/library/` (comics/images/
+      music/films) holds no story artifact — library appears to be for
+      media outputs; chuck to confirm stories don't belong there (M1's
+      comic will land in library/comics).
+- [x] **Spend line** — task 25 attributable: $5.1676 (task) + $0.7440 (qa)
+      = **$5.9116** (owner chuck; matrix-coder). Project 13 total in the
+      window: $19.1670 (incl. M1 $6.786 + project-level grooming $6.4592).
+- [x] **Plan status** — `todo_creative_studio_plan.md` v10: M2 DONE +
+      evidence (outline gate exercised, matrix-coder critique, clean
+      continuity report, story bible on the NAS, published + deployed).
+- [x] **Record lessons back** — degraded-writer time-boxed-chunk protocol
+      codified in the story-studio skill (commit beb3629); creative-
+      regression harness built + baselined (da0cb8a).
 
 ## M1 / M3 / M4 (tasks #26 / #27 / #28 — same closeout, per milestone)
 
