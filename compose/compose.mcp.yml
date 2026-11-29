@@ -50,12 +50,26 @@ services:
     build:
       context: ../mcp/servers/search
     container_name: mcp_search
+    # Compose v5 project dir = compose/ (no .env there) — load the repo .env
+    # explicitly so ${SEARCH_API*} interpolate (kanban pattern).
+    env_file:
+      - ../.env
     environment:
       - SEARXNG_URL=http://searxng:8080
       - SEARXNG_TIMEOUT=10
-      # Pin healthy search engines (brave/duckduckgo/startpage are frequently
-      # rate-limited / CAPTCHA-blocked from this instance). Adjust as engines recover.
-      - SEARXNG_ENGINES=google,bing,mojeek
+      # 2026-11-29: only bing actually returns results from this host —
+      # google (403), brave (429), duckduckgo (CAPTCHA), qwant (403),
+      # mojeek (0) are all IP-blocked/suspended; bing is reliable for most
+      # queries but serves degraded first-word results for a deterministic
+      # subset (see R10). The key-based API backend below is the real fix.
+      - SEARXNG_ENGINES=bing
+      # Key-based API backend (reliable from datacenter IPs).
+      # Set SEARCH_API=brave (free 2000 q/mo — https://brave.com/search/api/)
+      # or firecrawl/tavily + SEARCH_API_KEY in .env to enable.
+      # Empty = SearXNG only. Mode: primary (API first) | fallback.
+      - SEARCH_API=${SEARCH_API:-}
+      - SEARCH_API_KEY=${SEARCH_API_KEY:-}
+      - SEARCH_API_MODE=${SEARCH_API_MODE:-primary}
     restart: unless-stopped
     networks:
       - ai-net

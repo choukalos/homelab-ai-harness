@@ -1,13 +1,22 @@
 #!/usr/bin/env python3
-"""MCP Search Server — SearXNG-backed web search.
+"""MCP Search Server — web search via SearXNG, with an optional
+key-based API backend (brave / firecrawl / tavily) for reliability.
 
 Provides three tools:
   - search_web(query, max_results)     General web search
   - search_recent(query, days, max_results)  Recent search (past N days)
   - search_news(query, max_results)   News-specific search
 
-Backend: SearXNG at configurable SEARXNG_URL (default: http://searxng:8080)
-Transport: stdio
+Backends:
+  - SearXNG at configurable SEARXNG_URL (default: http://searxng:8080)
+  - Optional API backend (SEARCH_API + SEARCH_API_KEY): scraping engines
+    are largely IP-blocked from this host (brave 429, duckduckgo CAPTCHA,
+    google 403; bing works but serves degraded first-word results for a
+    deterministic subset of queries — verified 2026-11-29). With
+    SEARCH_API set, SEARCH_API_MODE=primary uses the API first and falls
+    back to SearXNG on error/empty; fallback is the reverse.
+
+Transport: stdio (SSE in production)
 """
 
 import os
@@ -31,6 +40,14 @@ HTTP_TIMEOUT: float = float(os.environ.get("SEARXNG_TIMEOUT", "10"))
 SEARXNG_ENGINES: str = os.environ.get("SEARXNG_ENGINES", "").strip()
 MAX_RESULTS_CAP: int = 20
 SNIPPET_MAX_CHARS: int = 200
+
+# Optional key-based API backend (see module docstring for why).
+#   SEARCH_API: brave | firecrawl | tavily | "" (SearXNG only)
+#   SEARCH_API_MODE: primary (API first, SearXNG on error/empty) | fallback
+SEARCH_API: str = os.environ.get("SEARCH_API", "").strip().lower()
+SEARCH_API_KEY: str = os.environ.get("SEARCH_API_KEY", "").strip()
+SEARCH_API_MODE: str = os.environ.get("SEARCH_API_MODE", "primary").strip().lower()
+SEARCH_API_TIMEOUT: float = float(os.environ.get("SEARCH_API_TIMEOUT", "15"))
 
 logger = logging.getLogger("mcp_search")
 
@@ -148,8 +165,157 @@ async def _searxng_search(
         raise RuntimeError(f"SearXNG request failed: {exc}") from exc
 
     results = data.get("results", [])
+    if time_range and not results:
+        # The active engine set may not support time_range (e.g. bing —
+        # SearXNG then returns empty instead of ignoring the filter).
+        # Retry unfiltered rather than failing the "recent" contract.
+        logger.warning(
+            "no results with time_range=%s (engine set may not support it) "
+            "— retrying unfiltered; freshness unverified", time_range,
+        )
+        params.pop("time_range", None)
+        try:
+            async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
+                resp = await client.get(url, params=params)
+                resp.raise_for_status()
+                data = resp.json()
+            results = data.get("results", [])
+        except Exception as exc:
+            logger.error("SearXNG retry (unfiltered) failed: %s", exc)
     formatted = [_format_result(r) for r in results[:max_results]]
     return formatted
+
+
+# ---------------------------------------------------------------------------
+# API search backends (key-based — reliable from datacenter IPs)
+# ---------------------------------------------------------------------------
+
+def _api_result(title: str, url: str, snippet: str, published: str = "") -> dict:
+    """Normalize an API result to the same shape as _format_result."""
+    url = (url or "").strip()
+    pub = ""
+    m = re.match(r"^(\d{4}-\d{2}-\d{2})", str(published or ""))
+    if m:
+        pub = m.group(1)
+    return {
+        "title": (title or "").strip()[:200],
+        "url": url,
+        "snippet": _truncate_snippet(snippet or ""),
+        "source": _publisher_from_item({"url": url}),
+        "published_date": pub,
+    }
+
+
+async def _brave_search(query: str, max_results: int, news: bool = False) -> list[dict]:
+    """Brave Search API (free tier 2000 q/month): https://brave.com/search/api/"""
+    base = "https://api.search.brave.com/res/v1/" + ("news/search" if news else "web/search")
+    params: dict[str, str | int] = {"q": query, "count": max_results}
+    async with httpx.AsyncClient(timeout=SEARCH_API_TIMEOUT) as client:
+        resp = await client.get(
+            base, params=params,
+            headers={"Accept": "application/json",
+                     "X-Subscription-Token": SEARCH_API_KEY},
+        )
+        resp.raise_for_status()
+        data = resp.json()
+    items = data.get("results", []) if news else data.get("web", {}).get("results", [])
+    return [_api_result(it.get("title"), it.get("url"),
+                        it.get("description"), it.get("page_age"))
+            for it in items[:max_results]]
+
+
+async def _firecrawl_search(query: str, max_results: int, news: bool = False) -> list[dict]:
+    """Firecrawl search API (v2)."""
+    async with httpx.AsyncClient(timeout=SEARCH_API_TIMEOUT) as client:
+        resp = await client.post(
+            "https://api.firecrawl.dev/v2/search",
+            json={"query": query, "limit": max_results},
+            headers={"Authorization": f"Bearer {SEARCH_API_KEY}",
+                     "Content-Type": "application/json"},
+        )
+        resp.raise_for_status()
+        data = resp.json()
+    items = data.get("data", [])
+    return [_api_result(it.get("title"), it.get("url"), it.get("description"))
+            for it in items[:max_results]]
+
+
+async def _tavily_search(query: str, max_results: int, news: bool = False) -> list[dict]:
+    """Tavily search API."""
+    payload: dict[str, object] = {"query": query, "max_results": max_results}
+    if news:
+        payload["topics"] = ["news"]
+    async with httpx.AsyncClient(timeout=SEARCH_API_TIMEOUT) as client:
+        resp = await client.post(
+            "https://api.tavily.com/search",
+            json=payload,
+            headers={"Authorization": f"Bearer {SEARCH_API_KEY}",
+                     "Content-Type": "application/json"},
+        )
+        resp.raise_for_status()
+        data = resp.json()
+    items = data.get("results", [])
+    return [_api_result(it.get("title"), it.get("url"), it.get("content"),
+                        it.get("published_date"))
+            for it in items[:max_results]]
+
+
+_API_BACKENDS = {
+    "brave": _brave_search,
+    "firecrawl": _firecrawl_search,
+    "tavily": _tavily_search,
+}
+
+
+async def _search(
+    query: str,
+    categories: str = "general",
+    time_range: Optional[str] = None,
+    max_results: int = 5,
+) -> list[dict]:
+    """Route a query to the API backend (if configured) and/or SearXNG.
+
+    primary: API first, SearXNG on error/empty. fallback: SearXNG first,
+    API on empty. Unconfigured or unknown backend: SearXNG only.
+    """
+    news = categories == "news"
+    backend = _API_BACKENDS.get(SEARCH_API)
+
+    async def _api() -> list[dict]:
+        if not backend or not SEARCH_API_KEY:
+            return []
+        try:
+            return await backend(query, max_results, news=news)
+        except Exception as exc:
+            logger.warning("API search (%s) failed: %s", SEARCH_API, exc)
+            return []
+
+    async def _sx() -> list[dict]:
+        try:
+            return await _searxng_search(
+                query, categories=categories, time_range=time_range,
+                max_results=max_results,
+            )
+        except Exception as exc:
+            logger.warning("SearXNG search failed: %s", exc)
+            return []
+
+    if SEARCH_API_MODE == "fallback":
+        results = await _sx()
+        if not results:
+            results = await _api()
+            if results:
+                logger.info("served by %s (SearXNG empty)", SEARCH_API)
+        return results
+
+    results = await _api()
+    if results:
+        logger.info("served by %s", SEARCH_API)
+    else:
+        results = await _sx()
+        if results:
+            logger.info("served by searxng (API empty/error)")
+    return results
 
 
 # ---------------------------------------------------------------------------
@@ -175,7 +341,7 @@ async def search_web(query: str, max_results: int = 5) -> list[dict]:
         query: The search query string.
         max_results: Maximum number of results (default 5, cap 20).
     """
-    return await _searxng_search(query, categories="general", max_results=max_results)
+    return await _search(query, categories="general", max_results=max_results)
 
 
 @mcp.tool(
@@ -200,7 +366,7 @@ async def search_recent(query: str, days: int = 7, max_results: int = 5) -> list
     else:
         time_range = "year"
 
-    return await _searxng_search(
+    return await _search(
         query, categories="general", time_range=time_range, max_results=max_results
     )
 
@@ -224,7 +390,7 @@ async def search_news(
             else year). None = no freshness filter (original behavior).
     """
     time_range = _days_to_time_range(days) if days is not None else None
-    return await _searxng_search(
+    return await _search(
         query, categories="news", time_range=time_range, max_results=max_results
     )
 
@@ -237,6 +403,11 @@ def main() -> None:
     """Run the MCP search server over SSE."""
     logging.basicConfig(level=logging.INFO)
     logger.info("Starting mcp_search on %s", SEARXNG_URL)
+    if SEARCH_API and SEARCH_API_KEY:
+        logger.info("API backend: %s (mode=%s)", SEARCH_API, SEARCH_API_MODE)
+    else:
+        logger.info("API backend: disabled (SearXNG only; engines=%s)",
+                    SEARXNG_ENGINES or "default")
     #mcp.run(transport="sse")
     mcp.run(transport="sse")
     
