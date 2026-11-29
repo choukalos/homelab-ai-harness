@@ -9,7 +9,8 @@
   (drafting stage — writer degraded per the GPU-1 XOR constraint, proceeding
   via time-boxed chunks); M1 comic / M3 video / M4 album end-to-end tasks in
   backlog, serialized behind M2 (kind=media); superseded Phase-1 ideas #40/#42
-  stay in the icebox); P5 spend tracking BUILT (scripts/creative_spend.py);
+  stay in the icebox; **closeout checklist: `todo_creative_studio_closeout.md`**);
+  P5 spend tracking BUILT (scripts/creative_spend.py);
   P5 meta-skill + creative regression testing not started**
 - source: the four insight docs (moved to `docs/research/` 2026-11-29:
   R11 narrative-intelligence-engine, R12 graphic-novel-studio, R13
