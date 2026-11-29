@@ -1,0 +1,415 @@
+#!/usr/bin/env python3
+"""Creative-studio per-project spend report (studio plan P5, Q8).
+
+Aggregates the two spend sources a creative project burns into one
+Markdown report:
+
+  1. GPU jobs — the media pipeline's durable job ledger
+     (GET $MEDIA_PIPELINE_URL/jobs?status=all). Jobs carry
+     `client=<project>/<unit>` tags, so attribution is by client-tag
+     prefix on the project slug.
+  2. LLM spend — the kanban `usage` table (task_id / project_id
+     attribution): the orchestrator sessions (task + QA) for the
+     project's kanban tasks.
+  3. Key context — per-LiteLLM-key totals (/spend/keys) + 24h delta
+     (Phase 6 spend-watch state), so the direct writer/critic calls
+     (matrix-copywriter / matrix-coder invoked from task containers,
+     which are NOT in the kanban usage table) are visible against the
+     key that carries them.
+
+No cap mechanism (Q8): the requesting user's LiteLLM key budget is the
+hard cap; this report is visibility + per-project accounting only.
+
+Sources (all read-only):
+  - Media pipeline ledger: GET /jobs (default http://192.168.4.55:8189,
+    override with MEDIA_PIPELINE_URL)
+  - kanban MySQL `usage` + `tasks` via `docker exec mcp_kanban node`
+    (mysql2 is in the container; thor.local:3306 is not reachable from
+    the host — same pattern as spend-awareness/tools/spend_check.py)
+  - LiteLLM proxy /spend/keys (LITELLM_MASTER_KEY from homelab .env)
+  - /home/chuck/data/security/state/key-spend-state.json (24h window)
+
+Usage:
+  python3 creative_spend.py --slug static_saints_story
+  python3 creative_spend.py --slug static_saints_story --task 25
+  python3 creative_spend.py --slug static_saints_story --task 25 --project 13 \
+      --since 2026-11-29 --out docs/creative-studio/spend-2026-12-01.md
+  python3 creative_spend.py --slug static_saints_story --json
+
+At least one of --slug / --task / --project is required.
+"""
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import urllib.parse
+import urllib.request
+from datetime import datetime, timedelta, timezone
+
+HOMELAB = '/home/chuck/homelab'
+ENV_FILE = os.path.join(HOMELAB, '.env')
+SPEND_STATE = '/home/chuck/data/security/state/key-spend-state.json'
+LITELLM_URL = os.environ.get('LITELLM_PROXY_URL', 'http://192.168.4.54:4000')
+PIPELINE_URL = os.environ.get('MEDIA_PIPELINE_URL', 'http://192.168.4.55:8189').rstrip('/')
+
+
+def env_get(name):
+    try:
+        with open(ENV_FILE) as f:
+            for line in f:
+                line = line.strip()
+                if line.startswith(f'{name}='):
+                    return line.split('=', 1)[1].strip().strip('"').strip("'")
+    except OSError:
+        pass
+    return os.environ.get(name, '')
+
+
+def parse_since(s):
+    """ISO date/datetime or 'Nh'/'Nm'/'Nd' -> (iso_str, epoch_ms)."""
+    if not s:
+        return None, None
+    now = datetime.now(timezone.utc)
+    m = re.match(r'^(\d+)([hmd])$', s)
+    if m:
+        n = int(m.group(1))
+        delta = {'h': timedelta(hours=n), 'm': timedelta(minutes=n),
+                 'd': timedelta(days=n)}[m.group(2)]
+        dt = now - delta
+    else:
+        for fmt in ('%Y-%m-%d', '%Y-%m-%dT%H:%M:%S', '%Y-%m-%dT%H:%M:%SZ'):
+            try:
+                dt = datetime.strptime(s, fmt).replace(tzinfo=timezone.utc)
+                break
+            except ValueError:
+                continue
+        else:
+            raise SystemExit(f'--since: unparseable {s!r} '
+                             '(use YYYY-MM-DD, ISO datetime, or 2h/30m/7d)')
+    return dt.isoformat(), int(dt.timestamp() * 1000)
+
+
+# --------------------------------------------------------------- GPU jobs
+def pipeline_jobs(slug, since_iso, limit=200):
+    """GET /jobs (status=all), filtered locally by client-tag prefix.
+
+    The ledger's `client` filter is exact-match, and our tags are
+    `<project>/<unit>` (sometimes deeper), so we pull the page and
+    prefix-filter here. The ledger is 14-day retention and small; one
+    page of 200 covers a project's run.
+    """
+    q = f'?status=all&limit={limit}'
+    if since_iso:
+        q += f'&since={urllib.parse.quote(since_iso)}'
+    req = urllib.request.Request(f'{PIPELINE_URL}/jobs{q}')
+    with urllib.request.urlopen(req, timeout=30) as r:
+        data = json.loads(r.read())
+    jobs = data.get('jobs', [])
+    if slug:
+        jobs = [j for j in jobs
+                if (j.get('client') or '') == slug
+                or (j.get('client') or '').startswith(slug + '/')]
+    truncated = data.get('count', len(jobs)) >= limit and len(jobs) == limit
+    return jobs, truncated
+
+
+def jobs_section(jobs, truncated):
+    lines = []
+    if not jobs:
+        lines.append('_No ledger jobs match this client prefix in the window '
+                     '(14-day retention)._')
+        return lines, {'jobs': 0, 'by_status': {}, 'wall_time_s': 0.0,
+                       'cost_usd': 0.0}
+    lines.append('| job | flow | status | client | model | dur (s) | cost (USD) | created |')
+    lines.append('|---|---|---|---|---|---|---|---|')
+    by_status, wall, cost = {}, 0.0, 0.0
+    for j in jobs:
+        st = j.get('status') or '?'
+        by_status[st] = by_status.get(st, 0) + 1
+        dur = float(j.get('duration_s') or 0)
+        wall += dur
+        c = float(j.get('cost_usd') or 0)
+        cost += c
+        lines.append(
+            f"| `{j.get('job_id')}` | {j.get('flow') or '-'} | {st} "
+            f"| {j.get('client') or '-'} | {j.get('model') or '-'} "
+            f"| {dur:.1f} | {c:.4f} | {str(j.get('created') or '-')[:16]} |")
+    if truncated:
+        lines.append(f'\n> ⚠️ ledger page capped at 200 — totals may undercount.')
+    return lines, {'jobs': len(jobs), 'by_status': by_status,
+                   'wall_time_s': round(wall, 1), 'cost_usd': round(cost, 4)}
+
+
+# ------------------------------------------------------------- kanban LLM
+KANBAN_QUERY = r"""
+const mysql = require('/app/node_modules/mysql2/promise');
+(async () => {
+  const c = await mysql.createConnection({ host: 'thor.local', user: 'ai-kanban',
+    password: process.env.KANBAN_DB_PASS, database: 'ai_kanban', connectTimeout: 5000 });
+  const out = { tasks: [], usage: [] };
+  const sinceMs = %s; // number, ms; 0 = no window
+  if (%s !== null) {
+    const [rows] = await c.query(
+      'SELECT t.id, t.state, t.branch, t.project_id, LEFT(i.text, 90) title '
+      + 'FROM `tasks` t LEFT JOIN `ideas` i ON i.id = t.idea_id '
+      + 'WHERE t.id = %s', [ %s ]);
+    out.tasks = rows;
+    const [u] = await c.query(
+      'SELECT task_id, role, model, COUNT(*) calls, '
+      + 'COALESCE(SUM(tokens_in),0) tin, COALESCE(SUM(tokens_out),0) tout, '
+      + 'COALESCE(SUM(cost),0) cost FROM `usage` '
+      + 'WHERE task_id = %s' + (sinceMs > 0 ? ' AND ts >= ' + sinceMs : '')
+      + ' GROUP BY task_id, role, model ORDER BY cost DESC', [ %s ]);
+    out.usage = u;
+  }
+  if (%s !== null) {
+    const [p] = await c.query('SELECT id, name FROM `projects` WHERE id = %s', [ %s ]);
+    out.project = p[0] || null;
+    const [u2] = await c.query(
+      'SELECT task_id, model, COUNT(*) calls, '
+      + 'COALESCE(SUM(tokens_in),0) tin, COALESCE(SUM(tokens_out),0) tout, '
+      + 'COALESCE(SUM(cost),0) cost FROM `usage` WHERE project_id = %s'
+      + (sinceMs > 0 ? ' AND ts >= ' + sinceMs : '')
+      + ' GROUP BY task_id, model ORDER BY cost DESC', [ %s ]);
+    out.project_usage = u2;
+  }
+  console.log(JSON.stringify(out));
+  await c.end();
+})().catch(e => { console.error(e.message); process.exit(1); });
+"""
+
+
+def kanban_usage(task_id, project_id, since_ms):
+    """Per-task (and per-project) LLM spend from the kanban usage table."""
+    if task_id is None and project_id is None:
+        return None
+    task_lit = 'null' if task_id is None else str(int(task_id))
+    proj_lit = 'null' if project_id is None else str(int(project_id))
+    since_lit = '0' if not since_ms else str(int(since_ms))  # JS number
+    # positional args in query order (see KANBAN_QUERY): since, task_lit,
+    # task x4, proj_lit, project x4
+    args = [
+        since_lit,
+        task_lit,
+        str(int(task_id)) if task_id is not None else 'null',
+        str(int(task_id)) if task_id is not None else 'null',
+        str(int(task_id)) if task_id is not None else 'null',
+        str(int(task_id)) if task_id is not None else 'null',
+        proj_lit,
+        str(int(project_id)) if project_id is not None else 'null',
+        str(int(project_id)) if project_id is not None else 'null',
+        str(int(project_id)) if project_id is not None else 'null',
+        str(int(project_id)) if project_id is not None else 'null',
+    ]
+    js = KANBAN_QUERY % tuple(args)
+    out = subprocess.run(['docker', 'exec', 'mcp_kanban', 'node', '-e', js],
+                         capture_output=True, text=True, timeout=60)
+    if out.returncode != 0:
+        return {'error': out.stderr.strip() or f'exit {out.returncode}'}
+    try:
+        return json.loads(out.stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        return {'error': f'unparseable: {out.stdout[:200]!r}'}
+
+
+def kanban_section(data):
+    if data is None:
+        return None, None
+    if 'error' in data:
+        return [f'_kanban usage query failed: {data["error"]}_'], None
+    lines, totals = [], {'tasks': 0, 'calls': 0, 'tokens': 0, 'cost_usd': 0.0}
+    if data.get('tasks'):
+        lines.append('**Tasks in scope:**')
+        for t in data['tasks']:
+            title = (t.get('title') or '').replace('\n', ' ').replace('|', '/')
+            lines.append(f"- task `{t['id']}` ({t.get('state')}, branch "
+                         f"`{t.get('branch') or '-'}`, project {t['project_id']}): {title}")
+        lines.append('')
+    if data.get('usage'):
+        lines.append('| task | role | model | calls | tokens | cost (USD) |')
+        lines.append('|---|---|---|---|---|---|')
+        for u in data['usage']:
+            tok = int(u['tin']) + int(u['tout'])
+            totals['calls'] += int(u['calls'])
+            totals['tokens'] += tok
+            totals['cost_usd'] += float(u['cost'] or 0)
+            tid = u['task_id'] if u['task_id'] is not None else '—'
+            lines.append(f"| `{tid}` | {u['role']} | {u['model']} "
+                         f"| {u['calls']} | {tok} | {float(u['cost'] or 0):.4f} |")
+        totals['tasks'] = len({u['task_id'] for u in data['usage']})
+    if data.get('project'):
+        p = data['project']
+        lines.append(f"\n**Kanban project `{p['id']}` — {p['name']}** (all tasks):")
+        if data.get('project_usage'):
+            lines.append('| task | model | calls | tokens | cost (USD) |')
+            lines.append('|---|---|---|---|---|')
+            for u in data['project_usage']:
+                tok = int(u['tin']) + int(u['tout'])
+                tid = u['task_id'] if u['task_id'] is not None else '— (unattributed)'
+                lines.append(f"| `{tid}` | {u['model']} | {u['calls']} "
+                             f"| {tok} | {float(u['cost'] or 0):.4f} |")
+    if not lines:
+        lines = ['_No kanban usage rows in the window._']
+    totals['cost_usd'] = round(totals['cost_usd'], 4)
+    return lines, totals
+
+
+# ---------------------------------------------------------- LiteLLM keys
+def litellm_keys(master_key):
+    req = urllib.request.Request(f'{LITELLM_URL}/spend/keys',
+                                 headers={'Authorization': f'Bearer {master_key}'})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        data = json.loads(r.read())
+    rows = data if isinstance(data, list) else data.get('data', data.get('keys', []))
+    state = {}
+    try:
+        with open(SPEND_STATE) as f:
+            state = json.load(f)
+    except (OSError, ValueError):
+        pass
+    keys = []
+    for row in rows:
+        alias = row.get('key_alias') or (row.get('token') or '?')[:12]
+        total = float(row.get('spend', 0) or 0)
+        entry = {'alias': alias, 'total_usd': round(total, 2)}
+        s = state.get(alias)
+        if isinstance(s, dict) and 'total' in s:
+            entry['spend_24h_usd'] = round(max(total - float(s['total']), 0.0), 2)
+        keys.append(entry)
+    keys.sort(key=lambda k: k['total_usd'], reverse=True)
+    return keys
+
+
+def keys_section(keys):
+    lines = ['| key | total (USD) | 24h (USD) |', '|---|---|---|']
+    for k in keys:
+        h24 = k.get('spend_24h_usd')
+        lines.append(f"| {k['alias']} | {k['total_usd']:.2f} "
+                     f"| {f'{h24:.2f}' if h24 is not None else '—'} |")
+    lines.append('\n> Direct writer/critic calls (e.g. `matrix-copywriter` via the '
+                 'story-studio `llm_call.py` from task containers) are NOT in the '
+                 'kanban usage table — they land on the calling LiteLLM key. A key '
+                 'whose 24h number jumps during a creative run is carrying '
+                 'project-attributable LLM spend.')
+    return lines
+
+
+# ------------------------------------------------------------------ main
+def main():
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--slug', help='creative project slug (client-tag prefix, '
+                                   'e.g. static_saints_story)')
+    ap.add_argument('--task', type=int, help='kanban task id (LLM usage scope)')
+    ap.add_argument('--project', type=int, help='kanban project id (LLM usage scope)')
+    ap.add_argument('--since', help='window start: YYYY-MM-DD, ISO datetime, '
+                                    'or 2h/30m/7d')
+    ap.add_argument('--out', help='write the Markdown report to this path '
+                                  '(also printed to stdout)')
+    ap.add_argument('--json', action='store_true', help='print raw JSON instead')
+    args = ap.parse_args()
+    if not (args.slug or args.task or args.project):
+        ap.error('at least one of --slug / --task / --project is required')
+
+    since_iso, since_ms = parse_since(args.since)
+    as_of = datetime.now(timezone.utc).isoformat(timespec='seconds')
+    result = {'as_of': as_of, 'slug': args.slug, 'task': args.task,
+              'project': args.project, 'since': since_iso}
+
+    # 1. GPU jobs
+    if args.slug:
+        try:
+            jobs, truncated = pipeline_jobs(args.slug, since_iso)
+            result['jobs'] = {'jobs': jobs, 'truncated': truncated}
+        except Exception as e:  # noqa: BLE001 — report, don't crash
+            result['jobs'] = {'error': str(e)}
+    # 2. kanban LLM
+    if args.task is not None or args.project is not None:
+        try:
+            result['kanban'] = kanban_usage(args.task, args.project, since_ms)
+        except subprocess.TimeoutExpired:
+            result['kanban'] = {'error': 'kanban query timed out (60s)'}
+    # 3. key context
+    master_key = env_get('LITELLM_MASTER_KEY')
+    if not master_key:
+        result['keys'] = {'error': 'LITELLM_MASTER_KEY not found in .env'}
+    else:
+        try:
+            result['keys'] = litellm_keys(master_key)
+        except Exception as e:  # noqa: BLE001
+            result['keys'] = {'error': str(e)}
+
+    if args.json:
+        print(json.dumps(result, indent=2))
+        return
+
+    # --------------------------------------------------------- markdown
+    md = []
+    title = f'# Creative Spend Report — {args.slug or "n/a"}'
+    md.append(title)
+    md.append(f'\n- as_of: {as_of}')
+    if since_iso:
+        md.append(f'- window: since {since_iso}')
+    if args.task is not None:
+        md.append(f'- kanban task: {args.task}')
+    if args.project is not None:
+        md.append(f'- kanban project: {args.project}')
+    md.append('- sources: media pipeline job ledger (14-day retention), '
+              'kanban `usage` table, LiteLLM /spend/keys')
+
+    gpu_cost, kb_cost = 0.0, 0.0
+    if 'jobs' in result:
+        md.append('\n## GPU jobs (media pipeline ledger)\n')
+        j = result['jobs']
+        if 'error' in j:
+            md.append(f'_pipeline ledger unavailable: {j["error"]}_')
+        else:
+            lines, stats = jobs_section(j['jobs'], j['truncated'])
+            md.extend(lines)
+            if stats['jobs']:
+                md.append(f'\nTotals: **{stats["jobs"]} jobs** '
+                          f'({", ".join(f"{v} {k}" for k, v in sorted(stats["by_status"].items()))}), '
+                          f'wall-time {stats["wall_time_s"]} s, '
+                          f'GPU cost **${stats["cost_usd"]:.4f}**')
+                gpu_cost = stats['cost_usd']
+
+    if 'kanban' in result:
+        md.append('\n## LLM spend (kanban usage — orchestrator sessions)\n')
+        lines, totals = kanban_section(result['kanban'])
+        if lines is None:
+            md.append('_no kanban scope given_')
+        else:
+            md.extend(lines)
+            if totals:
+                md.append(f'\nTotals: **{totals["cost_usd"]:.4f} USD** '
+                          f'across {totals["calls"]} calls, {totals["tokens"]:,} tokens')
+                kb_cost = totals['cost_usd']
+
+    if 'keys' in result:
+        md.append('\n## LiteLLM key context (totals, not project-attributed)\n')
+        k = result['keys']
+        if 'error' in k:
+            md.append(f'_key totals unavailable: {k["error"]}_')
+        else:
+            md.extend(keys_section(k))
+
+    md.append('\n## Bottom line\n')
+    md.append(f'- GPU (attributable, client-tagged): **${gpu_cost:.4f}**')
+    md.append(f'- LLM kanban sessions (attributable, task/project): **${kb_cost:.4f}**')
+    md.append(f'- **Attributable project cost: ${gpu_cost + kb_cost:.4f}**')
+    md.append('- Direct writer/critic LLM calls ride the LiteLLM key totals above '
+              '(no per-project split available — Q8 visibility, not a cap).')
+
+    report = '\n'.join(md) + '\n'
+    if args.out:
+        os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
+        with open(args.out, 'w') as f:
+            f.write(report)
+        print(f'wrote {args.out}', file=sys.stderr)
+    print(report)
+
+
+if __name__ == '__main__':
+    main()
