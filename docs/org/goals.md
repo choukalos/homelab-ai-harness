@@ -84,7 +84,9 @@ No org goal is chuck-only this cycle; no goal is uncovered.
 
 ---
 updated 2026-11-26 — first pass (okr skill S13): formalizes the 2026-11-24/25
-goal-model + anchoring decisions from `todo_agentic_framework.md` into
+goal-model + anchoring decisions from `todo_agentic_framework.md`
+(retired 2026-11-29 — text preserved in
+`docs/org/agent-org-review-input-pack-2026-12.md` §B.10) into
 four-field KRs. Cycle 2026-12. All traffic/engagement KRs are `proxy` until
 Plausible wiring (G3) lands. Charter review same day (chuck): slow-burn
 targets (3–4 pieces/mo both domains — quality over volume), 6th pillar added

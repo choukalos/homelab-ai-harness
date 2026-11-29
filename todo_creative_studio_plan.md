@@ -1,17 +1,16 @@
 # Todo — Creative Studio: narrative engine, art studio, and cross-medium production
 
-- date: 2026-11-29 (v8 — smoke run queue fixed 2026-11-29: M4 re-queued as #45 end-to-end; #42 Phase-1 spec superseded (invalid slug + gate-stop); kanban container harness clone reset to main so the new studio skills are on disk)
+- date: 2026-11-29 (v9 — 2026-11-29: critic model confirmed (matrix-coder, big critique passes as a new turn/session); P5 spend tracking BUILT (scripts/creative_spend.py, verified against the live M2 run); todo_agentic_framework.md retired (decisions durable in docs/org/ + charters + skills))
 - status: **P0 DONE (2026-11-29 — matrix M1–M6 + thor harness
   pass-through; M2/M3/M6 acceptance verified from thor against the live
   pipeline + NAS mount); P1–P4 skills built + registered (2026-11-29);
-  SMOKE RUN QUEUED (2026-11-29 — concept gate approved: STATIC SAINTS;
-  gates pre-approved by chuck for the smoke run; 4 end-to-end tasks on
-  kanban project 13: M2 story #41, M1 comic #43, M3 video #44, M4 album
-  #45 (supersedes #42 — Phase 1 only + invalid hyphenated slug; #42 and
-  the stale #40 M3-Phase-1 stay in the icebox, marked superseded in the
-  project notes) — each produces its gate artifact, records the approval
-  citing the pre-approval, then runs to production + publish + archive); P5 not
-  started**
+  SMOKE RUN IN FLIGHT (2026-11-29 — concept gate approved: STATIC SAINTS;
+  gates pre-approved by chuck for the smoke run; M2 story task #25 RUNNING
+  (drafting stage — writer degraded per the GPU-1 XOR constraint, proceeding
+  via time-boxed chunks); M1 comic / M3 video / M4 album end-to-end tasks in
+  backlog, serialized behind M2 (kind=media); superseded Phase-1 ideas #40/#42
+  stay in the icebox); P5 spend tracking BUILT (scripts/creative_spend.py);
+  P5 meta-skill + creative regression testing not started**
 - source: the four insight docs (moved to `docs/research/` 2026-11-29:
   R11 narrative-intelligence-engine, R12 graphic-novel-studio, R13
   ai-music-production-pipeline, R14 ai-art-department) +
@@ -390,6 +389,19 @@ NAS-canonical descriptions (container rebuilt + verified via live MCP
   the requesting user's LiteLLM key budget is the hard cap (chuck's key has
   none; tracking is for visibility). Exposed in the project dashboard + a
   `creative-spend` report the meta-skill can run.
+
+  > **BUILT 2026-11-29 (thor): `scripts/creative_spend.py`** — the
+  > `creative-spend` report: (a) media pipeline job ledger (`GET /jobs`,
+  > client-tag prefix on the project slug) + (b) kanban `usage` table
+  > (per-task / per-project LLM attribution) + (c) LiteLLM /spend/keys
+  > context (direct writer/critic calls from task containers ride the
+  > calling key's totals — no per-project split; Q8 visibility, not a cap).
+  > Usage: `python3 scripts/creative_spend.py --slug <slug> [--task N]
+  > [--project N] [--since 2026-11-29] [--out report.md] [--json]`.
+  > Verified 2026-11-29 against the live M2 smoke run (task 25: $2.63
+  > matrix-coder, 3.29M tokens) + the thor-verify T1–T4 ledger (15 jobs,
+  > by-status/wall-time/cost totals). The `creative-studio` meta-skill
+  > (below) wraps it in the project dashboard.
 - **Creative regression testing**: a fixed set of 20–50 challenges (writing
   + visual + music) run against model versions/skill revisions; results
   tracked so a model or skill change is measured, not vibes.
@@ -524,8 +536,9 @@ library sync is added later.
    place; matrix gets a one-time CIFS mount (see §7).
 4. ~~Narrative depth + models~~ — answered: skills + store + scripts;
    writer = `matrix-copywriter` (gemma4:31b), critic = `matrix-coder` (Q4).
-   *Confirm: `matrix-coder` (qwen3 27b) as the critic model — or do you want
-   a cloud model for the big critique passes?*
+   **Critic confirmed 2026-11-29 (chuck): `matrix-coder` (qwen3 27b) is the
+   critic for the big critique passes — run each as a new turn/session
+   (fresh context; the writer never judges its own work).**
 5. ~~Storytelling beyond media~~ — answered: content → presentations → games
    (Q5).
 6. ~~Comic style~~ — answered: 4-color superhero + gritty 90s now, manga

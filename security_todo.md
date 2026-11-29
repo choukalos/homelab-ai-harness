@@ -952,7 +952,8 @@ extensibility contract as Phase 11.
 
 ### Phase 13 — LiteLLM key lifecycle + `.env` consolidation (agent-key driver) — **ADDED 2026-11-26 (DONE 2026-11-26 — all 5 work items complete: 13.1 one-.env, 13.2 key rotate, 13.3 alias-based capability map, 13.4 key inventory, 13.5 agent key conventions + `key add-agent`; framework step-6 prerequisite met)**
 
-> Trigger: the agentic framework plan (`todo_agentic_framework.md`) stands up
+> Trigger: the agentic framework plan (`todo_agentic_framework.md`, retired
+> 2026-11-29) stands up
 > 4 standing agents, each with its own LiteLLM key (per-agent spend
 > attribution) + a `MEMORY_USER_KEYS` entry + a kanban capability entry + a
 > per-key model default. Rotation/drop today is a 5-step manual loop (create

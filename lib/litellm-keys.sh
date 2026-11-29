@@ -1020,7 +1020,9 @@ for s, body in services.items():
 #      (alias-keyed since 13.3 — stable across rotation)
 # Then recreate the consumers (skill-runner: MEMORY_USER_KEYS;
 # mcp_kanban: the capability map) and run scripts/key-sync-check.sh.
-# Conventions (todo_agentic_framework.md step-6 checklist): alias = slug
+# Conventions (agent-org build log — source `todo_agentic_framework.md`
+# retired 2026-11-29, text preserved in
+# docs/org/agent-org-review-input-pack-2026-12.md §B.10): alias = slug
 # (product/analyst/strategist/marketing); model access = the work-type model
 # (coding → matrix-coder, writing → matrix-copywriter) PLUS the kanban
 # pipeline model (KANBAN_MODEL, default matrix-coder) — the kanban pipeline

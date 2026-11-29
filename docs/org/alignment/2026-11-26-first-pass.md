@@ -4,7 +4,8 @@
 
 First org-goals pass, both in-scope domains (homelab, bluebovine). No prior
 cycle — this pass formalizes the 2026-11-24/25 goal-model and anchoring
-decisions (`todo_agentic_framework.md`) into four-field KRs per the okr skill
+decisions (`todo_agentic_framework.md` — retired 2026-11-29, text preserved
+in `docs/org/agent-org-review-input-pack-2026-12.md` §B.10) into four-field KRs per the okr skill
 (S13). Board state at pass time: 14 done, 2 running (task 15 — PWV2 trilogy
 review, homelab content; task 16 — SEC-12 P12-A file bridge, security/BAU),
 0 backlog, 0 needs-attention. Plausible is not wired (G3; P1 first-user

@@ -202,7 +202,7 @@ Repo: `/home/chuck/homelab`. If files are provided inline, this list is the chec
 | `docs/org/kpi/2026-W48.md` | First KPI digest (baseline — 8 measured / 1 proxy / 3 missing) |
 | `docs/agents/product/reviews/2026-W48.md` | First weekly review (bootstrap — honest zero-activity state) |
 | `docs/agent-org-framework.md` | The framework — **audit the implementation against §6 "Minimal Viable Version — the 5 Rules"** and §5 "Failure Modes" |
-| `todo_agentic_framework.md` | The build log — what's built, what's deferred, decisions Q1–Q15, items 1–19 |
+| `todo_agentic_framework.md` | The build log — what's built, what's deferred, decisions Q1–Q15, items 1–19. **Source file retired 2026-11-29 (deleted) — the full text is preserved verbatim in §B.10 of this pack** |
 
 ### 5.2 Role artifacts (first-cycle outputs — judge their quality)
 
@@ -357,7 +357,8 @@ sections + skill descriptions are the source of truth). Verify, don't assume.
 
 ## 9. Current state (verified 2026-11-29 — built vs. left in TODO)
 
-**Built and verified** (evidence in `todo_agentic_framework.md` items 1–19):
+**Built and verified** (evidence in the build log §B.10, items 1–19 — source
+`todo_agentic_framework.md` retired 2026-11-29):
 
 - Framework: all design questions decided (Q1–Q15); `okr` skill (S13) built +
   registered; framework doc `docs/agent-org-framework.md`.
@@ -1950,6 +1951,11 @@ Full research notes: `docs/agent-org-research/okrs.md`, `docs/agent-org-research
 <!-- ===== next file ===== -->
 
 ## B.10 — `todo_agentic_framework.md`
+
+> **Source file retired 2026-11-29** (verification window closed; decisions
+> durable in `docs/org/goals.md`, the agent charters, and the okr /
+> weekly-agent-reviews / monthly-org-review skills). This section preserves
+> the full text verbatim.
 
 # Todo — agentic framework + agents (workstreams 3–4)
 

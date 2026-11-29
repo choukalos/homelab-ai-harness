@@ -13,8 +13,9 @@ for ad-hoc goal work between cycles.
 Grounding — OKR Institute OKR-driven agentic pattern (outcomes over outputs,
 mandatory quality KR, human decision rights, close the loop); Webex
 goal-writing do's/don'ts (short purpose-only mission lines); the 2026-11-24/25
-decisions in `todo_agentic_framework.md` (goal model, org-goal anchoring,
-charter workflow).
+decisions (goal model, org-goal anchoring, charter workflow) — recorded in
+`docs/org/agent-org-review-input-pack-2026-12.md` §B.10 (source
+`todo_agentic_framework.md` retired 2026-11-29).
 
 ## When to use
 
@@ -28,7 +29,8 @@ charter workflow).
 
 - `docs/org/goals.md` — per-domain org goals. If it doesn't exist, this is the
   first pass — ground in `homelab_vision.md` + the anchoring decisions in
-  `todo_agentic_framework.md` (org-goal anchoring section).
+  `docs/org/goals.md` history / the agent-org review input pack §B.10
+  (org-goal anchoring; source `todo_agentic_framework.md` retired 2026-11-29).
 - Board state — `mcp_kanban` board status; what work exists / is in flight,
   `serves:` tags on cards.
 - `docs/org/kpi/YYYY-WW.md` — the BA's weekly KPI digest (when it exists).
