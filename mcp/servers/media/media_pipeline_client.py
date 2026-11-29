@@ -946,35 +946,46 @@ class MediaPipelineClient:
             out["local_path"] = self.fetch(p, local_dir)
         return out
 
-    # ------------------------------------------- film project store (Films B1)
-    # NAS-durable film projects (2026-11-27): a SYNC surface — no job_id, no
-    # queue. On-disk layout under RUN_DIR/media_projects/<slug>/ (project.json,
-    # shotplan.json, bible/, storyboard/ + pages/, production/ with an
-    # append-only takes.json), mirrored append-only to the NAS after every
-    # mutation. A NAS failure never fails a mutation (nas_sync.pending=true +
-    # hourly retry). Slugs: ^[a-z0-9_]{1,64}$ (400 otherwise; 409 if exists).
+    # --------------------------------- creative project store (Films B1 + P0)
+    # NAS-canonical creative projects (P0 flip, 2026-11-29): a SYNC surface —
+    # no job_id, no queue. The NAS workspace share is the source of truth
+    # (nas_root, default /mnt/lego-media-store/creative-studio/projects,
+    # CREATIVE_STORE_ROOT on matrix); RUN_DIR/media_projects/<slug>/ is a
+    # rebuildable working cache — hydrated from the NAS on load (NAS wins),
+    # pushed after every mutation. A NAS failure never fails a mutation
+    # (nas_sync.pending=true + hourly retry). `kind` (P0 M3): film | comic |
+    # song | album | art | story | presentation (default film); per-kind
+    # sections + approval gates. Slugs: ^[a-z0-9_]{1,64}$ (400 otherwise;
+    # 409 if exists).
 
     def project_create(self, slug: str, title: str | None = None,
-                       timeout: float = 60) -> dict:
-        """POST /projects (sync): create a film project.
+                       kind: str | None = None, timeout: float = 60) -> dict:
+        """POST /projects (sync): create a creative project (P0 M3: `kind` =
+        film | comic | song | album | art | story | presentation; default
+        film — existing film projects untouched; 400 on an unknown kind).
         -> {slug, project (abs dir), status: 'draft',
            nas_sync: {last, ok, pending, files}}"""
         payload: dict = {"slug": slug}
         if title is not None:
             payload["title"] = title
+        if kind is not None:
+            payload["kind"] = kind
         return self._post_json_sync("/projects", payload, timeout)
 
     def project_list(self, timeout: float = 60) -> dict:
         """GET /projects (sync) -> {projects: [{slug, title, status, updated,
-        nas_pending}], root, nas_root}."""
+        nas_pending}], root (matrix working cache), nas_root (NAS-canonical
+        store — the source of truth)}."""
         return self._get_json("/projects", timeout)
 
     def project_get(self, slug: str, timeout: float = 60) -> dict:
         """GET /projects/{slug} (sync): full project state (404 unknown):
-        {slug, title, status ('draft' -> 'storyboard_approved'), created,
-        updated, approval: {storyboard: ISO|null, by, note},
-        nas_sync: {last, ok, pending, files, reason?}, assets: {path: {size,
-        added}}, tree: {bible, storyboard, production} (file counts),
+        {slug, title, kind (film|comic|song|album|art|story|presentation,
+        default film), status ('draft' -> 'storyboard_approved' for film;
+        'approved' once a per-kind gate lands), created, updated, approval
+        (film: legacy {storyboard: ISO|null, by, note}; other kinds:
+        {gates: {<gate>: {ts, by, note}}}), nas_sync: {last, ok, pending,
+        files, reason?}, assets: {path: {size, added}}, tree (file counts),
         takes: {...}}."""
         return self._get_json(f"/projects/{slug}", timeout)
 
@@ -1020,9 +1031,11 @@ class MediaPipelineClient:
     def project_approve(self, slug: str, what: str = "storyboard",
                         note: str | None = None, timeout: float = 60) -> dict:
         """POST /projects/{slug}/approve (sync): the review/approve gate
-        (status -> storyboard_approved; idempotent). v1: what='storyboard'
-        only (400 on anything else). -> {slug, status,
-        approval: {storyboard: ISO, by, note}}."""
+        (idempotent). Per-kind targets (P0 M3): film: 'storyboard' (legacy —
+        status -> storyboard_approved); story: 'outline'; comic:
+        'thumbnails', 'page_<n>'; album: 'concept'; art: 'spec';
+        presentation: 'outline'. A 400 names the valid gates for the
+        project's kind. -> {slug, status, approval (kind-shaped)}."""
         payload: dict = {"what": what}
         if note is not None:
             payload["note"] = note
@@ -1030,10 +1043,11 @@ class MediaPipelineClient:
                                     timeout)
 
     def project_sync(self, slug: str, timeout: float = 600) -> dict:
-        """POST /projects/{slug}/sync (sync): force the NAS rsync now (the
-        CIFS mount probe always runs). -> success: {ok: true, pending: false,
-        files, local_files, dest}; failure: {ok: false, pending: true,
-        reason, files: 0} (a NAS failure never fails a job — hourly retry)."""
+        """POST /projects/{slug}/sync (sync): force the push to the
+        NAS-canonical store now (the CIFS mount probe always runs). ->
+        success: {ok: true, pending: false, files, local_files, dest} (dest =
+        the NAS path); failure: {ok: false, pending: true, reason, files: 0}
+        (a NAS failure never fails a mutation — hourly retry)."""
         return self._post_json_sync(f"/projects/{slug}/sync", {}, timeout)
 
     # ------------------------------------ film production flows (Films B2–B5)

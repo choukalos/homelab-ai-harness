@@ -25,14 +25,14 @@ Tools (GPU-host media-pipeline service, MEDIA_PIPELINE_URL, :8189 on Matrix):
   - media_upscale_image(image, pipeline, ...)      Still -> upscaled (SeedVR2 / 4xUltrasharp) (T2)
   - media_separate_stems(audio, model, ...)        Audio -> stems (demucs) (T3)
   - media_lipsync(video, audio, face_box)          MuseTalk lip-sync, lower face only (Films B4)
-  - media_project_create(slug, title)              Film project store: create (sync) (Films B1)
-  - media_project_list()                           List film projects (sync) (Films B1)
-  - media_project_get(slug)                        Full project state (sync) (Films B1)
-  - media_project_asset(slug, path, file)          Register an asset into a project (sync) (Films B1)
+  - media_project_create(slug, title, kind?)       Creative project store: create (sync) (Films B1 + P0)
+  - media_project_list()                           List creative projects (sync) (Films B1 + P0)
+  - media_project_get(slug)                        Full project state (sync) (Films B1 + P0)
+  - media_project_asset(slug, path, file)          Register an asset into a project (sync) (Films B1 + P0)
   - media_project_shotplan(slug, shotplan?)        Get/save the two-tier shotplan (sync) (Films B1)
   - media_project_storyboard_pages(slug, per_page) Render keyframes -> labeled grid pages (sync) (Films B1)
-  - media_project_approve(slug, what, note)        The review/approve gate (sync) (Films B1)
-  - media_project_sync(slug)                       Force the NAS mirror now (sync) (Films B1)
+  - media_project_approve(slug, what, note)        The review/approve gate (per-kind; sync) (Films B1 + P0)
+  - media_project_sync(slug)                       Force the NAS push now (sync) (Films B1 + P0)
   - media_job_result(job_id, wait_seconds)          Poll a job to its final result (long-poll, <=25s)
   - media_list_jobs(status, client, user, flow, since, limit)  Durable job listing (recover lost job_ids)
   - media_fetch(host_path, subdirectory)          Download a pipeline result locally
@@ -353,6 +353,12 @@ def _staging_error(path: str, what: str = "file") -> Optional[dict]:
 
 _SLUG_RE = re.compile(r"^[a-z0-9_]{1,64}$")
 
+# P0 M3 (2026-11-29): the project store's `kind` field (the pipeline 400s
+# with the same list as a backstop; a clean client-side error avoids the
+# round-trip). film = the legacy default (existing projects untouched).
+_PROJECT_KINDS = ("film", "comic", "song", "album", "art", "story",
+                  "presentation")
+
 
 def _validate_slug(slug: str) -> Optional[dict]:
     """Films B1: project slugs are ^[a-z0-9_]{1,64}$ (the pipeline 400s as a
@@ -360,6 +366,17 @@ def _validate_slug(slug: str) -> Optional[dict]:
     if not isinstance(slug, str) or not _SLUG_RE.match(slug):
         return {"error": f"invalid project slug: {slug!r} "
                          "(lowercase letters, digits, underscores; 1..64)"}
+    return None
+
+
+def _validate_kind(kind: Optional[str]) -> Optional[dict]:
+    """P0 M3: project kind must be one of _PROJECT_KINDS (None = omit, the
+    pipeline defaults to film)."""
+    if kind is None:
+        return None
+    if kind not in _PROJECT_KINDS:
+        return {"error": f"invalid project kind: {kind!r} "
+                         f"(use one of {list(_PROJECT_KINDS)})"}
     return None
 
 
@@ -1603,34 +1620,46 @@ async def media_pull(path: str, ttl_hours: float = 24, local_dir: str = "",
 
 
 # ---------------------------------------------------------------------------
-# Film project store (Films B1, 2026-11-28 — see README "Film project store")
-# NAS-durable film projects on the GPU host: a SYNC surface (no job_id, no
-# queue) — assets, two-tier shotplan, storyboard pages, the approve gate,
-# and the append-only NAS mirror. Every mutation is mirrored to the NAS
-# (a NAS failure never fails a mutation — nas_sync.pending + hourly retry).
+# Creative project store (Films B1, 2026-11-28; P0 NAS-canonical flip +
+# `kind` schema, 2026-11-29 — see README "Creative project store")
+# NAS-canonical creative projects on the workspace share: a SYNC surface
+# (no job_id, no queue) — assets, two-tier shotplan, storyboard pages, the
+# per-kind approve gates, and the append-only NAS push. The NAS copy is the
+# source of truth (nas_root); the GPU-host store is a rebuildable working
+# cache (hydrate on load, push after every mutation; a NAS failure never
+# fails a mutation — nas_sync.pending + hourly retry).
 # ---------------------------------------------------------------------------
 
 @mcp.tool(
     name="media_project_create",
     description=(
-        "Create a FILM PROJECT in the GPU-host project store (Films B1, "
-        "2026-11-27 — sync, instant): the NAS-durable store for film "
-        "pre-production (assets, shotplan, storyboard pages, approval "
-        "state). `slug` = ^[a-z0-9_]{1,64}$ (400 otherwise; 409 if it "
-        "already exists); `title` optional. Start every film here — the "
-        "store is the durable source of truth (media_project_get) that "
-        "survives session resets. Returns {slug, project (abs dir), status: "
-        "'draft', nas_sync}."
+        "Create a CREATIVE PROJECT in the NAS-canonical project store "
+        "(Films B1 + P0, 2026-11-29 — sync, instant): the durable store for "
+        "creative pre-production (assets, shotplan, storyboard pages, "
+        "approval state) — the NAS workspace share is the source of truth "
+        "(nas_root); the GPU-host copy is a rebuildable working cache. "
+        "`slug` = ^[a-z0-9_]{1,64}$ (400 otherwise; 409 if it already "
+        "exists); `title` optional; `kind` optional = film | comic | song | "
+        "album | art | story | presentation (default film — the legacy "
+        "film behavior; 400 on an unknown kind). Start every creative "
+        "workflow here — the store is the durable source of truth "
+        "(media_project_get) that survives session resets. Returns "
+        "{slug, project (abs dir), status: 'draft', nas_sync}."
     ),
 )
 async def media_project_create(slug: str, title: Optional[str] = None,
+                               kind: Optional[str] = None,
                                ctx: Context = None) -> dict:
     """POST /projects (GPU host, sync)."""
     err = _validate_slug(slug)
     if err:
         return err
+    err = _validate_kind(kind)
+    if err:
+        return err
     try:
-        return await asyncio.to_thread(PIPELINE.project_create, slug, title)
+        return await asyncio.to_thread(PIPELINE.project_create, slug, title,
+                                       kind)
     except Exception as exc:
         return _pipeline_error(exc, {"slug": slug})
 
@@ -1638,10 +1667,12 @@ async def media_project_create(slug: str, title: Optional[str] = None,
 @mcp.tool(
     name="media_project_list",
     description=(
-        "List FILM PROJECTS in the GPU-host project store (Films B1 — sync, "
-        "instant): {projects: [{slug, title, status, updated, nas_pending}], "
-        "root, nas_root}. Use it to find an existing project's slug after a "
-        "session reset (media_project_get / media_project_approve / ...)."
+        "List CREATIVE PROJECTS in the NAS-canonical project store (Films "
+        "B1 + P0 — sync, instant): {projects: [{slug, title, status, "
+        "updated, nas_pending}], root (GPU-host working cache), nas_root "
+        "(the NAS source of truth)}. Use it to find an existing project's "
+        "slug after a session reset (media_project_get / "
+        "media_project_approve / ...)."
     ),
 )
 async def media_project_list(ctx: Context = None) -> dict:
@@ -1655,15 +1686,18 @@ async def media_project_list(ctx: Context = None) -> dict:
 @mcp.tool(
     name="media_project_get",
     description=(
-        "Get a FILM PROJECT's full state (Films B1 — sync, instant; 404 for "
-        "an unknown slug): {slug, title, status ('draft' -> "
-        "'storyboard_approved'), created, updated, approval (storyboard "
-        "timestamp + by + note), nas_sync (last/ok/pending/files), assets "
-        "(path -> {size, added}), tree (bible/storyboard/production file "
-        "counts), takes}. Start every film workflow here (project-first): "
-        "it is the durable source of truth, not the local state file. Check "
-        "approval.storyboard before spending on I2V drafts (the approve "
-        "gate) and nas_sync.pending before publishing."
+        "Get a CREATIVE PROJECT's full state (Films B1 + P0 — sync, instant; "
+        "404 for an unknown slug): {slug, title, kind (film|comic|song|"
+        "album|art|story|presentation, default film), status ('draft' -> "
+        "'storyboard_approved' for film; 'approved' once a per-kind gate "
+        "lands), created, updated, approval (film: storyboard timestamp + "
+        "by + note; other kinds: gates map {<gate>: {ts, by, note}}), "
+        "nas_sync (last/ok/pending/files), assets (path -> {size, added}), "
+        "tree (per-section file counts), takes}. Start every creative "
+        "workflow here (project-first): it is the durable source of truth, "
+        "not the local state file. Check the approval gates before spending "
+        "on the next expensive unit (the approve gate) and "
+        "nas_sync.pending before publishing."
     ),
 )
 async def media_project_get(slug: str, ctx: Context = None) -> dict:
@@ -1680,15 +1714,18 @@ async def media_project_get(slug: str, ctx: Context = None) -> dict:
 @mcp.tool(
     name="media_project_asset",
     description=(
-        "Register an asset into a FILM PROJECT (Films B1 — sync, instant): "
-        "char sheet / env plate / keyframe / voice ref / script. `path` = "
+        "Register an asset into a CREATIVE PROJECT (Films B1 + P0 — sync, "
+        "instant): char sheet / env plate / keyframe / voice ref / script / "
+        "story bible / panel / master — any project file. `path` = "
         "project-relative destination (e.g. 'bible/characters/hero/"
-        "turnaround.png', 'storyboard/script.md'; 400 on '..' or absolute "
-        "paths). `file` = a local file under the staging dir "
+        "turnaround.png', 'storyboard/script.md', 'story-bible/canon.json', "
+        "'panels/page_01/p01_01.png'; 400 on '..' or absolute paths). "
+        "`file` = a local file under the staging dir "
         f"{MEDIA_STAGING_DIR} OR a GPU-host path (auto-fetched first) — "
         "generate keyframes with media_generate_image, fetch them with "
-        "media_fetch, then register them here. The project is mirrored to "
-        "the NAS after the mutation (nas_sync). Returns {path (abs), size}."
+        "media_fetch, then register them here. The project is pushed to "
+        "the NAS (the source of truth) after the mutation (nas_sync). "
+        "Returns {path (abs), size}."
     ),
 )
 async def media_project_asset(slug: str, path: str, file: str,
@@ -1785,14 +1822,19 @@ async def media_project_storyboard_pages(slug: str, per_page: int = 6,
 @mcp.tool(
     name="media_project_approve",
     description=(
-        "The review/APPROVE GATE for a film project (Films B1 — sync, "
-        "idempotent): records the storyboard approval (status -> "
-        "'storyboard_approved'; v1: what='storyboard' only, 400 on "
-        "anything else). HARD RULE: no I2V/draft spend before this lands "
-        "(anti-suck-atude gate). Call it after the user explicitly accepts "
-        "the storyboard pages, then media_project_sync (the NAS copy is "
-        "permanent). Returns {slug, status, approval: {storyboard: ISO, by, "
-        "note}}."
+        "The review/APPROVE GATE for a creative project (Films B1 + P0 — "
+        "sync, idempotent): records the approval for `what` (per-kind "
+        "targets, 2026-11-29): film: 'storyboard' (legacy — status -> "
+        "'storyboard_approved'); story: 'outline'; comic: 'thumbnails' and "
+        "'page_<n>' (page-at-a-time); album: 'concept'; art: 'spec'; "
+        "presentation: 'outline'. A 400 names the valid gates for the "
+        "project's kind. HARD RULE: the next unit of expensive spend does "
+        "not start until the previous unit's gate has landed (film: no I2V/"
+        "draft spend before the storyboard gate; comic: no panel art before "
+        "the thumbnails gate; album: no generation before the concept "
+        "gate). Call it after the user explicitly accepts the cheap pass, "
+        "then media_project_sync (the NAS copy is permanent). Returns "
+        "{slug, status, approval (kind-shaped)}."
     ),
 )
 async def media_project_approve(slug: str, what: str = "storyboard",
@@ -1812,14 +1854,15 @@ async def media_project_approve(slug: str, what: str = "storyboard",
 @mcp.tool(
     name="media_project_sync",
     description=(
-        "Force the NAS mirror of a film project NOW (Films B1 — sync): the "
-        "store auto-mirrors after every mutation (append-only; a NAS "
-        "failure never fails a mutation — it sets nas_sync.pending and "
-        "retries hourly). Use it after media_project_approve (the NAS copy "
-        "is permanent) and before publishing to confirm the mirror is "
-        "complete. Success: {ok: true, pending: false, files, local_files, "
-        "dest}; failure: {ok: false, pending: true, reason, files: 0} (not "
-        "an error — the project is intact on the GPU host)."
+        "Force the push of a creative project to the NAS-canonical store "
+        "NOW (Films B1 + P0 — sync): the store auto-pushes after every "
+        "mutation (append-only; a NAS failure never fails a mutation — it "
+        "sets nas_sync.pending and retries hourly). Use it after "
+        "media_project_approve (the NAS copy is permanent) and before "
+        "publishing to confirm the push is complete. Success: {ok: true, "
+        "pending: false, files, local_files, dest} (dest = the NAS path); "
+        "failure: {ok: false, pending: true, reason, files: 0} (not an "
+        "error — the working copy is intact on the GPU host)."
         + _TIMEOUT_NOTE
     ),
 )
