@@ -218,7 +218,8 @@ each gate):
 ├── panels/               # per-panel art + style-passed versions
 ├── pages/                # composed + lettered pages
 ├── exports/              # PDF / CBZ / print package
-└── state.json            # the crash-proofing state (below)
+├── state.json            # the crash-proofing state (below)
+└── takes.json            # durable job-ID record (below — media-film F5)
 ```
 
 `gates` in `project.json` tracks the gate state:
@@ -232,6 +233,17 @@ page-at-a-time rule is machine-checkable from the store.
   qc, style_path, lettered_path}], approved: <date|null>}},
   character_sheets: {name: path}, client}`. A job ID not on disk is a job
   ID that will be lost.
+- **`takes.json` (the durable job-ID record, media-film F5):** the project
+  store's `takes.json` format — `{unit: [{take, job_id, seed, model, path,
+  active, created}]}` where `unit` = `P<page>-<panel>` (e.g. `P1-3`) or
+  `sheet/<name>` for character sheets. Takes are **never overwritten**:
+  a re-roll = a new take entry (new job, new seed); swap = flip the
+  `active` pointer. Keep the durable mirror in the project store in sync
+  (write the full `takes.json` via `media_project_asset` after each
+  registration) — the store auto-creates an empty `takes.json`; an empty
+  one at closeout means the job IDs were never recorded (the M1 smoke run
+  gap, 2026-11-30). `state.json` is the working state; `takes.json` is the
+  record that survives the executor.
 - **Non-blocking submits + poll** (`non_blocking: true` → `media_job_result`
   `wait_seconds=20`): panel generation is 30–120 s each; the 60 s MCP
   gateway timeout is transient and expected — retry the call, the job is
@@ -239,7 +251,10 @@ page-at-a-time rule is machine-checkable from the store.
 - **Queue:** 1 running + 5 queued globally; on 503 stop submitting, keep
   polling, honor `retry_after_seconds`.
 - **Client tags** `<project>/P<page>-<panel>` (e.g. `my-comic/P1-3`) for
-  ledger recovery (`media_list_jobs(client=...)` — exact match).
+  ledger recovery (`media_list_jobs(client=...)` — exact match). Use the
+  store slug verbatim as the `<project>` prefix (underscores or hyphens —
+  `scripts/creative_spend.py` matches both variants) so the per-project
+  spend report can attribute the GPU jobs.
 - **Resume:** re-poll known job IDs, ledger-sweep by client tag, adopt
   don't resubmit (media-film R4).
 
@@ -284,6 +299,10 @@ page-at-a-time rule is machine-checkable from the store.
 - Lettered page: all balloon tails point at speakers; no text clipped by
   panel borders (check the lettered page visually / vision).
 - PDF/CBZ export: page count matches, dimensions at 300 DPI, file size sane.
+- `state.json` + `takes.json` registered in the project store (`media_
+  project_asset`) — every GPU job's ID durable on the NAS (not just in
+  the executor's working copy); `creative_spend.py --slug <slug>`
+  attributes the run's GPU cost from the ledger.
 - The `scripts/` core's own test suite (`tests/test_comic_tools.py`) passes
   on the machine running the style passes (15/15 as of 2026-11-29, incl.
   gritty90s / primaries / thumbnails / PDF / CBZ).
