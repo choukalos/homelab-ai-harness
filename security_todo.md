@@ -107,7 +107,7 @@ extended to all **14** servers (+`mcp_sessions`, +`mcp_kanban`, both
 | `chuck` | chuck | all models + MCP: family-mcp-full (15) | public (llm + siri routes) |
 | `dylan` | dylan | all models + MCP: family-mcp-full (15) | public (llm + siri routes) |
 | `product` / `analyst` / `strategist` / `marketing` | same | work-type model(s) + matrix-coder (pipeline) + MCP: none | agent keys (Phase 13.5, 2026-11-27); strategist/marketing: matrix-copywriter + matrix-coder |
-| `internal-service` | internal-service | all 6 model aliases + MCP: none | **NEW 2026-11-28 (Phase 8)** — the 7 internal LLM consumers' key; no budget (tracked), no MCP groups |
+| `internal-service` | internal-service | all 6 model aliases + MCP: family-mcp-full (15) | **NEW 2026-11-28 (Phase 8)** — the 7 internal LLM consumers' key; no budget (tracked). **2026-11-30: `family-mcp-full` MCP group added** — Phase 8 minted it with no MCP groups, but skill-runner (one of the 7 consumers) routes its skills' MCP calls through the proxy (`/mcp-rest/tools/call`), so every cron brief/research 403'd ("The key is not allowed to access server mcp_search"); fixed via `POST /key/update` with `access_group_ids` (same group as the chuck/dylan keys). |
 | *(no alias)* | — | matrix-coder, homelab-embedding-v1 + MCP: none | memory service (`MEMORY_LITELLM_KEY`) |
 | master (`sk-cb1678…`) | — | admin, everything | **admin-only since Phase 8** — litellm-proxy container + `./homelab.sh key ...` ops only |
 
