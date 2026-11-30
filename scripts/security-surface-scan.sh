@@ -371,7 +371,11 @@ check_cves() {
 check_registry_lint() {
   local caddy_hosts reg_domains
   if [[ -r "$CADDYFILE_PATH" ]]; then
-    caddy_hosts="$(grep -oE 'host [A-Za-z0-9.-]+' "$CADDYFILE_PATH" 2>/dev/null | awk '{ print $2 }' | sort -u)"
+    # Skip comment lines: the Caddyfile carries prose comments (e.g. the
+    # "per-host scoping (log_name / logger_names)" note in the :80 block)
+    # that the bare 'host <name>' grep otherwise picks up as phantom
+    # hostnames (2026-11-30: "scoping" false-positive anomaly).
+    caddy_hosts="$(grep -vE '^[[:space:]]*#' "$CADDYFILE_PATH" 2>/dev/null | grep -oE 'host [A-Za-z0-9.-]+' | awk '{ print $2 }' | sort -u)"
   else
     caddy_hosts=""
     add_finding note registry-lint "Caddyfile unreadable ($CADDYFILE_PATH) — Caddyfile side of the lint skipped"
