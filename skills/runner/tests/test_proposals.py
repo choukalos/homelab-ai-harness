@@ -49,6 +49,8 @@ from __future__ import annotations
 import json
 import os
 import sys
+import time
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RUNNER_ROOT = os.path.abspath(os.path.join(HERE, ".."))
@@ -173,8 +175,19 @@ check("gauge seeded at init", any("SELECT status, COUNT(*)" in s for s, _ in sto
 store = _fresh_store(execute_error=RuntimeError("MySQL unreachable"))
 proposals._db_conn = lambda: FakeConn(store)
 proposals._DB_AVAILABLE = True
-proposals.init_db()
+proposals.init_db(attempts=1)
 check("unavailable after failed init", proposals._DB_AVAILABLE is False)
+
+# init_db retries before latching (2026-11-30 self-healing fix):
+# attempts=3 with a failing connection -> still degraded, and the
+# backoff sleep is exercised (patched out to keep the suite fast).
+store = _fresh_store(execute_error=RuntimeError("MySQL unreachable"))
+proposals._db_conn = lambda: FakeConn(store)
+proposals._DB_AVAILABLE = True
+with mock.patch("time.sleep") as fake_sleep:
+    proposals.init_db(attempts=3)
+check("init_db retries (attempts=3) then latches degraded",
+      proposals._DB_AVAILABLE is False and fake_sleep.call_count == 2)
 
 # ---------------------------------------------------------------------------
 # insert
@@ -387,6 +400,13 @@ for status, n in [("open", 5), ("accepted", 2), ("dismissed", 0), ("applied", 1)
 
 print("== DB down ==")
 proposals.reset_for_tests()
+# Arm the reprobe throttle ("just probed") + a failing connection: the
+# 2026-11-30 self-healing fix re-probes a degraded index, so the DB-down
+# expectations below hold only when the reprobe is throttled AND the
+# probe would fail anyway.
+proposals._last_reprobe_at = time.monotonic()
+store = _fresh_store(execute_error=RuntimeError("MySQL unreachable"))
+proposals._db_conn = lambda: FakeConn(store)
 check("list raises ProposalsUnavailable",
       _raises(proposals.list_proposals, proposals.ProposalsUnavailable))
 check("get raises ProposalsUnavailable",
@@ -403,6 +423,60 @@ check("exposition still renders gauge (no unavailable marker)",
       'proposals_total{status="open"} 0' in proposals.exposition())
 
 # ---------------------------------------------------------------------------
+# self-healing reprobe (2026-11-30)
+# ---------------------------------------------------------------------------
+
+print("== self-healing reprobe ==")
+# Throttled: degraded + "just probed" -> no reprobe, insert is a no-op.
+proposals.reset_for_tests()
+proposals._last_reprobe_at = time.monotonic()
+store = _fresh_store(execute_error=RuntimeError("MySQL unreachable"))
+proposals._db_conn = lambda: FakeConn(store)
+before = len(store["sqls"])
+check("throttled: insert no-op, no new probe",
+      proposals.insert("reprobe-throttled", "t", [], []) is False
+      and len(store["sqls"]) == before)
+
+# Recovery: degraded + throttle expired + a now-working connection ->
+# the entry point re-probes (init_db, DDL re-issued), recovers, and the
+# insert lands.
+proposals.reset_for_tests()
+proposals._last_reprobe_at = 0.0
+store = _fresh_store()
+proposals._db_conn = lambda: FakeConn(store)
+ok = proposals.insert("reprobe-recovered", "t", ["e"], ["f.md"])
+check("reprobe recovers + insert lands",
+      ok is True and proposals._DB_AVAILABLE is True
+      and any("CREATE TABLE IF NOT EXISTS proposals" in s for s, _ in store["sqls"])
+      and any(s.lstrip().startswith("INSERT IGNORE") for s, _ in store["sqls"]))
+
+# Throttle after a failed reprobe: two rapid degraded calls re-probe at
+# most once (one DDL attempt from the reprobe, none from the second call).
+proposals.reset_for_tests()
+store = _fresh_store(execute_error=RuntimeError("MySQL unreachable"))
+proposals._db_conn = lambda: FakeConn(store)
+proposals.insert("rp-1", "t", [], [])
+proposals.insert("rp-2", "t", [], [])
+ddls = [s for s, _ in store["sqls"] if "CREATE TABLE" in s]
+check("rapid degraded calls re-probe at most once",
+      proposals._DB_AVAILABLE is False and len(ddls) == 1)
+
+# Reads self-heal too: list_proposals raises while throttled, then
+# recovers on the next (unthrottled) call with a working connection.
+proposals.reset_for_tests()
+proposals._last_reprobe_at = time.monotonic()
+store = _fresh_store(execute_error=RuntimeError("MySQL unreachable"))
+proposals._db_conn = lambda: FakeConn(store)
+check("list throttled -> ProposalsUnavailable",
+      _raises(proposals.list_proposals, proposals.ProposalsUnavailable))
+proposals._last_reprobe_at = 0.0
+store = _fresh_store(fetchall_rows=[ROW_OPEN])
+proposals._db_conn = lambda: FakeConn(store)
+rows = proposals.list_proposals()
+check("list reprobe recovers + serves rows",
+      proposals._DB_AVAILABLE is True and rows[0]["slug"] == ROW_OPEN[0])
+
+# ---------------------------------------------------------------------------
 # reset_for_tests
 # ---------------------------------------------------------------------------
 
@@ -412,10 +486,13 @@ proposals._db_conn = lambda: FakeConn(store)
 proposals._DB_AVAILABLE = True
 proposals.refresh_counts()
 check("gauge seeded", proposals.counts()["open"] == 3)
+proposals._last_reprobe_at = 123.0
 proposals.reset_for_tests()
 check("reset clears gauge",
       proposals.counts() == {s: 0 for s in proposals.STATUSES})
 check("reset drops availability", proposals._DB_AVAILABLE is False)
+check("reset arms the reprobe throttle",
+      proposals._last_reprobe_at == 0.0)
 
 # ---------------------------------------------------------------------------
 

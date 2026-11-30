@@ -36,6 +36,7 @@ import logging
 import os
 import re
 import threading
+import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
@@ -50,6 +51,14 @@ logger = logging.getLogger("skill_runner.proposals")
 _TABLE = "proposals"
 _DB_AVAILABLE = False
 _DB_LOCK = threading.Lock()
+
+# Self-healing reprobe (2026-11-30): a transient MySQL failure at startup
+# used to latch _DB_AVAILABLE=False for the process lifetime — the weekly
+# reflection run then silently skipped the DB row while still writing the
+# proposal file (two-place drift). While degraded, the DB-facing entry
+# points re-probe at most once per _REPROBE_INTERVAL_S.
+_REPROBE_INTERVAL_S = 60.0
+_last_reprobe_at = 0.0  # time.monotonic()
 
 # Status lifecycle (propose-only: the skill creates `open` rows; humans
 # drive the rest via cli/proposals.sh / the admin endpoints).
@@ -72,8 +81,34 @@ class ProposalsUnavailable(RuntimeError):
 
 
 def available() -> bool:
-    """True when the MySQL index was reachable at init (degraded mode otherwise)."""
+    """True when the MySQL index is reachable (degraded mode otherwise).
+
+    Self-healing (2026-11-30): a degraded latch is re-probed by the
+    DB-facing entry points (``_maybe_reprobe``), so this reflects the
+    latest probe, not just the startup attempt.
+    """
     return _DB_AVAILABLE
+
+
+def _maybe_reprobe() -> None:
+    """Self-heal the degraded latch (2026-11-30).
+
+    Called by every DB-facing entry point while ``_DB_AVAILABLE`` is
+    False: re-probe at most once per ``_REPROBE_INTERVAL_S`` so a truly
+    down DB is never hammered (and never blocks a caller for long — the
+    reprobe uses a single attempt). ``init_db`` is idempotent and
+    re-seeds the gauge on recovery.
+    """
+    global _last_reprobe_at
+    if _DB_AVAILABLE:
+        return
+    with _DB_LOCK:  # check + stamp only — init_db takes the lock itself
+        now = time.monotonic()
+        if now - _last_reprobe_at < _REPROBE_INTERVAL_S:
+            return
+        _last_reprobe_at = now
+    logger.info("proposals: index degraded — re-probing MySQL")
+    init_db(attempts=1)
 
 
 def _db_conn():
@@ -97,47 +132,64 @@ def _now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-def init_db() -> None:
-    """Initialise the proposals index (idempotent). Non-fatal on failure."""
+def init_db(attempts: int = 3) -> None:
+    """Initialise the proposals index (idempotent). Non-fatal on failure.
+
+    Retries ``attempts`` times (2 s backoff) before latching degraded —
+    the common failure is MySQL still coming up at container start. The
+    self-healing reprobe (``_maybe_reprobe``) calls with attempts=1 so a
+    truly-down DB never blocks a caller for long.
+    """
     global _DB_AVAILABLE
-    try:
-        with _DB_LOCK:
-            conn = _db_conn()
-            try:
-                with conn.cursor() as cur:
-                    cur.execute(
-                        f"""
-                        CREATE TABLE IF NOT EXISTS {_TABLE} (
-                            id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-                            slug        VARCHAR(192) NOT NULL,
-                            title       VARCHAR(512) NOT NULL,
-                            evidence    JSON,
-                            target_files JSON,
-                            status      VARCHAR(32) NOT NULL DEFAULT 'open',
-                            created_at  VARCHAR(64) NOT NULL,
-                            reviewed_at VARCHAR(64),
-                            PRIMARY KEY (id),
-                            UNIQUE KEY uq_slug (slug),
-                            KEY idx_status (status)
-                        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
-                        """
-                    )
-                conn.commit()
-            finally:
-                conn.close()
+    n = max(1, int(attempts))
+    ok = False
+    last_exc: Optional[Exception] = None
+    for attempt in range(n):
+        try:
+            with _DB_LOCK:
+                conn = _db_conn()
+                try:
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            f"""
+                            CREATE TABLE IF NOT EXISTS {_TABLE} (
+                                id          BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                                slug        VARCHAR(192) NOT NULL,
+                                title       VARCHAR(512) NOT NULL,
+                                evidence    JSON,
+                                target_files JSON,
+                                status      VARCHAR(32) NOT NULL DEFAULT 'open',
+                                created_at  VARCHAR(64) NOT NULL,
+                                reviewed_at VARCHAR(64),
+                                PRIMARY KEY (id),
+                                UNIQUE KEY uq_slug (slug),
+                                KEY idx_status (status)
+                            ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+                            """
+                        )
+                    conn.commit()
+                finally:
+                    conn.close()
+            ok = True
+            break
+        except Exception as exc:  # noqa: BLE001 - index must never break startup
+            last_exc = exc
+            if attempt + 1 < n:
+                time.sleep(2.0)
+    if ok:
         _DB_AVAILABLE = True
         logger.info(
             "Proposals index ready (MySQL %s.%s)",
             os.environ.get("AI_DB_NAME", "homelab"),
             _TABLE,
         )
-    except Exception as exc:  # noqa: BLE001 - index must never break startup
+    else:
         _DB_AVAILABLE = False
         logger.warning(
             "Proposals index unavailable (MySQL %s: %s); proposals are still "
             "written as files (file-only mode).",
             os.environ.get("AI_DB_NAME", "homelab"),
-            exc,
+            last_exc,
         )
     # Seed the gauge from the table (best-effort; no-op when DB is down).
     refresh_counts()
@@ -182,6 +234,7 @@ def insert(
     when the row exists after the call (inserted or pre-existing),
     False on failure / unavailable index.
     """
+    _maybe_reprobe()
     if not _DB_AVAILABLE:
         return False
     if not SLUG_RE.match(slug or ""):
@@ -232,6 +285,7 @@ def list_proposals(status: Optional[str] = None, limit: int = 50) -> List[Dict[s
     Raises ProposalsUnavailable when MySQL is down (callers surface a
     503 / degrade to file-only).
     """
+    _maybe_reprobe()
     if not _DB_AVAILABLE:
         raise ProposalsUnavailable("proposals index unavailable (MySQL)")
     limit = max(1, min(int(limit), 200))
@@ -264,6 +318,7 @@ def get(slug: str) -> Optional[Dict[str, Any]]:
     endpoint surfaces 503 — "index unavailable" must not masquerade as
     "not found").
     """
+    _maybe_reprobe()
     if not _DB_AVAILABLE:
         raise ProposalsUnavailable("proposals index unavailable (MySQL)")
     if not SLUG_RE.match(slug or ""):
@@ -296,6 +351,7 @@ def transition(slug: str, new_status: str) -> Optional[Dict[str, Any]]:
     surfaces 503 — a DB-down must not masquerade as "not allowed"). Sets
     ``reviewed_at`` on the transition.
     """
+    _maybe_reprobe()
     if new_status not in STATUSES:
         return None
     if not _DB_AVAILABLE:
@@ -402,8 +458,9 @@ def exposition() -> str:
 
 
 def reset_for_tests() -> None:
-    """Test hook: drop the gauge + DB-availability flag."""
-    global _DB_AVAILABLE
+    """Test hook: drop the gauge + DB-availability flag + reprobe throttle."""
+    global _DB_AVAILABLE, _last_reprobe_at
     with _gauge_lock:
         _gauge.clear()
     _DB_AVAILABLE = False
+    _last_reprobe_at = 0.0
