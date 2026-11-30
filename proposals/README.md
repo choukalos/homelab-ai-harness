@@ -73,7 +73,13 @@ refers to the reflection pipeline's own roles).
   reloaded on the Mac Studio, `/v1/models` + proxy chat completion verified
   200; capability probes run and `litellm/config.yml` flags updated to match,
   staged pending a litellm-proxy restart)
-- **tier2:** **2 open — `film-production-tier-param` (2026-11-30, M3 smoke
+- **tier2:** **3 open — `reflection-kanban-capture` (2026-11-30, chuck's
+  question): the weekly reflection has no kanban input — add a fifth
+  best-effort capture (`_collect_kanban`: tasks state/stuck, task_events
+  friction logs + qa/deploy/merge, usage spend; heartbeats excluded) + a
+  `kanban:<card_id>` evidence-ref form; `ai_kanban` DB verified reachable
+  from the skill-runner container (same MySQL host, SELECT-only). **and
+  `film-production-tier-param` (2026-11-30, M3 smoke
   run + chuck's speed question): a workflow-level production tier for
   media-film F3 — `draft` (ltxv2b, ~8–18 s/shot) / `480p` (wan14b 832×480,
   ~10–12 min/shot) / `720p` (wan14b 1280×720, ~55 min/shot, current implicit
