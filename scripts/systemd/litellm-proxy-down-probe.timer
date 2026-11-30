@@ -1,0 +1,14 @@
+[Unit]
+Description=LiteLLM proxy down-alert probe — every 5 min (write only when down)
+
+[Timer]
+# self-paced 5-min cadence (drift-resistant); start 1 min after boot
+OnUnitActiveSec=5min
+OnBootSec=1min
+# if the host was off, run on next boot (don't skip the window)
+Persistent=true
+AccuracySec=1min
+Unit=litellm-proxy-down-probe.service
+
+[Install]
+WantedBy=timers.target

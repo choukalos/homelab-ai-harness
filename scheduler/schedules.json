@@ -102,15 +102,6 @@
       "timezone": "America/Chicago"
     },
     {
-      "id": "litellm-health-check",
-      "name": "LiteLLM Health Check (5-min outage poller)",
-      "cron": "*/5 * * * *",
-      "skill": "litellm_health_check",
-      "params": {},
-      "enabled": true,
-      "timezone": "America/Chicago"
-    },
-    {
       "id": "weekly-agent-reviews",
       "name": "Weekly Agent Reviews (all 4 standing agents — active since 2026-11-27)",
       "cron": "0 15 * * 5",

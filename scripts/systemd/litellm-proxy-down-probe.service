@@ -1,0 +1,23 @@
+[Unit]
+Description=LiteLLM proxy down-alert probe (writes the Grafana metric only when down)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+# chuck-owned: the metric file lands in the chuck-owned node-exporter
+# textfile dir (/home/chuck/data/security/metrics).
+User=chuck
+Group=chuck
+ExecStart=/home/chuck/homelab/scripts/litellm-proxy-down-probe.sh
+WorkingDirectory=/home/chuck/homelab
+# one curl with a 10s cap; 30s is generous headroom
+TimeoutStartSec=30
+# be a good citizen: low CPU/nice, best-effort I/O (same pattern as key-watch)
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+RemainAfterExit=no
+
+[Install]
+WantedBy=multi-user.target
