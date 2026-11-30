@@ -164,6 +164,14 @@ line + plan status, per the M2 checklist above.
   per the pipeline contract) — PIPELINE FOLLOW-UP: allow the root
   takes.json (and state.json) for all kinds so the new skill convention is
   enforceable for comics.
+- **Follow-ups (lighter, not proposal-queued):** (a) *Per-project GPU cost
+  rollup at publish time* — if the ledger's entry cap ever rolls a project's
+  jobs out of the 200-job window, snapshot the project's cost into the store
+  at publish (cheap insurance); not urgent — the ledger holds 200+ entries
+  today and the takes-backfill + `creative_spend.py` variant matching cover
+  the smoke-run horizon. (b) *`resolution=null` on media tasks* — consistent
+  across M2 + M1; chuck to confirm it's the expected media-task behavior
+  (the QA rounds ARE recorded: M1 `qa_rounds=1`).
 - Spend attribution (2026-11-29): project 13's project-level usage rows
   (task_id NULL — the grooming sessions that finalized the smoke queue)
   carry `owner=chuck` in the kanban usage table (harness-stamped);

@@ -55,7 +55,7 @@ Tier is a priority bucket, not a reflection-pipeline tier (the
 "Tier 1 propose-only / Tier 2 human applies" language in older footers
 refers to the reflection pipeline's own roles).
 
-## Current state (2026-11-28)
+## Current state (2026-11-30)
 
 - **tier1:** (none open — pinned-reference-values +
   reference-json-overwrite-guard applied 2026-11-23: market-research-brief
@@ -67,7 +67,16 @@ refers to the reflection pipeline's own roles).
   reloaded on the Mac Studio, `/v1/models` + proxy chat completion verified
   200; capability probes run and `litellm/config.yml` flags updated to match,
   staged pending a litellm-proxy restart)
-- **tier2:** (none open — kanban-remote-client-file-intake applied 2026-11-23:
+- **tier2:** **1 open — `creative-store-takes-all-kinds` (2026-11-30, M1
+  smoke-run closeout): the project store auto-creates a root `takes.json`
+  for every kind but the per-kind asset validation rejects writing it for
+  `comic` (400: must be under characters/art-direction/panels/pages/
+  exports); film allows it. Allow the two durable-record paths (`takes.json`
+  + `state.json`) for all kinds — matrix-side change, restart when the GPU
+  queue is idle. Without it the new comic-book takes convention (commit
+  `dba886f`) is unenforceable for comics; M1's 104 job IDs were backfilled
+  repo-durable instead (`docs/creative-studio/m1-smoke-run-takes-backfill.
+  json`).** (Earlier: kanban-remote-client-file-intake applied 2026-11-23:
   durable per-project file store `/home/chuck/data/ai-kanban-files` → `/files`
   + `stage_file`/`stage_ref` intake (MCP + REST) + spec-path reachability
   preflight at `move_to_backlog`/`start_task`, so remote clients can author
