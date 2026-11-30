@@ -57,7 +57,13 @@ refers to the reflection pipeline's own roles).
 
 ## Current state (2026-11-30)
 
-- **tier1:** (none open — pinned-reference-values +
+- **tier1:** **1 open — `extract-frame-param-validation` (2026-11-30, M3
+  smoke run): the pipeline `/extract_frame` accepts a string in `frame`
+  (e.g. `"last"`) and the job dies mid-flight with a raw `ValueError`
+  instead of the contract's clean 400 at submit — 3 chain-frame jobs failed
+  this way in task #27 (~12:35Z) before a manual workaround; fix = submit
+  validation + hint to use `positions: ["last"]` (matrix-side, restart when
+  the GPU queue is idle).** (Earlier: pinned-reference-values +
   reference-json-overwrite-guard applied 2026-11-23: market-research-brief
   reference rebuilds now preserve `pinned`/verified market-size + context
   values across runs, and every `references/<market>.json` write goes through
@@ -67,7 +73,14 @@ refers to the reflection pipeline's own roles).
   reloaded on the Mac Studio, `/v1/models` + proxy chat completion verified
   200; capability probes run and `litellm/config.yml` flags updated to match,
   staged pending a litellm-proxy restart)
-- **tier2:** **1 open — `creative-store-takes-all-kinds` (2026-11-30, M1
+- **tier2:** **2 open — `film-production-tier-param` (2026-11-30, M3 smoke
+  run + chuck's speed question): a workflow-level production tier for
+  media-film F3 — `draft` (ltxv2b, ~8–18 s/shot) / `480p` (wan14b 832×480,
+  ~10–12 min/shot) / `720p` (wan14b 1280×720, ~55 min/shot, current implicit
+  default); the M3 13-hero pass took ~12 h serial at 720p for a 30–60 s
+  piece; `/shots` already takes per-shot model/dims/frames so this is
+  skill/orchestrator-level (no pipeline change) — smoke runs could run the
+  whole production at draft tier in minutes. **and `creative-store-takes-all-kinds` (2026-11-30, M1
   smoke-run closeout): the project store auto-creates a root `takes.json`
   for every kind but the per-kind asset validation rejects writing it for
   `comic` (400: must be under characters/art-direction/panels/pages/
