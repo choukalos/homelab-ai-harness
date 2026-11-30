@@ -1,10 +1,10 @@
 # Todo — Creative Studio Smoke Run: M2 closeout + M1/M3/M4 watch
 
-- date: 2026-11-29
-- status: **M2 task #25 DONE (2026-11-29 — kanban state `done`, verified
-  2026-11-29 ~18:25 UTC)** — the M2 closeout below is READY to run (chuck
-  runs it at the next check). M1 comic (task #26) RUNNING; M3 video
-  (task #27) / M4 album (task #28) in the backlog, serialized behind M1
+- date: 2026-11-29 (M1 verified 2026-11-30)
+- status: **M2 task #25 DONE + verified (2026-11-29); M1 task #26 DONE +
+  verified (2026-11-30 ~00:45 UTC — evidence below)**. M3 video (task #27)
+  RUNNING (mid-production; I2V drafts retrying after the GPU co-tenant
+  OOM window); M4 album (task #28) in the backlog, serialized behind M3
   (all kind=media); each gets the same closeout treatment. Gates were
   pre-approved by chuck 2026-11-29 (the gate is exercised — artifact +
   recorded approval — but no human stop).
@@ -65,10 +65,52 @@ Each: verify run + gate + production + publish
 (`https://choukalos.com/files/smoke-test/<milestone>/`) + archive + spend
 line + plan status, per the M2 checklist above.
 
-- [ ] **M1 comic (task #26)** — 5-page comic (gritty-90s), consistent
-      characters, **thumbnail gate exercised**, proper lettering, PDF/CBZ →
-      `smoke-test/m1-comic/`; style-block results recorded back into the
-      comic-book + art-director workflow docs
+- [x] **M1 comic (task #26)** — verified 2026-11-30 ~00:45 UTC:
+      - **Run** — kanban state `done` (branch `task/26`, last_commit 9e17f62,
+        1 QA round, `resolution=null`); board 0 needs-attention. The commit
+        lives on the executor (task branches push at deploy, not mid-task —
+        not on origin, not visible from thor).
+      - **Gate** — `project.json` (NAS) `approval.gates`: **thumbnails**
+        18:01:44Z + **page_1..page_5** 22:16–22:19Z, all recorded with
+        "chuck pre-approved smoke-run gates 2026-11-29" (page gates carry
+        vision-QC notes: lettered page + cross-panel montage CLEAN; P5-3
+        distant-figure minor drift accepted). `GATE_REVIEW.md` (4,889 B)
+        registered + synced. Pre-gate GPU spend = 4 character sheets only;
+        thumbnails are local PIL (free).
+      - **Production** — NAS store: 4 character sheets (voss/ada/cleaner/
+        saint v1), 5 thumbnail pages + `thumbs-spec.json` +
+        `visual-bible.md` (locked gritty-90s style + deterministic
+        `comic_style.py gritty90s` post-pass), 24 lettered panels
+        (6/6/6/6/4), 5 lettered pages P1–P5, exports `static-saints-comic.pdf`
+        (3,672,113 B) + `.cbz` (36,181,596 B); `nas_sync` ok (49 files,
+        22:30:24Z). NOTE: `takes.json` is an empty dict — job IDs were not
+        recorded there (minor gap; the GPU jobs are also no longer in the
+        ledger — it is capped at the 50 most recent, all taken by M3's jobs).
+      - **Publish** — live at `https://choukalos.com/files/smoke-test/comic/`
+        (the task used `comic/`, not the checklist's `m1-comic/` — same
+        pattern as M2's `story/`): page-01..05.png + pdf + cbz, all sizes
+        exact-match vs the NAS exports.
+      - **Blog** — committed (homelab-blog `14bb73c`, clean tree) + live at
+        `/lab/smoke-test-static-saints-a-5-page-comic-through-the-comic-
+        book-pipeline/` (200, 8,025 B; listed on the /lab/ index).
+      - **Archive** — `creative-studio/library/comics/static-saints/` holds
+        all 5 pages + pdf + cbz (sizes match). `project.json` status =
+        `approved` (vs M2's `complete_published`) — per-kind status
+        vocabulary: the comic's terminal state is `approved` after the last
+        page gate (story: `complete_published`; film in-flight:
+        `storyboard_approved`). Schema difference, not a defect.
+      - **Spend line** — task 26 attributable: $15.7014 (task) + $3.2671
+        (qa) = **$18.9685** (owner chuck; matrix-coder, 271 calls,
+        24.55M tokens). GPU cost not recoverable from the ledger (capped
+        at 50 most recent, all consumed by M3's jobs) — the LLM line is the
+        attributable figure (same convention as M2's closeout).
+      - **Style-block results** — recorded to the project store
+        (`GATE_REVIEW.md` + `visual-bible.md` document the gritty90s
+        deterministic post-pass params + per-page QC findings, incl. the
+        accepted P5-3 drift). The comic-book / art-director workflow-doc
+        updates ride the task-branch commit on the executor — not
+        verifiable from thor until deploy; flag for the M3/M4 closeouts to
+        re-check once task/26 lands on main.
 - [ ] **M3 video (task #27)** — 30–60 s rooftop action sequence,
       **storyboard gate exercised** (art direction spec + 4-shot plan),
       I2V + assemble → `smoke-test/m3-video/`
@@ -81,6 +123,19 @@ line + plan status, per the M2 checklist above.
 
 ## Notes
 
+- **M2's two flagged notes, answered by the M1 run (2026-11-30):** (a)
+  `resolution=null` — consistent across both media tasks (M2 and M1 both
+  `null`; M1 also has `qa_rounds=1`, so QA rounds ARE recorded — M2's 0 was
+  the anomaly, not the null resolution). Still chuck's call whether that's
+  the expected media-task behavior. (b) Library archive convention —
+  CONFIRMED: the M1 comic landed in `creative-studio/library/comics/
+  static-saints/` (5 pages + pdf + cbz); media outputs go to the library,
+  stories don't (M2's story stayed in the project store + publish drop).
+- **GPU job ledger cap (2026-11-30):** the media pipeline ledger keeps only
+  the 50 most recent jobs (not 14 days) — M3's job churn pushed M1's comic
+  jobs out, so M1's GPU cost is unrecoverable via `creative_spend.py`. If
+  per-milestone GPU attribution matters, the ledger needs a longer retention
+  or a per-project cost rollup written at publish time.
 - Spend attribution (2026-11-29): project 13's project-level usage rows
   (task_id NULL — the grooming sessions that finalized the smoke queue)
   carry `owner=chuck` in the kanban usage table (harness-stamped);

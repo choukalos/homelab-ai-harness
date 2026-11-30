@@ -1,6 +1,16 @@
 # Todo — Creative Studio: narrative engine, art studio, and cross-medium production
 
-- date: 2026-11-29 (v10 — 2026-11-29: creative-regression harness (P5) BUILT + baseline recorded (LLM subset 8/8 writing pass; GPU subset deferred — M1 comic task #26 running); story-studio degraded-writer protocol codified from the M2 smoke run; critic model confirmed (matrix-coder, big critique passes as a new turn/session); P5 spend tracking BUILT (scripts/creative_spend.py, verified against the live M2 run); todo_agentic_framework.md retired (decisions durable in docs/org/ + charters + skills))
+- date: 2026-11-29 (v11 — 2026-11-30: M1 comic task #26 DONE + closeout
+  verified (evidence in todo_creative_studio_closeout.md); M3 video task
+  #27 RUNNING — mid-production, I2V drafts retrying after the GPU co-tenant
+  OOM window; M4 album #28 in backlog; P5 creative-regression harness (P5)
+  BUILT + baseline recorded (LLM subset 8/8 writing pass; GPU subset
+  deferred — re-run when the queue is idle); story-studio degraded-writer
+  protocol codified from the M2 smoke run; critic model confirmed
+  (matrix-coder, big critique passes as a new turn/session); P5 spend
+  tracking BUILT (scripts/creative_spend.py, verified against the live M2
+  run); todo_agentic_framework.md retired (decisions durable in docs/org/
+  + charters + skills))
 - status: **P0 DONE (2026-11-29 — matrix M1–M6 + thor harness
   pass-through; M2/M3/M6 acceptance verified from thor against the live
   pipeline + NAS mount); P1–P4 skills built + registered (2026-11-29);
@@ -12,8 +22,17 @@
   on the NAS, published at choukalos.com/files/smoke-test/story/ + blog post
   deployed, $5.91 attributable; ran degraded per the GPU-1 XOR constraint
   via time-boxed chunks; closeout evidence in
-  todo_creative_studio_closeout.md); M1 comic task #26 RUNNING; M3 video /
-  M4 album end-to-end tasks in backlog, serialized behind (kind=media);
+  todo_creative_studio_closeout.md); M1 comic task #26 DONE + closeout
+  verified (2026-11-30 — acceptance met: thumbnail gate exercised 18:01:44Z
+  + per-page gates 1–5 with vision-QC CLEAN notes (pre-approval note), 4
+  character sheets, 24 lettered panels, 5 lettered pages, PDF + CBZ
+  published at choukalos.com/files/smoke-test/comic/ (sizes exact-match) +
+  blog post deployed (homelab-blog 14bb73c), archived in
+  creative-studio/library/comics/static-saints/, $18.97 attributable; gritty90s
+  style-block results recorded in the project store (GATE_REVIEW.md +
+  visual-bible.md); closeout evidence in todo_creative_studio_closeout.md);
+  M3 video task #27 RUNNING (mid-production); M4 album end-to-end task in
+  backlog, serialized behind (kind=media);
   superseded Phase-1 ideas #40/#42 stay in the icebox; **closeout
   checklist: `todo_creative_studio_closeout.md`** (M2 verified, M1/M3/M4
   pending));
