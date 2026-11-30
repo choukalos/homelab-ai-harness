@@ -100,10 +100,11 @@ line + plan status, per the M2 checklist above.
         page gate (story: `complete_published`; film in-flight:
         `storyboard_approved`). Schema difference, not a defect.
       - **Spend line** — task 26 attributable: $15.7014 (task) + $3.2671
-        (qa) = **$18.9685** (owner chuck; matrix-coder, 271 calls,
-        24.55M tokens). GPU cost not recoverable from the ledger (capped
-        at 50 most recent, all consumed by M3's jobs) — the LLM line is the
-        attributable figure (same convention as M2's closeout).
+        (qa) = **$18.9685** LLM (owner chuck; matrix-coder, 271 calls,
+        24.55M tokens) + **$0.1188 GPU** (104 jobs, 70 done / 34 error,
+        17:47–22:28Z — recovered 2026-11-30 via the fixed
+        `creative_spend.py`, which now matches the `static-saints-comic`
+        client-tag variant) = **$19.0873 total**.
       - **Style-block results** — recorded to the project store
         (`GATE_REVIEW.md` + `visual-bible.md` document the gritty90s
         deterministic post-pass params + per-page QC findings, incl. the
@@ -131,11 +132,28 @@ line + plan status, per the M2 checklist above.
   CONFIRMED: the M1 comic landed in `creative-studio/library/comics/
   static-saints/` (5 pages + pdf + cbz); media outputs go to the library,
   stories don't (M2's story stayed in the project store + publish drop).
-- **GPU job ledger cap (2026-11-30):** the media pipeline ledger keeps only
-  the 50 most recent jobs (not 14 days) — M3's job churn pushed M1's comic
-  jobs out, so M1's GPU cost is unrecoverable via `creative_spend.py`. If
-  per-milestone GPU attribution matters, the ledger needs a longer retention
-  or a per-project cost rollup written at publish time.
+- **GPU job attribution root cause (2026-11-30, SUPERSEDED note below):**
+  the first closeout pass reported M1's GPU cost as "not recoverable —
+  ledger capped at 50 most recent." That diagnosis was WRONG. The ledger is
+  durable (finished jobs survive restarts; 200-job pages via
+  `GET /jobs?limit=200`) and all 104 comic jobs were still in it. The real
+  root cause: the task tagged its jobs `static-saints-comic/<unit>`
+  (hyphens) while `creative_spend.py` matched the store slug
+  `static_saints_comic` (underscores) — and the script's default 50-job
+  page hid the mismatch. FIXED 2026-11-30: `creative_spend.py` now matches
+  underscore/hyphen slug variants (verified: M1 GPU cost $0.1188,
+  attributable total $19.0873) and the comic-book skill now mandates the
+  store slug as the client prefix.
+- **takes.json empty (2026-11-30):** root cause — the comic-book skill had
+  a `state.json` convention but NO `takes.json` convention (the store
+  auto-creates an empty one), and the M1 run never synced `state.json` to
+  the NAS either, so the job IDs lived only on the executor. FIXED
+  2026-11-30: comic-book SKILL.md now carries the media-film F5 takes.json
+  convention (per-unit job records, never overwritten, mirrored to the
+  project store after each registration) + a Verification item requiring
+  `state.json` + `takes.json` registered in the store (job IDs durable on
+  the NAS). The M1 run's own job IDs remain recoverable from the durable
+  ledger while it retains them.
 - Spend attribution (2026-11-29): project 13's project-level usage rows
   (task_id NULL — the grooming sessions that finalized the smoke queue)
   carry `owner=chuck` in the kanban usage table (harness-stamped);

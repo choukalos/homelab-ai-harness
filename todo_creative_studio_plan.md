@@ -28,7 +28,9 @@
   character sheets, 24 lettered panels, 5 lettered pages, PDF + CBZ
   published at choukalos.com/files/smoke-test/comic/ (sizes exact-match) +
   blog post deployed (homelab-blog 14bb73c), archived in
-  creative-studio/library/comics/static-saints/, $18.97 attributable; gritty90s
+  creative-studio/library/comics/static-saints/, $19.09 attributable
+  (LLM $18.97 + GPU $0.1188 — GPU recovered via the fixed
+  creative_spend.py client-tag variant matching); gritty90s
   style-block results recorded in the project store (GATE_REVIEW.md +
   visual-bible.md); closeout evidence in todo_creative_studio_closeout.md);
   M3 video task #27 RUNNING (mid-production); M4 album end-to-end task in
