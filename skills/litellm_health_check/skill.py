@@ -4,23 +4,32 @@ litellm_health_check skill — LiteLLM proxy outage poller.
 
 Purpose:
   Request metrics only show model health while traffic flows. This skill
-  probes the proxy's GET /health endpoint (with a key) on a 5-minute
-  schedule so a dead upstream surfaces even with zero traffic — the
-  macstudio OMLX outage (dead since at least 2026-11-17) sat undetected
-  for days because nothing polled /health (tier2-litellm-health-visibility).
+  probes the proxy on a 5-minute schedule so a dead upstream surfaces
+  even with zero traffic — the macstudio OMLX outage (dead since at least
+  2026-11-17) sat undetected for days because nothing polled /health
+  (tier2-litellm-health-visibility).
 
-Workflow:
-  1. GET {proxy_url}/health with the LiteLLM key (the runner's
-     LITELLM_API_KEY by default; `api_key` param overrides).
-  2. Healthy (HTTP 200 + empty unhealthy_endpoints): SILENT — remove any
-     existing alert file from the public drop zone.
-  3. Unhealthy (unhealthy_endpoints non-empty, non-200, unparseable
-     payload, or proxy unreachable): write/refresh the alert file in the
-     public drop zone — the existing notify path used by morning_brief's
-     publish (/home/chuck/data/media/public/briefs/, served at
-     https://choukalos.com/files/briefs/). The file keeps the FIRST
-     detection timestamp and refreshes the last-confirmed timestamp on
-     every subsequent unhealthy check.
+Workflow (two-stage probe, 2026-11-30 fix):
+  1. GET {proxy_url}/health/liveliness (fast, no key) — is the proxy
+     process up at all?
+  2. If alive: GET {proxy_url}/health with the LiteLLM key (the runner's
+     LITELLM_API_KEY by default; `api_key` param overrides). NOTE: /health
+     can take ~60s when a deployment's health probe hangs (e.g. an
+     unloaded ollama model on matrix:11434), so the timeout is 90s and
+     the skill's max_runtime is 120s.
+  3. Healthy (HTTP 200 + empty unhealthy_endpoints): SILENT — remove any
+     existing alert file.
+  4. Unhealthy (liveliness failed, unhealthy_endpoints non-empty, /health
+     timed out while liveliness passed, non-200, or unparseable payload):
+     write/refresh the alert file in the RUNNER LOG DIR (non-public —
+     2026-11-30: moved out of the public blog drop zone, where it was
+     being rewritten every 5 min at
+     https://choukalos.com/files/briefs/litellm-health-alert.md).
+     Rewrite throttle: the file is rewritten only when the alert is NEW,
+     the reason CHANGED (state transition), or the last rewrite is more
+     than 1 hour old — no more 5-minute churn. The file keeps the FIRST
+     detection timestamp and refreshes last_confirmed on every unhealthy
+     check.
 
 Constraints:
   - No LLM, no MCP — stdlib urllib only (works standalone and via runner).
@@ -28,7 +37,7 @@ Constraints:
   - Fail-closed: any probe error is treated as unhealthy (an outage
     detector that goes quiet when it cannot verify is worse than one
     that over-alerts).
-  - Max runtime: 60 seconds.
+  - Max runtime: 120 seconds.
 
 See skill.yml for the manifest and README.md for usage.
 """
@@ -52,14 +61,20 @@ logger = logging.getLogger("skill.litellm_health_check")
 # ---------------------------------------------------------------------------
 
 DEFAULT_PROXY_URL = os.environ.get("LITELLM_BASE_URL", "http://litellm-proxy:4000")
-# The public drop zone (notify path): same zone morning_brief publishes to.
+# 2026-11-30: alert file moved OUT of the public blog drop zone (it was
+# being rewritten every 5 min at https://choukalos.com/files/briefs/ —
+# visible public-surface churn + personal-infra detail on a public path).
+# New home: the runner's own log dir (mounted rw, chuck-owned, non-public).
 DEFAULT_ALERT_PATH = os.environ.get(
     "LITELLM_HEALTH_ALERT_PATH",
-    "/home/chuck/data/media/public/briefs/litellm-health-alert.md",
+    "/home/chuck/data/logs/skill_runner/litellm-health-alert.md",
 )
-DEFAULT_TIMEOUT_SECS = 30
+DEFAULT_TIMEOUT_SECS = 90  # /health can take ~60s when a probe hangs (see docstring)
+LIVENESS_TIMEOUT_SECS = 10
+REWRITE_MIN_INTERVAL_SECS = 3600  # throttle: max one rewrite per hour while continuously unhealthy
 ERROR_TRUNCATE_CHARS = 300  # per-endpoint error detail in the alert file
 _FIRST_DETECTED_RE = re.compile(r"\*\*first_detected:\*\*\s*(\S+)")
+_LAST_WRITTEN_RE = re.compile(r"\*\*last_written:\*\*\s*(\S+)")
 
 
 # ---------------------------------------------------------------------------
@@ -84,6 +99,22 @@ def _truncate(text: str, limit: int = ERROR_TRUNCATE_CHARS) -> str:
 def _md_cell(text: str) -> str:
     """Make a string safe for a markdown table cell (single line)."""
     return _truncate(text).replace("|", "\\|").replace("\n", " ").strip()
+
+
+def _probe_liveliness(proxy_url: str, timeout: int = LIVENESS_TIMEOUT_SECS) -> bool:
+    """
+    GET {proxy_url}/health/liveliness (no key needed).
+
+    Fast liveness check: distinguishes "proxy process is down" from
+    "/health is slow because an upstream health probe is hanging".
+    """
+    url = proxy_url.rstrip("/") + "/health/liveliness"
+    req = urllib.request.Request(url, method="GET")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return resp.status == 200
+    except (urllib.error.URLError, OSError, TimeoutError, urllib.error.HTTPError):
+        return False
 
 
 def _probe_health(
@@ -112,7 +143,15 @@ def _probe_health(
             "reason": f"proxy /health returned HTTP {exc.code}",
             "detail": _truncate(detail_body),
         }
-    except (urllib.error.URLError, OSError, TimeoutError) as exc:
+    except TimeoutError:
+        # Distinguished from URLError below: liveliness already told us
+        # the proxy process is up, so this is a SLOW /health (a hung
+        # upstream health probe), not an outage. run() annotates.
+        return False, {
+            "reason": "slow_health",
+            "detail": f"GET {url} did not return within {timeout}s",
+        }
+    except (urllib.error.URLError, OSError) as exc:
         reason = getattr(exc, "reason", None) or str(exc)
         return False, {
             "reason": f"proxy unreachable at {url}: {reason}",
@@ -157,14 +196,16 @@ def _render_alert(
     proxy_url: str,
     now: datetime,
     first_detected: str,
+    last_written: str,
 ) -> str:
-    """Render the alert markdown for the public drop zone."""
+    """Render the alert markdown (non-public runner-log alert file)."""
     lines = [
         "# ⚠️ LiteLLM proxy health alert",
         "",
         f"- **status:** UNHEALTHY — {detail.get('reason', 'unknown')}",
         f"- **first_detected:** {first_detected}",
         f"- **last_confirmed:** {now.isoformat()}",
+        f"- **last_written:** {last_written}",
         f"- **proxy:** {proxy_url}",
         "",
     ]
@@ -207,10 +248,60 @@ def _render_alert(
     lines += [
         "_Checked every 5 minutes by the `litellm_health_check` scheduled job",
         "(proposals/2026-11-19-tier2-litellm-health-visibility). This file is removed",
-        "automatically on the next healthy check._",
+        "automatically on the next healthy check. While continuously unhealthy it is",
+        "rewritten only on a state change or at most once per hour._",
         "",
     ]
     return "\n".join(lines)
+
+
+def _existing_alert_state(alert_path: Path) -> tuple[str, str, str]:
+    """
+    Read (first_detected, last_written, reason) from an existing alert
+    file. Missing fields -> empty strings. Never raises.
+    """
+    first_detected = last_written = reason = ""
+    try:
+        if alert_path.is_file():
+            existing = alert_path.read_text(encoding="utf-8", errors="replace")
+            m = _FIRST_DETECTED_RE.search(existing)
+            if m:
+                first_detected = m.group(1)
+            m = _LAST_WRITTEN_RE.search(existing)
+            if m:
+                last_written = m.group(1)
+            m = re.search(r"\*\*status:\*\*\s*UNHEALTHY — (.+)$", existing, re.M)
+            if m:
+                reason = m.group(1).strip()
+    except OSError as exc:
+        logger.warning("Could not read existing alert file (%s) — using now.", exc)
+    return first_detected, last_written, reason
+
+
+def _rewrite_needed(
+    alert_path: Path, detail: dict[str, Any], now: datetime
+) -> tuple[bool, str]:
+    """
+    Rewrite throttle (2026-11-30): while continuously unhealthy, rewrite
+    only when the alert is NEW, the reason CHANGED (state transition), or
+    the last rewrite is older than REWRITE_MIN_INTERVAL_SECS. Returns
+    (needed, why).
+    """
+    first_detected, last_written, old_reason = _existing_alert_state(alert_path)
+    if not first_detected:
+        return True, "new alert"
+    new_reason = str(detail.get("reason", ""))
+    if old_reason and old_reason != new_reason:
+        return True, f"state change: {old_reason!r} -> {new_reason!r}"
+    if last_written:
+        try:
+            age = (now - datetime.fromisoformat(last_written)).total_seconds()
+        except ValueError:
+            age = float("inf")
+        if age >= REWRITE_MIN_INTERVAL_SECS:
+            return True, f"last rewrite {int(age // 60)} min ago (>= {REWRITE_MIN_INTERVAL_SECS // 60} min)"
+        return False, f"unchanged, last rewrite {int(age // 60)} min ago (< {REWRITE_MIN_INTERVAL_SECS // 60} min)"
+    return True, "no last_written in existing file"
 
 
 def _write_alert(
@@ -220,17 +311,11 @@ def _write_alert(
     Write/refresh the alert file (atomic). Preserves the original
     first_detected timestamp when the file already exists.
     """
-    first_detected = now.isoformat()
-    try:
-        if alert_path.is_file():
-            existing = alert_path.read_text(encoding="utf-8", errors="replace")
-            m = _FIRST_DETECTED_RE.search(existing)
-            if m:
-                first_detected = m.group(1)
-    except OSError as exc:
-        logger.warning("Could not read existing alert file (%s) — using now.", exc)
+    first_detected, _last_written, _old_reason = _existing_alert_state(alert_path)
+    if not first_detected:
+        first_detected = now.isoformat()
 
-    content = _render_alert(detail, proxy_url, now, first_detected)
+    content = _render_alert(detail, proxy_url, now, first_detected, now.isoformat())
     alert_path.parent.mkdir(parents=True, exist_ok=True)
     tmp = alert_path.with_name(alert_path.name + ".tmp")
     tmp.write_text(content, encoding="utf-8")
@@ -260,8 +345,9 @@ def run(
     **kwargs: Any,
 ) -> dict[str, Any]:
     """
-    Probe the LiteLLM proxy /health endpoint and alert via the public
-    drop zone when unhealthy. See module docstring for the contract.
+    Probe the LiteLLM proxy (liveliness + /health) and alert via the
+    non-public runner-log alert file when unhealthy. See module docstring
+    for the contract.
     """
     params = params or {}
     proxy_url = str(
@@ -282,14 +368,33 @@ def run(
         timeout = DEFAULT_TIMEOUT_SECS
 
     now = datetime.now(timezone.utc)
-    _log(job, f"Probing {proxy_url}/health (timeout={timeout}s)")
 
-    healthy, detail = _probe_health(proxy_url, api_key, timeout)
+    # Stage 1: fast liveness (no key). Distinguishes "proxy down" from
+    # "/health slow because an upstream health probe is hanging".
+    _log(job, f"Probing {proxy_url}/health/liveliness (timeout={LIVENESS_TIMEOUT_SECS}s)")
+    alive = _probe_liveliness(proxy_url)
+
+    healthy = False
+    detail: dict[str, Any] = {}
+    if not alive:
+        detail = {
+            "reason": f"proxy unreachable at {proxy_url}/health/liveliness (process down or network fault)",
+        }
+    else:
+        _log(job, f"Probing {proxy_url}/health (timeout={timeout}s)")
+        healthy, detail = _probe_health(proxy_url, api_key, timeout)
+        if not healthy and detail.get("reason") == "slow_health":
+            detail["reason"] = (
+                "proxy alive but /health timed out — a hung upstream health probe "
+                "(check OMLX/ollama deployments); the proxy itself is serving traffic"
+            )
+
     report: dict[str, Any] = {
         "healthy": healthy,
         "reason": detail.get("reason", ""),
         "proxy_url": proxy_url,
         "checked_at": now.isoformat(),
+        "liveliness_ok": alive,
         "healthy_endpoints": len(detail.get("healthy_endpoints") or []),
         "unhealthy_endpoints": [
             {
@@ -313,15 +418,20 @@ def run(
         )
         _log(job, summary)
     else:
-        first_detected = _write_alert(alert_path, detail, proxy_url, now)
-        report["alert_written"] = True
-        report["first_detected"] = first_detected
+        needed, why = _rewrite_needed(alert_path, detail, now)
+        if needed:
+            first_detected = _write_alert(alert_path, detail, proxy_url, now)
+            report["alert_written"] = True
+            report["first_detected"] = first_detected
+            _log(job, f"Alert written to {alert_path} ({why}; first_detected={first_detected})")
+        else:
+            report["first_detected"] = _existing_alert_state(alert_path)[0]
+            _log(job, f"Alert unchanged — no rewrite ({why})")
         bad = ", ".join(
             f"{e['api_base']} ({e['model']})" for e in report["unhealthy_endpoints"]
         )
         summary = f"ALERT: {detail.get('reason')}" + (f" — {bad}" if bad else "")
         _log(job, summary)
-        _log(job, f"Alert written to {alert_path} (first_detected={first_detected})")
 
     return {
         "summary": summary,

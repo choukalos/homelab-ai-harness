@@ -44,3 +44,13 @@ Low; internal-only, no public surface change. Rollback = remove the dashboard fi
 
 ---
 _Drafted 2026-11-19 (pi, thor) from the workspace/ideas review. Review with `cli/proposals.sh`; applying is a human decision._
+
+---
+**Addendum 2026-11-30 (v1.1):** the alert path moved OUT of the public drop
+zone — `litellm-health-alert.md` was being rewritten every 5 min at
+https://choukalos.com/files/briefs/ (public-surface churn, caught in the
+Phase 11 surface scan). Skill v1.1: non-public alert file
+(`/home/chuck/data/logs/skill_runner/litellm-health-alert.md`), two-stage
+probe (liveliness + 90s /health — /health takes ~60s while a deployment
+probe hangs), rewrite throttle (state change or max 1/hour). See the
+skill README + commit history.

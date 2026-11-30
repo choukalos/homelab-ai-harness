@@ -1,6 +1,6 @@
 name: litellm_health_check
-version: "1.0"
-description: "LiteLLM proxy outage poller — probes GET /health (with key) every 5 min; writes a public alert file to the drop zone (the existing notify path) when unhealthy_endpoints is non-empty or the proxy is unreachable; silent (removes the alert) when healthy. No LLM, no MCP."
+version: "1.1"
+description: "LiteLLM proxy outage poller — probes /health/liveliness then GET /health (with key) every 5 min; writes an alert file to the NON-PUBLIC runner log dir when unhealthy (throttled: new alert / state change / max 1 rewrite per hour); silent (removes the alert) when healthy. No LLM, no MCP."
 inputs:
   - name: proxy_url
     type: string
@@ -13,19 +13,21 @@ inputs:
   - name: alert_path
     type: string
     required: false
-    default: "/home/chuck/data/media/public/briefs/litellm-health-alert.md"
-    description: "Public drop-zone alert file written when unhealthy (served at https://choukalos.com/files/briefs/litellm-health-alert.md). Removed on the next healthy check."
+    default: "/home/chuck/data/logs/skill_runner/litellm-health-alert.md"
+    description: "Non-public alert file written when unhealthy (runner log dir — 2026-11-30: moved out of the public blog drop zone). Removed on the next healthy check; while continuously unhealthy it is rewritten only on a state change or at most once per hour."
   - name: timeout_seconds
     type: integer
     required: false
-    default: 30
-    description: "HTTP timeout for the /health call."
+    default: 90
+    description: "HTTP timeout seconds for the /health call (it can take ~60s when an upstream health probe hangs). Liveliness probe uses a fixed 10s."
 config:
-  # Notify path: the public drop zone used by morning_brief's publish
-  # (/home/chuck/data/media/public/briefs/ -> https://choukalos.com/files/briefs/).
-  public_url: "https://choukalos.com/files/briefs/litellm-health-alert.md"
+  # 2026-11-30: alert file is NON-PUBLIC (runner log dir). The old public
+  # drop-zone path (/home/chuck/data/media/public/briefs/) is retired —
+  # it showed up at https://choukalos.com/files/briefs/ and was rewritten
+  # every 5 min (public-surface churn).
+  alert_path: "/home/chuck/data/logs/skill_runner/litellm-health-alert.md"
   # Poll cadence lives in scheduler/schedules.json (litellm-health-check, */5).
 tools: []
 approval_gates: []
 channels: [cli, pi, n8n]
-max_runtime: 60
+max_runtime: 120
