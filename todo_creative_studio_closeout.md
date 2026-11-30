@@ -152,8 +152,18 @@ line + plan status, per the M2 checklist above.
   convention (per-unit job records, never overwritten, mirrored to the
   project store after each registration) + a Verification item requiring
   `state.json` + `takes.json` registered in the store (job IDs durable on
-  the NAS). The M1 run's own job IDs remain recoverable from the durable
-  ledger while it retains them.
+  the NAS). **M1 backfill:** all 104 job IDs reconstructed from the
+  durable ledger (39 units, cost totals to $0.1188) and saved repo-durable
+  at `docs/creative-studio/m1-smoke-run-takes-backfill.json` (with a
+  `_meta` provenance block: reconstructed, active = last done job per
+  unit inferred, seed not in the ledger). NOTE: the backfill could NOT be
+  written into the project store — the store's per-kind asset validation
+  rejects a root `takes.json` for kind `comic` (400: "path for kind
+  'comic' must be under one of: characters, art-direction, panels, pages,
+  exports") even though the store auto-creates the file (film allows it
+  per the pipeline contract) — PIPELINE FOLLOW-UP: allow the root
+  takes.json (and state.json) for all kinds so the new skill convention is
+  enforceable for comics.
 - Spend attribution (2026-11-29): project 13's project-level usage rows
   (task_id NULL — the grooming sessions that finalized the smoke queue)
   carry `owner=chuck` in the kanban usage table (harness-stamped);

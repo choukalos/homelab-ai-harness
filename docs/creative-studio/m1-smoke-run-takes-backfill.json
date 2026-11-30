@@ -1,0 +1,1126 @@
+{
+ "_meta": {
+  "reconstructed": "2026-11-30T01:05:00Z",
+  "note": "Reconstructed from the durable job ledger (client prefix static-saints-comic) on 2026-11-30 \u2014 the M1 run left this file empty (the comic-book skill had no takes.json convention; fixed 2026-11-30). seed is not in the ledger (unknown); active = last done job per unit (inferred); status/cost_usd from the ledger.",
+  "source": "GET /jobs?limit=200 @ 2026-11-30 (matrix pipeline ledger)",
+  "jobs": 104
+ },
+ "P2-3-fix": [
+  {
+   "take": 1,
+   "job_id": "04134eaed859",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/04134eaed859/mp_04134eaed859_00001_.png",
+   "active": true,
+   "created": "2026-11-29T22:28:04Z",
+   "status": "done",
+   "cost_usd": 0.001425
+  }
+ ],
+ "montage-P4": [
+  {
+   "take": 1,
+   "job_id": "be0b50e1c014",
+   "model": null,
+   "path": "/home/chuck/data/comfyui/run/media_jobs/be0b50e1c014/montage_image.png",
+   "active": true,
+   "created": "2026-11-29T22:18:52Z",
+   "status": "done",
+   "cost_usd": 0.0
+  }
+ ],
+ "montage-P3": [
+  {
+   "take": 1,
+   "job_id": "39a13a8d7178",
+   "model": null,
+   "path": "/home/chuck/data/comfyui/run/media_jobs/39a13a8d7178/montage_image.png",
+   "active": true,
+   "created": "2026-11-29T22:17:55Z",
+   "status": "done",
+   "cost_usd": 0.0
+  }
+ ],
+ "montage-P2": [
+  {
+   "take": 1,
+   "job_id": "50c112da3f1b",
+   "model": null,
+   "path": "/home/chuck/data/comfyui/run/media_jobs/50c112da3f1b/montage_image.png",
+   "active": true,
+   "created": "2026-11-29T22:17:06Z",
+   "status": "done",
+   "cost_usd": 0.0
+  }
+ ],
+ "montage-P1": [
+  {
+   "take": 1,
+   "job_id": "b1de34f9dfbd",
+   "model": null,
+   "path": "/home/chuck/data/comfyui/run/media_jobs/b1de34f9dfbd/montage_image.png",
+   "active": true,
+   "created": "2026-11-29T22:16:08Z",
+   "status": "done",
+   "cost_usd": 0.0
+  }
+ ],
+ "P1-6-fix": [
+  {
+   "take": 1,
+   "job_id": "d67cdb2ef680",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/d67cdb2ef680/mp_d67cdb2ef680_00001_.png",
+   "active": true,
+   "created": "2026-11-29T22:14:43Z",
+   "status": "done",
+   "cost_usd": 0.001454
+  }
+ ],
+ "P5-4-fix": [
+  {
+   "take": 1,
+   "job_id": "3423f2401cb2",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/3423f2401cb2/mp_3423f2401cb2_00001_.png",
+   "active": true,
+   "created": "2026-11-29T22:12:15Z",
+   "status": "done",
+   "cost_usd": 0.001357
+  }
+ ],
+ "P5-4": [
+  {
+   "take": 1,
+   "job_id": "3049f5f44d37",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/3049f5f44d37/mp_3049f5f44d37_00001_.png",
+   "active": false,
+   "created": "2026-11-29T22:00:41Z",
+   "status": "done",
+   "cost_usd": 0.001357
+  },
+  {
+   "take": 2,
+   "job_id": "0b1503ad3544",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/0b1503ad3544/mp_0b1503ad3544_00001_.png",
+   "active": false,
+   "created": "2026-11-29T22:02:24Z",
+   "status": "done",
+   "cost_usd": 0.001357
+  },
+  {
+   "take": 3,
+   "job_id": "2f02b5bbceb9",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/2f02b5bbceb9/mp_2f02b5bbceb9_00001_.png",
+   "active": false,
+   "created": "2026-11-29T22:04:07Z",
+   "status": "done",
+   "cost_usd": 0.001357
+  },
+  {
+   "take": 4,
+   "job_id": "0d0fd9060f6b",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/0d0fd9060f6b/mp_0d0fd9060f6b_00001_.png",
+   "active": true,
+   "created": "2026-11-29T22:05:50Z",
+   "status": "done",
+   "cost_usd": 0.001357
+  }
+ ],
+ "P5-3": [
+  {
+   "take": 1,
+   "job_id": "14b5090bc445",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/14b5090bc445/mp_14b5090bc445_00001_.png",
+   "active": false,
+   "created": "2026-11-29T21:54:27Z",
+   "status": "done",
+   "cost_usd": 0.001933
+  },
+  {
+   "take": 2,
+   "job_id": "0e7acaecdf92",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/0e7acaecdf92/mp_0e7acaecdf92_00001_.png",
+   "active": false,
+   "created": "2026-11-29T21:56:03Z",
+   "status": "done",
+   "cost_usd": 0.001933
+  },
+  {
+   "take": 3,
+   "job_id": "5050796e3fd8",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/5050796e3fd8/mp_5050796e3fd8_00001_.png",
+   "active": false,
+   "created": "2026-11-29T21:57:37Z",
+   "status": "done",
+   "cost_usd": 0.001933
+  },
+  {
+   "take": 4,
+   "job_id": "95258ab0a43b",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/95258ab0a43b/mp_95258ab0a43b_00001_.png",
+   "active": true,
+   "created": "2026-11-29T21:59:10Z",
+   "status": "done",
+   "cost_usd": 0.001933
+  }
+ ],
+ "P5-2": [
+  {
+   "take": 1,
+   "job_id": "b35e477ab089",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/b35e477ab089/mp_b35e477ab089_00001_.png",
+   "active": true,
+   "created": "2026-11-29T21:52:45Z",
+   "status": "done",
+   "cost_usd": 0.001357
+  }
+ ],
+ "P5-1": [
+  {
+   "take": 1,
+   "job_id": "385cff97361c",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/385cff97361c/mp_385cff97361c_00001_.png",
+   "active": true,
+   "created": "2026-11-29T21:51:09Z",
+   "status": "done",
+   "cost_usd": 0.001933
+  }
+ ],
+ "P4-6": [
+  {
+   "take": 1,
+   "job_id": "5ada5fce9470",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/5ada5fce9470/mp_5ada5fce9470_00001_.png",
+   "active": true,
+   "created": "2026-11-29T21:49:12Z",
+   "status": "done",
+   "cost_usd": 0.001388
+  }
+ ],
+ "P4-5": [
+  {
+   "take": 1,
+   "job_id": "664d78f16aa1",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/664d78f16aa1/mp_664d78f16aa1_00001_.png",
+   "active": true,
+   "created": "2026-11-29T21:47:31Z",
+   "status": "done",
+   "cost_usd": 0.001388
+  }
+ ],
+ "P4-4": [
+  {
+   "take": 1,
+   "job_id": "9e4b1c4d0be4",
+   "model": "qwen-image-2.1",
+   "path": "9e4b1c4d0be4/input/mp_b5f2b1ce1f05_00001_.png",
+   "active": false,
+   "created": "2026-11-29T21:26:07Z",
+   "status": "error",
+   "cost_usd": 0.0
+  },
+  {
+   "take": 2,
+   "job_id": "3ec626a26f7c",
+   "model": "qwen-image-2.1",
+   "path": "3ec626a26f7c/input/mp_b5f2b1ce1f05_00001_.png",
+   "active": false,
+   "created": "2026-11-29T21:31:30Z",
+   "status": "error",
+   "cost_usd": 0.0
+  },
+  {
+   "take": 3,
+   "job_id": "0123a83cda77",
+   "model": "qwen-image-2.1",
+   "path": "0123a83cda77/input/mp_b5f2b1ce1f05_00001_.png",
+   "active": false,
+   "created": "2026-11-29T21:36:40Z",
+   "status": "error",
+   "cost_usd": 0.0
+  },
+  {
+   "take": 4,
+   "job_id": "9785a14f9f11",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/9785a14f9f11/mp_9785a14f9f11_00001_.png",
+   "active": false,
+   "created": "2026-11-29T21:41:50Z",
+   "status": "done",
+   "cost_usd": 0.001388
+  },
+  {
+   "take": 5,
+   "job_id": "9a42c6da6855",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/9a42c6da6855/mp_9a42c6da6855_00001_.png",
+   "active": false,
+   "created": "2026-11-29T21:43:42Z",
+   "status": "done",
+   "cost_usd": 0.001388
+  },
+  {
+   "take": 6,
+   "job_id": "6375cb3d3ab7",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/6375cb3d3ab7/mp_6375cb3d3ab7_00001_.png",
+   "active": true,
+   "created": "2026-11-29T21:45:35Z",
+   "status": "done",
+   "cost_usd": 0.001388
+  }
+ ],
+ "P4-3": [
+  {
+   "take": 1,
+   "job_id": "f4b89666b205",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/f4b89666b205/mp_f4b89666b205_00001_.png",
+   "active": false,
+   "created": "2026-11-29T21:18:18Z",
+   "status": "done",
+   "cost_usd": 0.001388
+  },
+  {
+   "take": 2,
+   "job_id": "370040493a1b",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/370040493a1b/mp_370040493a1b_00001_.png",
+   "active": false,
+   "created": "2026-11-29T21:20:15Z",
+   "status": "done",
+   "cost_usd": 0.001388
+  },
+  {
+   "take": 3,
+   "job_id": "cea53b47f188",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/cea53b47f188/mp_cea53b47f188_00001_.png",
+   "active": false,
+   "created": "2026-11-29T21:22:11Z",
+   "status": "done",
+   "cost_usd": 0.001388
+  },
+  {
+   "take": 4,
+   "job_id": "b5f2b1ce1f05",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/b5f2b1ce1f05/mp_b5f2b1ce1f05_00001_.png",
+   "active": true,
+   "created": "2026-11-29T21:24:08Z",
+   "status": "done",
+   "cost_usd": 0.001388
+  }
+ ],
+ "P4-2": [
+  {
+   "take": 1,
+   "job_id": "4d5f89aa03e8",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/4d5f89aa03e8/mp_4d5f89aa03e8_00001_.png",
+   "active": true,
+   "created": "2026-11-29T21:16:57Z",
+   "status": "done",
+   "cost_usd": 0.001454
+  }
+ ],
+ "P4-1": [
+  {
+   "take": 1,
+   "job_id": "53ac827bcc79",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/53ac827bcc79/mp_53ac827bcc79_00001_.png",
+   "active": true,
+   "created": "2026-11-29T21:15:37Z",
+   "status": "done",
+   "cost_usd": 0.001454
+  }
+ ],
+ "P3-6": [
+  {
+   "take": 1,
+   "job_id": "54f1646f8c1a",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/54f1646f8c1a/mp_54f1646f8c1a_00001_.png",
+   "active": false,
+   "created": "2026-11-29T21:10:25Z",
+   "status": "done",
+   "cost_usd": 0.001396
+  },
+  {
+   "take": 2,
+   "job_id": "334a58b1352e",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/334a58b1352e/mp_334a58b1352e_00001_.png",
+   "active": false,
+   "created": "2026-11-29T21:12:09Z",
+   "status": "done",
+   "cost_usd": 0.001396
+  },
+  {
+   "take": 3,
+   "job_id": "5fa8cc7b50b5",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/5fa8cc7b50b5/mp_5fa8cc7b50b5_00001_.png",
+   "active": true,
+   "created": "2026-11-29T21:13:52Z",
+   "status": "done",
+   "cost_usd": 0.001396
+  }
+ ],
+ "P3-5": [
+  {
+   "take": 1,
+   "job_id": "a5dcff975208",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/a5dcff975208/mp_a5dcff975208_00001_.png",
+   "active": true,
+   "created": "2026-11-29T21:08:30Z",
+   "status": "done",
+   "cost_usd": 0.001396
+  }
+ ],
+ "P3-4": [
+  {
+   "take": 1,
+   "job_id": "b3aedc5c55b1",
+   "model": "qwen-image-2.1",
+   "path": "b3aedc5c55b1/input/mp_1c28243bee4a_00001_.png",
+   "active": false,
+   "created": "2026-11-29T20:56:08Z",
+   "status": "error",
+   "cost_usd": 0.0
+  },
+  {
+   "take": 2,
+   "job_id": "aecb2c1eddde",
+   "model": "qwen-image-2.1",
+   "path": "aecb2c1eddde/input/mp_1c28243bee4a_00001_.png",
+   "active": false,
+   "created": "2026-11-29T21:01:28Z",
+   "status": "error",
+   "cost_usd": 0.0
+  },
+  {
+   "take": 3,
+   "job_id": "cc295bce68ce",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/cc295bce68ce/mp_cc295bce68ce_00001_.png",
+   "active": true,
+   "created": "2026-11-29T21:06:48Z",
+   "status": "done",
+   "cost_usd": 0.001425
+  }
+ ],
+ "P3-3": [
+  {
+   "take": 1,
+   "job_id": "a7d470eddc86",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/a7d470eddc86/mp_a7d470eddc86_00001_.png",
+   "active": false,
+   "created": "2026-11-29T20:53:08Z",
+   "status": "done",
+   "cost_usd": 0.001872
+  },
+  {
+   "take": 2,
+   "job_id": "1c28243bee4a",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/1c28243bee4a/mp_1c28243bee4a_00001_.png",
+   "active": true,
+   "created": "2026-11-29T20:54:38Z",
+   "status": "done",
+   "cost_usd": 0.001872
+  }
+ ],
+ "P3-2": [
+  {
+   "take": 1,
+   "job_id": "4390ae6015c4",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/4390ae6015c4/mp_4390ae6015c4_00001_.png",
+   "active": false,
+   "created": "2026-11-29T20:46:45Z",
+   "status": "done",
+   "cost_usd": 0.001425
+  },
+  {
+   "take": 2,
+   "job_id": "a85b963971fc",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/a85b963971fc/mp_a85b963971fc_00001_.png",
+   "active": false,
+   "created": "2026-11-29T20:48:21Z",
+   "status": "done",
+   "cost_usd": 0.001425
+  },
+  {
+   "take": 3,
+   "job_id": "1d2802b6936d",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/1d2802b6936d/mp_1d2802b6936d_00001_.png",
+   "active": false,
+   "created": "2026-11-29T20:49:57Z",
+   "status": "done",
+   "cost_usd": 0.001425
+  },
+  {
+   "take": 4,
+   "job_id": "3b5b8b9e3453",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/3b5b8b9e3453/mp_3b5b8b9e3453_00001_.png",
+   "active": true,
+   "created": "2026-11-29T20:51:31Z",
+   "status": "done",
+   "cost_usd": 0.001425
+  }
+ ],
+ "P3-1": [
+  {
+   "take": 1,
+   "job_id": "8bac9ff25b33",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/8bac9ff25b33/mp_8bac9ff25b33_00001_.png",
+   "active": false,
+   "created": "2026-11-29T20:21:41Z",
+   "status": "done",
+   "cost_usd": 0.001872
+  },
+  {
+   "take": 2,
+   "job_id": "759e54b6fc76",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/759e54b6fc76/mp_759e54b6fc76_00001_.png",
+   "active": false,
+   "created": "2026-11-29T20:23:13Z",
+   "status": "done",
+   "cost_usd": 0.001872
+  },
+  {
+   "take": 3,
+   "job_id": "4a8c047c4245",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/4a8c047c4245/mp_4a8c047c4245_00001_.png",
+   "active": false,
+   "created": "2026-11-29T20:24:45Z",
+   "status": "done",
+   "cost_usd": 0.001872
+  },
+  {
+   "take": 4,
+   "job_id": "bcf834f472a2",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/bcf834f472a2/mp_bcf834f472a2_00001_.png",
+   "active": true,
+   "created": "2026-11-29T20:26:17Z",
+   "status": "done",
+   "cost_usd": 0.001872
+  }
+ ],
+ "P2-6": [
+  {
+   "take": 1,
+   "job_id": "5439919769d2",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/5439919769d2/mp_5439919769d2_00001_.png",
+   "active": false,
+   "created": "2026-11-29T20:17:45Z",
+   "status": "done",
+   "cost_usd": 0.001396
+  },
+  {
+   "take": 2,
+   "job_id": "122169e8d13b",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/122169e8d13b/mp_122169e8d13b_00001_.png",
+   "active": true,
+   "created": "2026-11-29T20:19:43Z",
+   "status": "done",
+   "cost_usd": 0.001396
+  }
+ ],
+ "P2-5": [
+  {
+   "take": 1,
+   "job_id": "7da9c652c44f",
+   "model": "qwen-image-2.1",
+   "path": "7da9c652c44f/input/mp_4d007288bf3f_00001_.png",
+   "active": false,
+   "created": "2026-11-29T19:04:45Z",
+   "status": "error",
+   "cost_usd": 0.0
+  },
+  {
+   "take": 2,
+   "job_id": "28c5d7836cf1",
+   "model": "qwen-image-2.1",
+   "path": "28c5d7836cf1/input/mp_4d007288bf3f_00001_.png",
+   "active": false,
+   "created": "2026-11-29T19:08:12Z",
+   "status": "error",
+   "cost_usd": 0.0
+  },
+  {
+   "take": 3,
+   "job_id": "0ae4d10c6b74",
+   "model": "qwen-image-2.1",
+   "path": "0ae4d10c6b74/input/mp_4d007288bf3f_00001_.png",
+   "active": false,
+   "created": "2026-11-29T19:11:34Z",
+   "status": "error",
+   "cost_usd": 0.0
+  },
+  {
+   "take": 4,
+   "job_id": "136d83a52320",
+   "model": "qwen-image-2.1",
+   "path": "136d83a52320/input/mp_4d007288bf3f_00001_.png",
+   "active": false,
+   "created": "2026-11-29T19:47:04Z",
+   "status": "error",
+   "cost_usd": 0.0
+  },
+  {
+   "take": 5,
+   "job_id": "25a0031abcaa",
+   "model": "qwen-image-2.1",
+   "path": "25a0031abcaa/input/mp_4d007288bf3f_00001_.png",
+   "active": false,
+   "created": "2026-11-29T19:56:11Z",
+   "status": "error",
+   "cost_usd": 0.0
+  },
+  {
+   "take": 6,
+   "job_id": "ded844ea6e8f",
+   "model": "qwen-image-2.1",
+   "path": "ded844ea6e8f/input/mp_4d007288bf3f_00001_.png",
+   "active": false,
+   "created": "2026-11-29T20:01:20Z",
+   "status": "error",
+   "cost_usd": 0.0
+  },
+  {
+   "take": 7,
+   "job_id": "57d84622b167",
+   "model": "qwen-image-2.1",
+   "path": "57d84622b167/input/mp_4d007288bf3f_00001_.png",
+   "active": false,
+   "created": "2026-11-29T20:06:30Z",
+   "status": "error",
+   "cost_usd": 0.0
+  },
+  {
+   "take": 8,
+   "job_id": "08428dff5a1d",
+   "model": "qwen-image-2.1",
+   "path": "08428dff5a1d/input/mp_4d007288bf3f_00001_.png",
+   "active": false,
+   "created": "2026-11-29T20:10:39Z",
+   "status": "error",
+   "cost_usd": 0.0
+  },
+  {
+   "take": 9,
+   "job_id": "1812d8d9123c",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/1812d8d9123c/mp_1812d8d9123c_00001_.png",
+   "active": true,
+   "created": "2026-11-29T20:15:48Z",
+   "status": "done",
+   "cost_usd": 0.001425
+  }
+ ],
+ "P2-4": [
+  {
+   "take": 1,
+   "job_id": "7ef2bd01e21b",
+   "model": "qwen-image-2.1",
+   "path": "7ef2bd01e21b/input/mp_0689753d8e94_00001_.png",
+   "active": false,
+   "created": "2026-11-29T18:30:12Z",
+   "status": "error",
+   "cost_usd": 0.0
+  },
+  {
+   "take": 2,
+   "job_id": "4ac06255cbec",
+   "model": "qwen-image-2.1",
+   "path": "4ac06255cbec/input/mp_0689753d8e94_00001_.png",
+   "active": false,
+   "created": "2026-11-29T18:35:41Z",
+   "status": "error",
+   "cost_usd": 0.0
+  },
+  {
+   "take": 3,
+   "job_id": "2615dde120a0",
+   "model": "qwen-image-2.1",
+   "path": "2615dde120a0/input/mp_0689753d8e94_00001_.png",
+   "active": false,
+   "created": "2026-11-29T18:36:13Z",
+   "status": "error",
+   "cost_usd": 0.0
+  },
+  {
+   "take": 4,
+   "job_id": "db59ea446d5c",
+   "model": "qwen-image-2.1",
+   "path": "db59ea446d5c/input/mp_0689753d8e94_00001_.png",
+   "active": false,
+   "created": "2026-11-29T18:36:44Z",
+   "status": "error",
+   "cost_usd": 0.0
+  },
+  {
+   "take": 5,
+   "job_id": "dd382364913e",
+   "model": "qwen-image-2.1",
+   "path": "dd382364913e/input/mp_0689753d8e94_00001_.png",
+   "active": false,
+   "created": "2026-11-29T18:46:13Z",
+   "status": "error",
+   "cost_usd": 0.0
+  },
+  {
+   "take": 6,
+   "job_id": "4450389b73c6",
+   "model": "qwen-image-2.1",
+   "path": "4450389b73c6/input/mp_0689753d8e94_00001_.png",
+   "active": false,
+   "created": "2026-11-29T18:49:38Z",
+   "status": "error",
+   "cost_usd": 0.0
+  },
+  {
+   "take": 7,
+   "job_id": "d5ca2cd67f35",
+   "model": "qwen-image-2.1",
+   "path": "d5ca2cd67f35/input/mp_0689753d8e94_00001_.png",
+   "active": false,
+   "created": "2026-11-29T18:53:04Z",
+   "status": "error",
+   "cost_usd": 0.0
+  },
+  {
+   "take": 8,
+   "job_id": "1c5ef17d6a99",
+   "model": "qwen-image-2.1",
+   "path": "1c5ef17d6a99/input/mp_0689753d8e94_00001_.png",
+   "active": false,
+   "created": "2026-11-29T18:56:30Z",
+   "status": "error",
+   "cost_usd": 0.0
+  },
+  {
+   "take": 9,
+   "job_id": "4d007288bf3f",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/4d007288bf3f/mp_4d007288bf3f_00001_.png",
+   "active": true,
+   "created": "2026-11-29T19:02:55Z",
+   "status": "done",
+   "cost_usd": 0.001872
+  }
+ ],
+ "P2-3": [
+  {
+   "take": 1,
+   "job_id": "91d7163ab5af",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/91d7163ab5af/mp_91d7163ab5af_00001_.png",
+   "active": false,
+   "created": "2026-11-29T18:26:38Z",
+   "status": "done",
+   "cost_usd": 0.001872
+  },
+  {
+   "take": 2,
+   "job_id": "0689753d8e94",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/0689753d8e94/mp_0689753d8e94_00001_.png",
+   "active": true,
+   "created": "2026-11-29T18:28:25Z",
+   "status": "done",
+   "cost_usd": 0.001872
+  }
+ ],
+ "P2-2": [
+  {
+   "take": 1,
+   "job_id": "556c52cd51a4",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/556c52cd51a4/mp_556c52cd51a4_00001_.png",
+   "active": true,
+   "created": "2026-11-29T18:25:02Z",
+   "status": "done",
+   "cost_usd": 0.001872
+  }
+ ],
+ "P2-1": [
+  {
+   "take": 1,
+   "job_id": "ee0f2ba06c0a",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/ee0f2ba06c0a/mp_ee0f2ba06c0a_00001_.png",
+   "active": false,
+   "created": "2026-11-29T18:21:48Z",
+   "status": "done",
+   "cost_usd": 0.001872
+  },
+  {
+   "take": 2,
+   "job_id": "5e1ffcf0e8e9",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/5e1ffcf0e8e9/mp_5e1ffcf0e8e9_00001_.png",
+   "active": true,
+   "created": "2026-11-29T18:23:30Z",
+   "status": "done",
+   "cost_usd": 0.001872
+  }
+ ],
+ "P1-6": [
+  {
+   "take": 1,
+   "job_id": "6da07903c44a",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/6da07903c44a/mp_6da07903c44a_00001_.png",
+   "active": false,
+   "created": "2026-11-29T18:13:11Z",
+   "status": "done",
+   "cost_usd": 0.001388
+  },
+  {
+   "take": 2,
+   "job_id": "dfdac92a1473",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/dfdac92a1473/mp_dfdac92a1473_00001_.png",
+   "active": false,
+   "created": "2026-11-29T18:18:03Z",
+   "status": "done",
+   "cost_usd": 0.001388
+  },
+  {
+   "take": 3,
+   "job_id": "517d0074e7df",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/517d0074e7df/mp_517d0074e7df_00001_.png",
+   "active": true,
+   "created": "2026-11-29T18:19:52Z",
+   "status": "done",
+   "cost_usd": 0.001388
+  }
+ ],
+ "P1-5": [
+  {
+   "take": 1,
+   "job_id": "acbfcae4cd8c",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/acbfcae4cd8c/mp_acbfcae4cd8c_00001_.png",
+   "active": false,
+   "created": "2026-11-29T18:11:29Z",
+   "status": "done",
+   "cost_usd": 0.001388
+  },
+  {
+   "take": 2,
+   "job_id": "8c68bd651786",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/8c68bd651786/mp_8c68bd651786_00001_.png",
+   "active": true,
+   "created": "2026-11-29T18:16:02Z",
+   "status": "done",
+   "cost_usd": 0.001388
+  }
+ ],
+ "P1-4": [
+  {
+   "take": 1,
+   "job_id": "a3652dd5a6c7",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/a3652dd5a6c7/mp_a3652dd5a6c7_00001_.png",
+   "active": false,
+   "created": "2026-11-29T18:10:08Z",
+   "status": "done",
+   "cost_usd": 0.001454
+  },
+  {
+   "take": 2,
+   "job_id": "6e4cbbf03170",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/6e4cbbf03170/mp_6e4cbbf03170_00001_.png",
+   "active": true,
+   "created": "2026-11-29T18:14:43Z",
+   "status": "done",
+   "cost_usd": 0.001454
+  }
+ ],
+ "P1-3": [
+  {
+   "take": 1,
+   "job_id": "e3f8df82fcc5",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/e3f8df82fcc5/mp_e3f8df82fcc5_00001_.png",
+   "active": true,
+   "created": "2026-11-29T18:08:37Z",
+   "status": "done",
+   "cost_usd": 0.001388
+  }
+ ],
+ "P1-2": [
+  {
+   "take": 1,
+   "job_id": "4819fcfb2083",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/4819fcfb2083/mp_4819fcfb2083_00001_.png",
+   "active": true,
+   "created": "2026-11-29T18:04:37Z",
+   "status": "done",
+   "cost_usd": 0.001454
+  }
+ ],
+ "P1-1": [
+  {
+   "take": 1,
+   "job_id": "82c0894fda52",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/82c0894fda52/mp_82c0894fda52_00001_.png",
+   "active": true,
+   "created": "2026-11-29T18:03:14Z",
+   "status": "done",
+   "cost_usd": 0.001454
+  }
+ ],
+ "P0-cleaner": [
+  {
+   "take": 1,
+   "job_id": "cfa6ba76d0ea",
+   "model": "qwen-image-2.1",
+   "path": null,
+   "active": false,
+   "created": "2026-11-29T17:47:43Z",
+   "status": "error",
+   "cost_usd": 0.001389
+  },
+  {
+   "take": 2,
+   "job_id": "7cf719ebf1a4",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/7cf719ebf1a4/mp_7cf719ebf1a4_00001_.png",
+   "active": false,
+   "created": "2026-11-29T17:57:26Z",
+   "status": "done",
+   "cost_usd": 0.001389
+  },
+  {
+   "take": 3,
+   "job_id": "f0ec6213ca59",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/f0ec6213ca59/mp_f0ec6213ca59_00001_.png",
+   "active": true,
+   "created": "2026-11-29T17:59:48Z",
+   "status": "done",
+   "cost_usd": 0.001389
+  }
+ ],
+ "P0-saint": [
+  {
+   "take": 1,
+   "job_id": "35d45a302ecf",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/35d45a302ecf/mp_35d45a302ecf_00001_.png",
+   "active": true,
+   "created": "2026-11-29T17:59:32Z",
+   "status": "done",
+   "cost_usd": 0.001389
+  }
+ ],
+ "P0-ada": [
+  {
+   "take": 1,
+   "job_id": "331bfe0e8366",
+   "model": "qwen-image-2.1",
+   "path": null,
+   "active": false,
+   "created": "2026-11-29T17:47:43Z",
+   "status": "error",
+   "cost_usd": 0.001389
+  },
+  {
+   "take": 2,
+   "job_id": "1eb3df81d9d1",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/1eb3df81d9d1/mp_1eb3df81d9d1_00001_.png",
+   "active": false,
+   "created": "2026-11-29T17:56:33Z",
+   "status": "done",
+   "cost_usd": 0.001389
+  },
+  {
+   "take": 3,
+   "job_id": "913625734f0e",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/913625734f0e/mp_913625734f0e_00001_.png",
+   "active": true,
+   "created": "2026-11-29T17:58:10Z",
+   "status": "done",
+   "cost_usd": 0.001389
+  }
+ ],
+ "P0-voss": [
+  {
+   "take": 1,
+   "job_id": "27f89c33d46f",
+   "model": "qwen-image-2.1",
+   "path": null,
+   "active": false,
+   "created": "2026-11-29T17:47:43Z",
+   "status": "error",
+   "cost_usd": 0.001389
+  },
+  {
+   "take": 2,
+   "job_id": "d01a64262d23",
+   "model": "qwen-image-2.1",
+   "path": null,
+   "active": false,
+   "created": "2026-11-29T17:48:38Z",
+   "status": "error",
+   "cost_usd": 0.001389
+  },
+  {
+   "take": 3,
+   "job_id": "dba45cd86a43",
+   "model": "qwen-image-2.1",
+   "path": null,
+   "active": false,
+   "created": "2026-11-29T17:49:23Z",
+   "status": "error",
+   "cost_usd": 0.001389
+  },
+  {
+   "take": 4,
+   "job_id": "f607391629e6",
+   "model": "qwen-image-2.1",
+   "path": null,
+   "active": false,
+   "created": "2026-11-29T17:50:56Z",
+   "status": "error",
+   "cost_usd": 0.001389
+  },
+  {
+   "take": 5,
+   "job_id": "55371f705f62",
+   "model": "qwen-image-2.1",
+   "path": null,
+   "active": false,
+   "created": "2026-11-29T17:52:29Z",
+   "status": "error",
+   "cost_usd": 0.001389
+  },
+  {
+   "take": 6,
+   "job_id": "c2f391108572",
+   "model": "qwen-image-2.1",
+   "path": null,
+   "active": false,
+   "created": "2026-11-29T17:53:24Z",
+   "status": "error",
+   "cost_usd": 0.001389
+  },
+  {
+   "take": 7,
+   "job_id": "5611818e16b3",
+   "model": "qwen-image-2.1",
+   "path": null,
+   "active": false,
+   "created": "2026-11-29T17:53:34Z",
+   "status": "error",
+   "cost_usd": 0.001389
+  },
+  {
+   "take": 8,
+   "job_id": "8dedea32bb4d",
+   "model": "qwen-image-2.1",
+   "path": null,
+   "active": false,
+   "created": "2026-11-29T17:53:38Z",
+   "status": "error",
+   "cost_usd": 0.001389
+  },
+  {
+   "take": 9,
+   "job_id": "87e762ec6a33",
+   "model": "qwen-image-2.1",
+   "path": null,
+   "active": false,
+   "created": "2026-11-29T17:54:02Z",
+   "status": "error",
+   "cost_usd": 0.001389
+  },
+  {
+   "take": 10,
+   "job_id": "2734cc78519d",
+   "model": "qwen-image-2.1",
+   "path": null,
+   "active": false,
+   "created": "2026-11-29T17:54:57Z",
+   "status": "error",
+   "cost_usd": 0.001389
+  },
+  {
+   "take": 11,
+   "job_id": "0cdc328f8639",
+   "model": "qwen-image-2.1",
+   "path": null,
+   "active": false,
+   "created": "2026-11-29T17:55:11Z",
+   "status": "error",
+   "cost_usd": 0.001389
+  },
+  {
+   "take": 12,
+   "job_id": "11293b523ad1",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/11293b523ad1/mp_11293b523ad1_00001_.png",
+   "active": false,
+   "created": "2026-11-29T17:55:35Z",
+   "status": "done",
+   "cost_usd": 0.001389
+  },
+  {
+   "take": 13,
+   "job_id": "a16a4b378644",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/a16a4b378644/mp_a16a4b378644_00001_.png",
+   "active": false,
+   "created": "2026-11-29T17:56:29Z",
+   "status": "done",
+   "cost_usd": 0.001389
+  },
+  {
+   "take": 14,
+   "job_id": "b80b5564f7f9",
+   "model": "qwen-image-2.1",
+   "path": "/home/chuck/data/comfyui/run/media_jobs/b80b5564f7f9/mp_b80b5564f7f9_00001_.png",
+   "active": true,
+   "created": "2026-11-29T17:56:44Z",
+   "status": "done",
+   "cost_usd": 0.001389
+  }
+ ]
+}
