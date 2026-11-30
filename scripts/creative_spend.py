@@ -92,13 +92,26 @@ def parse_since(s):
 
 
 # --------------------------------------------------------------- GPU jobs
+def slug_variants(slug):
+    """Client-tag prefix variants for a project slug.
+
+    Tasks are free to tag jobs with the store slug verbatim
+    (`static_saints_comic`) or a hyphenated form (`static-saints-comic` —
+    the M1 smoke run used the latter). Match every variant so spend
+    attribution never misses a run over a separator choice.
+    """
+    return {slug, slug.replace('_', '-'), slug.replace('-', '_')}
+
+
 def pipeline_jobs(slug, since_iso, limit=200):
     """GET /jobs (status=all), filtered locally by client-tag prefix.
 
     The ledger's `client` filter is exact-match, and our tags are
     `<project>/<unit>` (sometimes deeper), so we pull the page and
-    prefix-filter here. The ledger is 14-day retention and small; one
-    page of 200 covers a project's run.
+    prefix-filter here. The ledger is durable (finished jobs survive
+    restarts; result files ride 14-day retention); one page of 200 covers
+    a project's run. The slug is matched against its underscore/hyphen
+    variants (see slug_variants).
     """
     q = f'?status=all&limit={limit}'
     if since_iso:
@@ -107,19 +120,35 @@ def pipeline_jobs(slug, since_iso, limit=200):
     with urllib.request.urlopen(req, timeout=30) as r:
         data = json.loads(r.read())
     jobs = data.get('jobs', [])
+    matched_variant = None
     if slug:
-        jobs = [j for j in jobs
-                if (j.get('client') or '') == slug
-                or (j.get('client') or '').startswith(slug + '/')]
+        variants = slug_variants(slug)
+        for v in sorted(variants):
+            hit = [j for j in jobs
+                   if (j.get('client') or '') == v
+                   or (j.get('client') or '').startswith(v + '/')]
+            if hit:
+                jobs = hit
+                matched_variant = v
+                break
+        else:
+            # no variant matched — return an empty page, not the full ledger
+            jobs = []
     truncated = data.get('count', len(jobs)) >= limit and len(jobs) == limit
-    return jobs, truncated
+    return jobs, truncated, matched_variant
 
 
-def jobs_section(jobs, truncated):
+def jobs_section(jobs, truncated, matched_variant=None, slug=None):
     lines = []
     if not jobs:
-        lines.append('_No ledger jobs match this client prefix in the window '
-                     '(14-day retention)._')
+        note = ('_No ledger jobs match this client prefix in the window. '
+                'Check the client-tag prefix the task actually used — the '
+                'ledger `client` filter is exact-match and tags are '
+                '`<project>/<unit>`.')
+        if slug and matched_variant is None:
+            note += (f' (tried variants: ' + ', '.join(
+                f'`{v}`' for v in sorted(slug_variants(slug))) + ')')
+        lines.append(note + '_')
         return lines, {'jobs': 0, 'by_status': {}, 'wall_time_s': 0.0,
                        'cost_usd': 0.0}
     lines.append('| job | flow | status | client | model | dur (s) | cost (USD) | created |')
@@ -350,8 +379,9 @@ def main():
     # 1. GPU jobs
     if args.slug:
         try:
-            jobs, truncated = pipeline_jobs(args.slug, since_iso)
-            result['jobs'] = {'jobs': jobs, 'truncated': truncated}
+            jobs, truncated, matched = pipeline_jobs(args.slug, since_iso)
+            result['jobs'] = {'jobs': jobs, 'truncated': truncated,
+                              'matched_variant': matched}
         except Exception as e:  # noqa: BLE001 — report, don't crash
             result['jobs'] = {'error': str(e)}
     # 2. kanban LLM
@@ -385,8 +415,8 @@ def main():
         md.append(f'- kanban task: {args.task}')
     if args.project is not None:
         md.append(f'- kanban project: {args.project}')
-    md.append('- sources: media pipeline job ledger (14-day retention), '
-              'kanban `usage` table, LiteLLM /spend/keys')
+    md.append('- sources: media pipeline job ledger (durable; result files '
+              '14-day retention), kanban `usage` table, LiteLLM /spend/keys')
 
     gpu_cost, kb_cost, kb_owners = 0.0, 0.0, ''
     if 'jobs' in result:
@@ -395,7 +425,12 @@ def main():
         if 'error' in j:
             md.append(f'_pipeline ledger unavailable: {j["error"]}_')
         else:
-            lines, stats = jobs_section(j['jobs'], j['truncated'])
+            if j.get('matched_variant') and j['matched_variant'] != args.slug:
+                md.append(f'> client-tag prefix matched as '
+                          f'`{j["matched_variant"]}` (slug variant of '
+                          f'`{args.slug}`)\n')
+            lines, stats = jobs_section(j['jobs'], j['truncated'],
+                                        j.get('matched_variant'), args.slug)
             md.extend(lines)
             if stats['jobs']:
                 md.append(f'\nTotals: **{stats["jobs"]} jobs** '
