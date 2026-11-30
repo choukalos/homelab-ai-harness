@@ -112,9 +112,32 @@ line + plan status, per the M2 checklist above.
         updates ride the task-branch commit on the executor — not
         verifiable from thor until deploy; flag for the M3/M4 closeouts to
         re-check once task/26 lands on main.
-- [ ] **M3 video (task #27)** — 30–60 s rooftop action sequence,
-      **storyboard gate exercised** (art direction spec + 4-shot plan),
-      I2V + assemble → `smoke-test/m3-video/`
+- [x] **M3 video (task #27)** — DONE + published (2026-11-30 22:29 UTC):
+      `static_saints_action.mp4` (1280×720, 24 fps, 38.5 s, 18 MB) at
+      `smoke-test/action/` + blog post + NAS archive (`creative-studio/
+      projects/static_saints_action`). 13 wan14b 81f 720p hero clips, 3
+      reseed rounds, OOM-retry window, ~12 h serial GPU.
+      **CHUCK VERDICT (2026-11-30, after watching): NOT ACCEPTED as a
+      creative result** — "totally blows and took forever … there's really
+      nothing to it … disjointed … no story conveyed in the video."
+      Vision QC (2026-11-30, mcp_vision on 19-frame contact sheets) confirms:
+      (a) most shots are ambient camera drift over static subjects — the
+      I2V-from-keyframe signature — the "rooftop maglev chase" reads as a
+      mostly-static platform scene with a few action beats; (b) hard cuts
+      between unrelated framings with no positional / screen-direction
+      continuity (a montage of moods, not one continuous action); (c)
+      identity/wardrobe drift (the coat man gains a red shirt mid-sequence;
+      the helmeted character appears only at the end); (d) the final ~2 s
+      are near-black frames (final shot fades to black, action squeezed into
+      the top-left corner) — passed final QC; (e) no readable arc: setup →
+      sparse beats → confrontation → cut to black; no turn or resolution.
+      **Diagnosis: the plumbing validated (gates, store, pipeline,
+      assembly, publish all worked) but the creative layer is the weak
+      point** — keyframe-driven I2V produces smooth consistent shots, not
+      story; the shot plan optimized visual variety over narrative
+      continuity; the storyboard was thin on cause-and-effect.
+      → creative-layer rework before the next visual production run
+      (see Notes: creative-layer gaps).
 - [ ] **M4 album (task #28)** — 3-song "LOW LIFE", **concept gate exercised**
       (concept + identity + tracklist + briefs), consistent identity, QC
       reports, artwork, metadata → `smoke-test/m4-album/` + NAS music library
@@ -124,6 +147,22 @@ line + plan status, per the M2 checklist above.
 
 ## Notes
 
+- **M3 creative-layer gaps (2026-11-30, from chuck's watch + vision QC):**
+  the smoke run proved the pipeline plumbing; it exposed that story →
+  visual execution is not yet solved. Gaps: (1) **I2V-from-keyframe =
+  ambient motion, not action** — even dynamic keyframes resolve to slow
+  drift; an action sequence needs coverage of ONE continuous action (the
+  same run/leap from multiple angles, FLF2V end-frames to lock poses
+  across shots) or a different motion source; (2) **shot plans need a
+  narrative spine** (who / what / stakes / turn / button + cause-and-effect
+  between beats) and a continuity ledger (positions, screen direction,
+  props) — not just "visual beats"; (3) **final QC missed the black-tail
+  ending + corner-squeezed final composition** — add ending + composition
+  checks; (4) **comic (M1): the story reads** (dialogue carries it) but
+  pages 3–4 are near-identical framing (face close-up + chip, running,
+  edge-hang) — the character-reference lock is too strong; scene specs must
+  force composition variety (angle / scale / environment per panel) + a
+  no-repeated-framing check at the thumbnail gate.
 - **M2's two flagged notes, answered by the M1 run (2026-11-30):** (a)
   `resolution=null` — consistent across both media tasks (M2 and M1 both
   `null`; M1 also has `qa_rounds=1`, so QA rounds ARE recorded — M2's 0 was
