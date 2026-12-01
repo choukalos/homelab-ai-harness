@@ -492,6 +492,7 @@ clip (record why in `qc`).
 
 ### P6 — Final QC
 
+0. **Deterministic gate first** (no LLM, no GPU): `python3 <skill>/scripts/final_qc_check.py --video <thor path of the final cut> [--expected-duration <planned s>]` — uploads the cut to matrix, then ffmpeg-only jobs (`/montage` n=9 + `/extract_frame` first/last/dur−1.5 s) + PIL mean-luminance checks: `black_head` / `black_tail` (near-black = mean < 12/255 — tuned on the rejected M3 cut: its final ~2 s measured 10.1/11.5, its foggy-cityscape head 18.1) and `duration` (actual from the montage's last timestamp + the pipeline's 100 ms clamp; FAIL if >10% off `--expected-duration`). Prints a JSON verdict to stdout, fetches the 9-cell grid to `<out>/<basename>.qc_montage.png` (default `/tmp/final_qc/`), and **exits 1 on any FAIL** — a black-tailed cut never reaches the vision pass. (Proven against the real rejected M3 artifact, 2026-11-30: black_tail FAIL, black_head PASS, exit 1.)
 1. `media_info(final path)` — duration inside `target_duration_s`, video codec
    sane, **audio present** (`audio_codecs` non-empty). **C14 — the numeric
    gate is not enough:** also verify the **last VO start + VO duration** and
@@ -499,12 +500,19 @@ clip (record why in `qc`).
    vo_duration ≤ cut_duration`, `max(overlay.end) ≤ cut_duration`). The
    numeric gate alone let a 44.5 s-short film (missing closing VO + end card)
    pass after a 4.5 h upscale render.
-2. Vision-check the final cut at **6–8 timeline points** (title card, each key
-   beat, end card): `media_qc_montage(final cut, n=6..8)` gives the labeled
-   frames as **one PNG → one vision call** (F7); or pull the cut locally
-   (signed URL from `media_pull`), extract the specific frames with ffmpeg,
-   and vision each frame (see R6) when exact timeline points matter.
-3. Fix-forward: a bad beat → trim/caption/replace the shot, re-assemble.
+2. **Vision pass on the montage** — the `final_qc_check.py` 9-cell grid (or
+   `media_qc_montage(final cut, n=6..8)`): one PNG → one vision call (F7),
+   prompted for **composition/continuity, not just quality**: (a) **subject
+   placement** — the action is centered/framed, not squeezed into a corner
+   (the M3 rejection: last shot's action in the top-left); (b) **shot-to-shot
+   continuity** — characters/props/world carry across cuts; (c) **the ending
+   reads as an ending** — the last frames land a beat, not a mid-action
+   freeze. When exact timeline points matter, pull the cut locally (signed
+   URL from `media_pull`), extract the frames with ffmpeg, and vision each
+   (R6).
+3. **Any FAIL blocks publish (P7):** a `final_qc_check.py` exit 1 or a vision
+   FAIL on the montage → fix-forward (trim/caption/replace the shot,
+   re-assemble), then re-run steps 0–2 until PASS.
 
 ### P7 — Publish
 
