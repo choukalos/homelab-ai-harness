@@ -1,5 +1,24 @@
 # matrix handoff: `/extract_frame` submit-validation — git closeout (push + merge gate)
 
+> **STATUS: RESOLVED 2026-12-01.** Step 1 done (branch pushed to the
+> workstation origin) and Step 2 done (merged to workstation `main` as
+> `5f0a89f`, `--no-ff`, exact message from Step 2). Verified from thor via
+> `git ls-remote` on `choukalos/homelab-ai-workstation`: `main` = `5f0a89f`,
+> `extract-frame-submit-validation` = `814a80e`. The only open item was a
+> **cross-repo misunderstanding** (see the correction below) — no further
+> matrix work remains.
+>
+> **⚠️ CORRECTION (2026-12-01, thor):** this handoff originally said
+> `git pull origin main` would "pick up thor-side doc commits" and that
+> origin was "the same as thor's". **Wrong: matrix's repo is
+> `choukalos/homelab-ai-workstation` — a DIFFERENT GitHub repo from thor's
+> `choukalos/homelab-ai-harness`.** The thor-side doc commits (proposal
+> closeout `c271cdf`, media README `06bdbaf`, this handoff `36df0de`) live
+> in homelab-ai-harness and were **never expected on the workstation's
+> main** — they are not a dependency for the merge. The matrix agent's
+> report ("thor-side doc commits expected on origin/main were not there")
+> was this confusion, not a missing push.
+>
 > **Work host: MATRIX (192.168.4.55).** Self-contained: the deploy itself is
 > DONE and verified (see §1) — this handoff is only the remaining git
 > closeout. Run the steps below on matrix, either by hand or by handing this
@@ -52,7 +71,8 @@
 ```
 cd /home/chuck/homelab
 git status -sb                      # expect: on extract-frame-submit-validation, clean tree
-git remote -v                       # expect: origin = the homelab repo (same as thor's)
+git remote -v                       # expect: origin = choukalos/homelab-ai-workstation
+                                    # (matrix's OWN repo — NOT thor's homelab-ai-harness)
 git log --oneline -3
 curl -s -m 5 http://192.168.4.55:8189/health | python3 -m json.tool | head -5   # expect: ok
 ```
@@ -75,7 +95,9 @@ lands (md5-verified at deploy time).
 
 ```
 git checkout main
-git pull origin main                # picks up thor-side doc commits (proposal closeout, README)
+git pull origin main                # sync matrix's own main (homelab-ai-workstation) —
+                                    # thor-side doc commits are in a DIFFERENT repo
+                                    # (homelab-ai-harness) and are NOT a dependency
 git merge --no-ff extract-frame-submit-validation \
   -m "media-pipeline: /extract_frame submit-time validation (proposal tier1-extract-frame-param-validation)"
 git push origin main
@@ -113,10 +135,15 @@ main, `/health` output, and any surprises. No secrets in the report.
 
 ## 4. Thor-side follow-ups (already done — for the record)
 
+All of these live in **`choukalos/homelab-ai-harness`** (thor's repo — a
+different GitHub repo from matrix's `homelab-ai-workstation`); they are
+recorded here only and were never expected on the workstation's main:
+
 - `proposals/2026-11-30-tier1-extract-frame-param-validation.md` → status
   `applied` (markdown + MySQL row agree), moved to `proposals/archive/`,
   applied+verified note added.
 - `mcp/servers/media/README.md`: the `media_extract_frame` row now says
   "deployed 2026-12-01" (was "staged, not yet deployed").
 - `proposals/README.md` Current state refreshed (2026-12-01): tier1 0 open.
-- After Step 2 lands, thor should `git pull` main to pick up the merge.
+- Thor pushed all three commits to its own origin/main (`36df0de`,
+  verified via `git ls-remote`). No pull needed on matrix for any of it.
