@@ -732,10 +732,13 @@ Rollback: `systemctl disable --now security-scan-daily.timer` (+ weekly); script
 > `/home/chuck/data/security-surface/`), it is no longer a blip — investigate
 > CF tunnel + Caddy health (`docker logs caddy`, CF tunnel status,
 > `./homelab.sh security surface`). Side notes from the same pass: the
-> recurring `registry-lint: scoping` anomaly (Nov 28–30) cleared itself —
-> `scoping` is no longer a Caddyfile host (comment only), Dec 1 lint clean
-> (8 = 8); standing note-level items: HSTS header missing on 5 domains +
-> `CF_API_TOKEN` unset (CF side of the lint skipped).
+> recurring `registry-lint: scoping` anomaly (Nov 28–30) was a **scanner
+> false positive, fixed 2026-11-30 (`2373f55`)** — the lint's bare
+> `host <name>` grep matched "host scoping" inside a Phase 6 Caddyfile
+> comment ("per-host scoping (log_name / logger_names)…"); the fix skips
+> comment lines, Dec 1 lint clean (8 = 8). Standing note-level items:
+> HSTS header missing on 5 domains + `CF_API_TOKEN` unset (CF side of the
+> lint skipped).
 
 **Current public surface (verified 2026-11-24 from `caddy/Caddyfile` + `docker ps`):**
 
