@@ -53,9 +53,9 @@ DB unreachable = skipped + noted, never a failed run)
   (`_collect_kanban`, SELECT-only against `ai_kanban` — tasks / state-qa-
   deploy-merge events / friction logs / usage spend; heartbeat excluded;
   `kanban:<card_id>` evidence-ref grammar; DB-down degrades to a digest
-  note). Env runbook (compose gap: vars are in `.env` + the running
-  container but missing from the compose file — apply before the next
-  recreate): `docs/operations/kanban-capture-env.md`.
+  note). Env runbook — APPLIED 2026-12-01 (KANBAN_DB_* block added to
+  compose.skill-runner.yml, targeted recreate, live-verified):
+  `docs/operations/kanban-capture-env.md`.
 - **2026-11-08 → 14:** built + deployed (Phase 1 `session-memory` +
   `session-sync` pi skills; Phase 2 ingest endpoint; Phase 3
   `harness_reflection` + proposals table/CLI; Phase 4

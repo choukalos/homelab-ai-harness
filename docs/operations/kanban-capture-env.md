@@ -1,18 +1,17 @@
-# harness_reflection kanban capture — env runbook (COMPOSE GAP: apply before next recreate)
+# harness_reflection kanban capture — env runbook (APPLIED 2026-12-01)
 
-**Status (verified 2026-12-01 against the live system):**
-- `KANBAN_DB_USER` / `KANBAN_DB_PASS` / `KANBAN_DB_NAME` **are** in
-  `/home/chuck/homelab/.env` (gitignored) and **are** in the running
-  `skill-runner` container env (baked in at container creation
-  2026-11-30) — so the fifth input **works right now** (verified:
-  `_collect_kanban` live, 14 tasks / 100 events / $156.98 spend in a 7d
-  window, no heartbeat rows).
-- **GAP:** `compose/compose.skill-runner.yml` has **no** `KANBAN_DB_*`
-  `environment:` entries. The container's env is baked in, so the **next
-  `docker compose up -d` recreate will silently drop the vars** and the
-  input degrades to `kanban: SKIPPED` (designed failure mode — no error,
-  just a digest note). Apply the compose block below before the next
-  recreate to make the env durable.
+**Status (verified 2026-12-01): APPLIED.**
+- `KANBAN_DB_USER` / `KANBAN_DB_PASS` / `KANBAN_DB_NAME` are in
+  `/home/chuck/homelab/.env` (gitignored), and the `KANBAN_DB_*` block is
+  in `compose/compose.skill-runner.yml` (added 2026-12-01 after the
+  `AI_DB_*` credentials) — the env is now durable across recreates.
+- Applied + verified: targeted `docker compose up -d skill-runner`
+  recreate; post-recreate live check — `_collect_kanban` returns 13 tasks
+  / 100 events / $156.88 spend (7d window), zero heartbeat rows; the
+  fifth input no longer depends on baked-in container env.
+- `scripts/key-sync-check.sh`: `KANBAN_DB_PASS` in sync. (The 2 flagged
+  `SEARCH_API_KEY` drifts are pre-existing false positives — the var is
+  intentionally empty in `.env` = search disabled.)
 
 ## What this is for
 
@@ -48,20 +47,19 @@ The container's resolved env (to confirm after applying):
 docker inspect skill-runner --format '{{.Config.Env}}' | tr ',' '\n' | grep KANBAN_DB
 ```
 
-## Apply steps (the compose gap)
+## Apply steps (the compose gap) — APPLIED 2026-12-01
 
 1. **Add the `environment:` entries to
-   `compose/compose.skill-runner.yml`**, following the existing `AI_DB_*`
-   block pattern (around line 59). The three credentials are already in
-   `.env`; host/port are literals (they match the module defaults and are
-   not secrets):
+   `compose/compose.skill-runner.yml`** (done — the block below is what
+   landed, after the existing `AI_DB_*` block around line 59). The three
+   credentials are in `.env`; host/port are literals (they match the
+   module defaults and are not secrets):
 
    ```yaml
    # ── harness_reflection kanban input (2026-11-30) ──────────
    # ai_kanban MySQL (SELECT only). harness_reflection degrades to
    # "kanban: SKIPPED" in the digest when these are absent/down.
-   # NOTE: the running container has these baked in (created 2026-11-30);
-   # this block makes them durable across recreates.
+   # Added 2026-12-01 (runbook apply) — durable across recreates.
    - KANBAN_DB_HOST=192.168.4.54
    - KANBAN_DB_PORT=3306
    - KANBAN_DB_USER=${KANBAN_DB_USER}
@@ -104,4 +102,4 @@ docker inspect skill-runner --format '{{.Config.Env}}' | tr ',' '\n' | grep KANB
   the analysis payload is `null` (the LLM is instructed that
   `kanban:<card_id>` evidence refs are invalid when KANBAN is null).
 - A recreate without the compose block → same degrade (the vars are no
-  longer baked in). This is the gap this runbook exists to close.
+  longer baked in). Closed 2026-12-01 — the compose block is in place.

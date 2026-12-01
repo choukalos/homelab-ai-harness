@@ -61,6 +61,17 @@ services:
       - AI_DB_NAME=${AI_DB_NAME}
       - AI_DB_USER=${AI_DB_USER}
       - AI_DB_PASS=${AI_DB_PASS}
+      # ── harness_reflection kanban input (2026-11-30) ──────────
+      # ai_kanban MySQL (SELECT only) — the fifth reflection capture input.
+      # harness_reflection degrades to "kanban: SKIPPED" in the digest when
+      # these are absent/down. The running container had these baked in at
+      # creation (2026-11-30); this block makes them durable across
+      # recreates (runbook: docs/operations/kanban-capture-env.md).
+      - KANBAN_DB_HOST=192.168.4.54
+      - KANBAN_DB_PORT=3306
+      - KANBAN_DB_USER=${KANBAN_DB_USER}
+      - KANBAN_DB_PASS=${KANBAN_DB_PASS}
+      - KANBAN_DB_NAME=${KANBAN_DB_NAME}
       # ── Long-term memory (memory_todo.md Phase 2) ──────────────
       # In-process Mem0. Dedicated, model-restricted LiteLLM key (least
       # privilege). All values sourced from .env (gitignored).
