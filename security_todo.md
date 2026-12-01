@@ -719,6 +719,24 @@ Rollback: `systemctl disable --now security-scan-daily.timer` (+ weekly); script
 > auth-endpoint rate limit) / dependency scan, 11.4 content integrity /
 > read-only posture / Hugo pin, 11.5 monthly §9 process.
 
+> **Follow-up (2026-12-01): `headers:llm.choukalos.com` no-response anomaly —
+> watch for recurrence.** The 2026-12-01 01:18:58Z daily scan flagged 1
+> anomaly: the header check `curl https://llm.choukalos.com/` returned no
+> output at all (the only `headers:llm` entry in `alerts.log`). Assessed
+> **transient (false positive), not a security finding**: same check got a
+> response on 2026-11-30; all 4 functional llm probes passed in the same run
+> (keyed 200 / no-key 401 / wrong-key 401 / `/ui/` keyed 200); live retest
+> 2026-12-01 ~17:30Z: 3/3 → 401 in ~0.1 s; TLSv1.3, cert 65 days out.
+> **Watch item:** if a `headers:llm.choukalos.com` no-response anomaly
+> appears in a later daily run (timer ~01:16 UTC; reports + `alerts.log` in
+> `/home/chuck/data/security-surface/`), it is no longer a blip — investigate
+> CF tunnel + Caddy health (`docker logs caddy`, CF tunnel status,
+> `./homelab.sh security surface`). Side notes from the same pass: the
+> recurring `registry-lint: scoping` anomaly (Nov 28–30) cleared itself —
+> `scoping` is no longer a Caddyfile host (comment only), Dec 1 lint clean
+> (8 = 8); standing note-level items: HSTS header missing on 5 domains +
+> `CF_API_TOKEN` unset (CF side of the lint skipped).
+
 **Current public surface (verified 2026-11-24 from `caddy/Caddyfile` + `docker ps`):**
 
 | Domain | Backend | Auth | Risk notes |
