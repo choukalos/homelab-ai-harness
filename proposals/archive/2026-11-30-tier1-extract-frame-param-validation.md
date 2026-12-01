@@ -88,11 +88,15 @@ I2V jobs.
   job `0fea46dda56a` done (last frame, clamped 100 ms pre-end); `n: 3` →
   job `4fb0b90f5c50` done (3 PNGs at 0.000/3.042/5.983 s). Live container
   `/app/server.py` md5 matches the new image; `/health` ok.
-- **Open follow-up (matrix-side git closeout):** the branch is local-only on
-  matrix — push + merge-to-main gate documented in
-  `docs/matrix_extract_frame_closeout_handoff.md` (the running image was
-  built from the branch; a future rebuild from main would lose the fix
-  until the merge lands).
+- **Matrix-side git closeout (done 2026-12-01):** branch pushed to the
+  workstation origin and merged to workstation `main` as `5f0a89f`
+  (`--no-ff`, verified from thor via `git ls-remote` on
+  `choukalos/homelab-ai-workstation`). Note: matrix's repo is
+  `homelab-ai-workstation` — a DIFFERENT GitHub repo from thor's
+  `homelab-ai-harness` (the thor-side doc closeout commits c271cdf / 06bdbaf
+  / 36df0de live there and were never expected on the workstation's main —
+  the "missing thor doc commits" report was that cross-repo confusion, not a
+  missing push). See `docs/matrix_extract_frame_closeout_handoff.md`.
 
 ---
 _Drafted 2026-11-30 (pi, thor) from the M3 smoke run + chuck's
