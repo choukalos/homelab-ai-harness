@@ -55,15 +55,18 @@ Tier is a priority bucket, not a reflection-pipeline tier (the
 "Tier 1 propose-only / Tier 2 human applies" language in older footers
 refers to the reflection pipeline's own roles).
 
-## Current state (2026-11-30)
+## Current state (2026-12-01)
 
-- **tier1:** **1 open — `extract-frame-param-validation` (2026-11-30, M3
-  smoke run): the pipeline `/extract_frame` accepts a string in `frame`
-  (e.g. `"last"`) and the job dies mid-flight with a raw `ValueError`
-  instead of the contract's clean 400 at submit — 3 chain-frame jobs failed
-  this way in task #27 (~12:35Z) before a manual workaround; fix = submit
-  validation + hint to use `positions: ["last"]` (matrix-side, restart when
-  the GPU queue is idle).** (Earlier: pinned-reference-values +
+- **tier1:** **0 open — `extract-frame-param-validation` applied
+  2026-12-01: the pipeline `/extract_frame` submit-time validation is live
+  on matrix (branch `extract-frame-submit-validation` 814a80e, image
+  rebuilt + container recreated after the GPU queue drained); a string in
+  `frame` (e.g. `"last"`) is now a clean 400 at submit with the hint to use
+  `positions: ["last"]` instead of a mid-flight `ValueError` — 4-case live
+  verification passed (bug case → 400 + hint; `frame=5` /
+  `positions=["last"]` / `n=3` → jobs done). Follow-up: branch push +
+  merge-to-main gate (the running image was built from the branch) — see
+  `docs/matrix_extract_frame_closeout_handoff.md`.** (Earlier: pinned-reference-values +
   reference-json-overwrite-guard applied 2026-11-23: market-research-brief
   reference rebuilds now preserve `pinned`/verified market-size + context
   values across runs, and every `references/<market>.json` write goes through

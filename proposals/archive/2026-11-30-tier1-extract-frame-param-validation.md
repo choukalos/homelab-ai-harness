@@ -2,7 +2,7 @@
 
 - slug: tier1-extract-frame-param-validation
 - date: 2026-11-30
-- status: open
+- status: applied
 - tier: 1
 - target user: chuck
 - source: M3 smoke-run observation (task #27, 2026-11-30) — chain-frame
@@ -56,12 +56,45 @@ Low — input validation only; the happy path (int `frame`, `time`,
 I2V jobs.
 
 ## Files touched
-- Pipeline server source on matrix (`/extract_frame` submit validation —
-  location under `/home/chuck/data/comfyui/`, verify first)
-- `mcp/servers/media/README.md` (thor-side, after the change lands — record
-  the string-in-`frame` 400 behavior)
+- **`/home/chuck/homelab/media-pipeline/server.py` on matrix** (NOT under
+  `/home/chuck/data/comfyui/` as this draft assumed — the pipeline server
+  source lives in the homelab repo on matrix; the deploy path is the
+  `media-pipeline` Docker image, `model-manager rebuild media-pipeline`).
+  Adds `validate_extract_frame_payload()` called from the `POST
+  /extract_frame` handler before job creation: exactly one of
+  frame/time/positions/n; `frame`/`n` int or base-10-int string (bool
+  rejected); `time` JSON number only; `positions` a list of exactly
+  `first`/`middle`/`last`; violations → HTTP 400 JSON detail; bad `frame`
+  returns exactly `frame must be an int frame index - use positions:
+  ["last"] for named frames`. Happy path untouched.
+- `media-pipeline/test_extract_frame_validation.py` on matrix (branch unit
+  tests; the host has no fastapi to run them, so the validator was validated
+  standalone against 17 cases instead).
+- `mcp/servers/media/README.md` (thor-side — the string-in-`frame` 400
+  behavior, updated from "staged, not yet deployed" to deployed 2026-12-01).
+
+## Applied + verified (2026-12-01)
+
+- **Deployed 2026-12-01 ~02:41Z on matrix** by the matrix agent job (thor
+  launcher `scripts/matrix-agent-launch.sh`, log
+  `/tmp/matrix-deploy-20261201b.log` on thor, exit 0). Branch
+  `extract-frame-submit-validation` (814a80e — matches this spec exactly;
+  the looser `stage/extract-frame-400-validation` d2bbeb7 variant was NOT
+  used) → image rebuilt → container recreated after the GPU queue drained
+  (gate check PASS at 02:40:57Z: `gpu_locked=false`, no running/queued).
+- **Verified live (4-case, source `media_jobs/9dfe734ec1c4/seg_001.mp4`):**
+  `frame: "last"` → **400** with the exact hint (the bug case); `frame: 5`
+  → job `04f3a0d0f9ba` done (`frame_00005.png`); `positions: ["last"]` →
+  job `0fea46dda56a` done (last frame, clamped 100 ms pre-end); `n: 3` →
+  job `4fb0b90f5c50` done (3 PNGs at 0.000/3.042/5.983 s). Live container
+  `/app/server.py` md5 matches the new image; `/health` ok.
+- **Open follow-up (matrix-side git closeout):** the branch is local-only on
+  matrix — push + merge-to-main gate documented in
+  `docs/matrix_extract_frame_closeout_handoff.md` (the running image was
+  built from the branch; a future rebuild from main would lose the fix
+  until the merge lands).
 
 ---
 _Drafted 2026-11-30 (pi, thor) from the M3 smoke run + chuck's
-improvement-suggestion request. Review with `cli/proposals.sh`; applying is
-a human decision._
+improvement-suggestion request. Applied 2026-12-01 (deploy approved by
+chuck; verified per the note above)._
