@@ -9,7 +9,10 @@ Purpose:
     2. ingested pi session transcripts (session_ingests + /data/sessions)
     3. skill_jobs (failures, retries, durations, approvals/cancels)
     4. git log of the homelab repo (what changed, by whom)
-    5. existing open proposals (dedup — never re-propose something open)
+    5. kanban board activity (ai_kanban MySQL: tasks in the window,
+       state/qa/deploy/merge events + friction log lines, usage spend —
+       best-effort SELECT-only input; skipped + noted when the DB is down)
+    6. existing open proposals (dedup — never re-propose something open)
   and produce three outputs:
 
   A. Memory maintenance (Tier 0 writes — written as the TARGET USER via
@@ -104,6 +107,27 @@ MAX_SESSION_CHARS = int(os.environ.get("HARNESS_REFLECTION_MAX_SESSION_CHARS", "
 MAX_LESSONS = int(os.environ.get("HARNESS_REFLECTION_MAX_LESSONS", "6"))
 MAX_SUPERSEDES = int(os.environ.get("HARNESS_REFLECTION_MAX_SUPERSEDES", "5"))
 MAX_CORRECTIONS = int(os.environ.get("HARNESS_REFLECTION_MAX_CORRECTIONS", "5"))
+MAX_KANBAN_TASKS = int(os.environ.get("HARNESS_REFLECTION_MAX_KANBAN_TASKS", "20"))
+MAX_KANBAN_EVENTS = int(os.environ.get("HARNESS_REFLECTION_MAX_KANBAN_EVENTS", "100"))
+# Bounded fetch of the newest log events before the friction filter (log
+# rows vastly outnumber state/qa/deploy/merge rows; the filter keeps only
+# friction lines, so the fetch must run ahead of the output cap).
+KANBAN_LOG_FETCH_LIMIT = int(
+    os.environ.get("HARNESS_REFLECTION_KANBAN_LOG_FETCH_LIMIT", "500")
+)
+
+# ai_kanban DB (the kanban board — SELECT only; the skill never writes here).
+# Same pattern as the proposals index (skills/runner/proposals.py): lazy
+# pymysql, short-lived connection, short timeouts, env-overridable.
+KANBAN_DB_HOST = os.environ.get("KANBAN_DB_HOST", "192.168.4.54")
+KANBAN_DB_PORT = int(os.environ.get("KANBAN_DB_PORT", "3306"))
+# The password is env-only with an empty default (the proposals.py pattern —
+# live credentials are never committed; the value lives in .env / the
+# runner's env, see docs/operations/kanban-capture-env.md). Empty pass =
+# the connect fails -> the input degrades to None ("kanban: SKIPPED").
+KANBAN_DB_USER = os.environ.get("KANBAN_DB_USER", "ai-kanban")
+KANBAN_DB_PASS = os.environ.get("KANBAN_DB_PASS", "")
+KANBAN_DB_NAME = os.environ.get("KANBAN_DB_NAME", "ai_kanban")
 
 # Where transcripts live (mirrors sessions.SESSIONS_ROOT; the env var is
 # read directly so the skill degrades cleanly when the runner module is
@@ -115,10 +139,11 @@ SESSIONS_ROOT = Path(os.environ.get("SESSIONS_DATA_ROOT", "/data/sessions"))
 #   job:<id>     — a job_id from input 3
 #   session:<id> — a session_id from input 2
 #   git:<sha>    — a commit sha from input 4
+#   kanban:<id>  — a kanban task (card) id from input 5 (the ai_kanban board)
 #   user:<date> "<quoted statement>" — a verbatim user statement (required
 #                  for memory-conventions scope-rule proposals)
 EVIDENCE_RE = re.compile(
-    r"^(memory|job|session|git):[A-Za-z0-9._-]+"
+    r"^(memory|job|session|git|kanban):[A-Za-z0-9._-]+"
     r'|^user:\d{4}-\d{2}-\d{2}\s+"[^"]{3,400}"\Z'
 )
 SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}\Z")
@@ -144,6 +169,7 @@ Below are the signals from the last {days} days for user '{user}':
 - SESSIONS: ingested pi session transcripts (user/assistant turns, excerpts)
 - JOBS: skill jobs (status, duration, errors, retries, approvals/cancels)
 - GIT: commits to the homelab repo (sha, date, author, subject)
+- KANBAN: ai_kanban board activity in the window — tasks (id, state, owner, qa_rounds, paused, state_changed_at, resolution), events (state/qa/deploy/merge transitions + friction log lines matching error/fail/retry/oom/timeout/HTTP 4xx-5xx; heartbeat excluded), and usage spend per task/owner. null means the board DB was unreachable this run (input skipped — do not cite kanban refs)
 - OPEN PROPOSALS: already-open harness change proposals with their evidence refs (NEVER re-propose these — including with a different slug/title that cites the same evidence)
 
 Return STRICT JSON (no markdown fences, no commentary) with exactly these keys:
@@ -159,7 +185,8 @@ Rules:
 - corrections: the user corrected the assistant in a session ("no, ...", "I told you ...", "I said that last week"). Only when the SAME correction appears >=2 times (across turns/sessions). text = the durable preference.
 - lessons: friction signals (failed jobs, lost work, restarts, retries, long durations). text = "<what happened> -> <what to do differently>" WITHOUT a "Lesson" prefix (it is added automatically). When a lesson SUPERSEDES an earlier one (same lesson, updated counts/details), write ONLY the current truth — no "superseding earlier counts" variants: the memory write path merges it into the existing entry (write-time dedupe/supersede).
 - proposals: harness changes that would reduce friction or close a captured gap. AT MOST 5. Every proposal needs >=1 evidence ref.
-- Evidence ref grammar (use ONLY these forms, and ONLY ids that appear in the inputs above — never invent refs): memory:<id>, job:<job_id>, session:<session_id>, git:<sha>, user:<YYYY-MM-DD> "<quoted user statement>".
+- Evidence ref grammar (use ONLY these forms, and ONLY ids that appear in the inputs above — never invent refs): memory:<id>, job:<job_id>, session:<session_id>, git:<sha>, kanban:<card_id>, user:<YYYY-MM-DD> "<quoted user statement>".
+- Board refs (kanban:<card_id>) must appear in the KANBAN input (card_id = a task id from the KANBAN tasks list); when KANBAN is null, no kanban ref is valid.
 - FORBIDDEN (drop any proposal that would touch these): .env files, compose/ files or restart semantics, memory privacy scoping (skills/runner/memory/*, household scope), litellm/ or qdrant config.
 - {conventions} scope-rule changes ARE allowed ONLY when the proposal carries a user:<date> "<quoted user statement>" evidence ref quoting the user.
 - If a signal is empty, return an empty list for that key. Do not invent evidence or signals."""
@@ -395,6 +422,29 @@ def _db_conn():
     )
 
 
+def _kanban_conn():
+    """Open a short-lived ai_kanban MySQL connection (SELECT only).
+
+    Same pattern as the proposals index (skills/runner/proposals.py
+    ``_db_conn``): lazy pymysql import (the host python3 has no pymysql —
+    the import failure degrades the input, it never fails the run),
+    short-lived connection, short timeouts, env-overridable credentials.
+    The skill NEVER writes to this DB.
+    """
+    import pymysql  # lazy
+
+    return pymysql.connect(
+        host=KANBAN_DB_HOST,
+        port=KANBAN_DB_PORT,
+        user=KANBAN_DB_USER,
+        password=KANBAN_DB_PASS,
+        database=KANBAN_DB_NAME,
+        charset="utf8mb4",
+        connect_timeout=5,
+        read_timeout=10,
+    )
+
+
 def _collect_jobs(user: str, days: int) -> list[dict]:
     """skill_jobs for the user in the window: failures, retries, durations,
     approvals/cancels.
@@ -542,6 +592,221 @@ def _collect_git(days: int) -> list[dict]:
         return []
 
 
+def _ms_to_iso(ms: Any) -> str:
+    """Epoch milliseconds (the ai_kanban ts format) -> ISO 8601 UTC."""
+    try:
+        v = int(ms)
+    except (TypeError, ValueError):
+        return ""
+    if v <= 0:
+        return ""
+    try:
+        return datetime.fromtimestamp(v / 1000, tz=timezone.utc).isoformat()
+    except (OverflowError, OSError, ValueError):
+        return ""
+
+
+# Friction patterns for kanban log events (case-insensitive): the words
+# error/fail/retry/oom/timeout + HTTP 4xx/5xx status codes. The numeric
+# branch requires a word start and a non-word char after the code, so
+# "1280x480" / "500ms" / "480p" do not match.
+KANBAN_FRICTION_RE = re.compile(
+    r"\b(error|fail|retry|oom|timeout)"
+    r"|\b(4\d{2}|5\d{2})(?!\w)",
+    re.IGNORECASE,
+)
+
+
+def _kanban_friction(payload: Any) -> bool:
+    """True when a kanban log-event payload matches a friction pattern."""
+    if isinstance(payload, (dict, list)):
+        try:
+            text = json.dumps(payload, default=str)
+        except Exception:  # noqa: BLE001
+            text = str(payload)
+    else:
+        text = str(payload or "")
+    return bool(KANBAN_FRICTION_RE.search(text))
+
+
+def _kanban_event_detail(etype: str, payload: Any) -> str:
+    """Compact one-line detail for a kanban event (capped at 200 chars)."""
+    if isinstance(payload, (bytes, bytearray)):
+        payload = payload.decode("utf-8", errors="replace")
+    if isinstance(payload, str):
+        try:
+            payload = json.loads(payload)
+        except Exception:  # noqa: BLE001 - not JSON; use verbatim
+            return payload[:200]
+    if not isinstance(payload, dict):
+        return str(payload or "")[:200]
+    if etype == "log":
+        line = str(payload.get("line") or "")
+        if line:
+            return line[:200]
+    if etype == "state":
+        detail = f"{payload.get('from')} -> {payload.get('to')}"
+        reason = str(payload.get("reason") or "")
+        if reason:
+            detail += f" ({reason})"
+        return detail[:200]
+    if etype == "qa":
+        detail = f"pass={payload.get('pass')} round={payload.get('round')}"
+        feedback = str(payload.get("feedback") or "")
+        if feedback:
+            detail += f" feedback={feedback[:120]}"
+        return detail[:200]
+    if etype == "deploy":
+        detail = f"status={payload.get('status')} target={payload.get('target')}"
+        extra = str(payload.get("detail") or "")
+        if extra:
+            detail += f" {extra}"
+        return detail[:200]
+    return json.dumps(payload, default=str)[:200]
+
+
+def _collect_kanban(user: str, days: int) -> Optional[dict]:
+    """Kanban board activity in the window — the fifth capture input.
+
+    Best-effort, SELECT-only against the ai_kanban MySQL (same server as
+    the proposals index). Returns None when the DB is unreachable or any
+    query fails (the digest notes the skip) — never fails the run, so the
+    run works with any subset of inputs present. Timestamps in ai_kanban
+    are epoch MILLISECONDS.
+
+    Collects (window = the last `days` days):
+      - tasks (created_at or state_changed_at in the window): id, state,
+        state_changed_at, qa_rounds, paused, owner, resolution
+      - task_events (by ts): state/qa/deploy/merge events + log events
+        whose payload matches a friction pattern (error/fail/retry/oom/
+        timeout/HTTP 4xx-5xx); heartbeat events are excluded entirely
+      - usage (by ts): spend per task/owner (+ the window total)
+    """
+    cutoff_ms = int((_now() - timedelta(days=days)).timestamp() * 1000)
+    try:
+        conn = _kanban_conn()
+    except Exception as exc:  # noqa: BLE001 - degrade, never fail the run
+        logger.warning("harness_reflection: kanban DB unavailable: %s", exc)
+        return None
+    try:
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT id, state, state_changed_at, qa_rounds, paused,
+                       owner, resolution
+                FROM tasks
+                WHERE created_at >= %s OR state_changed_at >= %s
+                ORDER BY state_changed_at DESC
+                LIMIT %s
+                """,
+                (cutoff_ms, cutoff_ms, MAX_KANBAN_TASKS),
+            )
+            task_rows = cur.fetchall()
+        with conn.cursor() as cur:
+            # heartbeat is excluded in SQL (thousands of rows; pure noise).
+            cur.execute(
+                """
+                SELECT task_id, ts, type, payload
+                FROM task_events
+                WHERE ts >= %s AND type IN ('state', 'qa', 'deploy', 'merge')
+                ORDER BY ts DESC
+                LIMIT %s
+                """,
+                (cutoff_ms, MAX_KANBAN_EVENTS),
+            )
+            structured_rows = cur.fetchall()
+        with conn.cursor() as cur:
+            # Newest log rows first; the friction filter runs in Python
+            # (bounded by KANBAN_LOG_FETCH_LIMIT, then by MAX_KANBAN_EVENTS
+            # on the combined output below).
+            cur.execute(
+                """
+                SELECT task_id, ts, type, payload
+                FROM task_events
+                WHERE ts >= %s AND type = 'log'
+                ORDER BY ts DESC
+                LIMIT %s
+                """,
+                (cutoff_ms, KANBAN_LOG_FETCH_LIMIT),
+            )
+            log_rows = cur.fetchall()
+        with conn.cursor() as cur:
+            cur.execute(
+                """
+                SELECT task_id, owner, SUM(cost) AS total_cost,
+                       SUM(tokens_in) AS tokens_in, SUM(tokens_out) AS tokens_out,
+                       COUNT(*) AS n_calls
+                FROM `usage`
+                WHERE ts >= %s
+                GROUP BY task_id, owner
+                ORDER BY total_cost DESC
+                LIMIT %s
+                """,
+                (cutoff_ms, MAX_KANBAN_TASKS),
+            )
+            usage_rows = cur.fetchall()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("harness_reflection: kanban query failed for %s: %s", user, exc)
+        return None
+    finally:
+        try:
+            conn.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+    tasks: list[dict] = []
+    for row in task_rows:
+        tid, state, changed_ms, qa_rounds, paused, owner, resolution = row
+        tasks.append(
+            {
+                "id": str(tid),
+                "state": str(state or ""),
+                "state_changed_at": _ms_to_iso(changed_ms),
+                "qa_rounds": int(qa_rounds or 0),
+                "paused": bool(paused),
+                "owner": str(owner or ""),
+                "resolution": str(resolution or "")[:300],
+            }
+        )
+
+    def _event(task_id: Any, ts_ms: Any, etype: Any, payload: Any) -> dict:
+        return {
+            "task_id": "" if task_id is None else str(task_id),
+            "ts": _ms_to_iso(ts_ms),
+            "type": str(etype or ""),
+            "detail": _kanban_event_detail(str(etype or ""), payload),
+        }
+
+    events: list[dict] = [_event(*row) for row in structured_rows]
+    for row in log_rows:
+        if _kanban_friction(row[3]):
+            events.append(_event(*row))
+    events.sort(key=lambda e: e["ts"], reverse=True)
+    events = events[:MAX_KANBAN_EVENTS]
+
+    usage: list[dict] = []
+    spend = 0.0
+    for task_id, owner, total_cost, tokens_in, tokens_out, n_calls in usage_rows:
+        cost = float(total_cost or 0)
+        spend += cost
+        usage.append(
+            {
+                "task_id": "" if task_id is None else str(task_id),
+                "owner": str(owner or ""),
+                "spend_usd": round(cost, 4),
+                "tokens_in": int(tokens_in or 0),
+                "tokens_out": int(tokens_out or 0),
+                "calls": int(n_calls or 0),
+            }
+        )
+    return {
+        "tasks": tasks,
+        "events": events,
+        "usage": usage,
+        "spend_usd": round(spend, 4),
+    }
+
+
 def _collect_open_proposals() -> list[dict]:
     """Existing open proposals (dedup input). Degrades to [] when the
     index is down (file-only mode: dedup then uses the proposals/ dir)."""
@@ -585,7 +850,13 @@ def _open_proposals_from_disk() -> list[dict]:
 
 
 def _analysis_payload(inputs: dict[str, Any]) -> str:
-    """Serialize the inputs for the LLM (size-capped)."""
+    """Serialize the inputs for the LLM (size-capped).
+
+    The cap covers all six inputs: kanban (the fifth capture input) is
+    compacted per-item (resolution 120 / detail 160 / top-5 usage) so a
+    busy board cannot crowd the other inputs out of the payload.
+    """
+    kanban = inputs.get("kanban")
     payload = {
         "memories": inputs["memories"][:MAX_MEMORIES],
         "sessions": [
@@ -609,6 +880,37 @@ def _analysis_payload(inputs: dict[str, Any]) -> str:
             "slowest_durations_s": inputs["signals"]["slowest"],
         },
         "git": inputs["git"],
+        # null = the ai_kanban DB was unreachable this run (input skipped;
+        # the LLM must not cite kanban refs in that case).
+        "kanban": (
+            None
+            if kanban is None
+            else {
+                "tasks": [
+                    {
+                        "id": t["id"],
+                        "state": t["state"],
+                        "owner": t["owner"],
+                        "qa_rounds": t["qa_rounds"],
+                        "paused": t["paused"],
+                        "state_changed_at": t["state_changed_at"],
+                        "resolution": t["resolution"][:120],
+                    }
+                    for t in kanban["tasks"]
+                ],
+                "events": [
+                    {
+                        "task_id": e["task_id"],
+                        "ts": e["ts"][:16],
+                        "type": e["type"],
+                        "detail": e["detail"][:160],
+                    }
+                    for e in kanban["events"]
+                ],
+                "usage": kanban["usage"][:5],
+                "spend_usd": kanban["spend_usd"],
+            }
+        ),
         "open_proposals": [
             {
                 "slug": p["slug"],
@@ -618,7 +920,7 @@ def _analysis_payload(inputs: dict[str, Any]) -> str:
             for p in inputs["open_proposals"]
         ],
     }
-    return json.dumps(payload, indent=1, default=str)[:18000]
+    return json.dumps(payload, indent=1, default=str)[:24000]
 
 
 def _analyze(client: Any, user: str, days: int, inputs: dict[str, Any]) -> dict:
@@ -675,6 +977,12 @@ def _valid_evidence_refs(refs: Any, inputs: dict[str, Any]) -> list[str]:
     job_ids = {j["job_id"] for j in inputs["jobs"] if j.get("job_id")}
     session_ids = {s["session_id"] for s in inputs["sessions"] if s.get("session_id")}
     git_shas = {g["sha"] for g in inputs["git"] if g.get("sha")}
+    kanban_data = inputs.get("kanban")
+    kanban_ids = (
+        {str(t["id"]) for t in kanban_data["tasks"] if t.get("id")}
+        if kanban_data
+        else set()
+    )
     valid: list[str] = []
     for ref in refs:
         ref = str(ref or "").strip()
@@ -689,6 +997,8 @@ def _valid_evidence_refs(refs: Any, inputs: dict[str, Any]) -> list[str]:
         if kind == "session" and target not in session_ids:
             continue
         if kind == "git" and target not in git_shas:
+            continue
+        if kind == "kanban" and target not in kanban_ids:
             continue
         # user:<date> "<statement>" — verbatim statement; validated by the
         # grammar (quoted, >=3 chars). No input check possible (it is a
@@ -1051,6 +1361,17 @@ def _build_digest(
         f"{len(inputs['signals']['cancelled'])} cancelled, "
         f"{len(inputs['signals']['awaiting_approval'])} awaiting approval",
         f"- git commits: {len(inputs['git'])}",
+    ]
+    if inputs.get("kanban") is None:
+        lines.append("- kanban: SKIPPED (ai_kanban DB unreachable this run — no board signal captured)")
+    else:
+        k = inputs["kanban"]
+        lines.append(
+            f"- kanban: {len(k['tasks'])} task(s) in window, {len(k['events'])} event(s) "
+            f"(state/qa/deploy/merge + friction logs, heartbeat excluded), "
+            f"spend ${k['spend_usd']:.4f}"
+        )
+    lines += [
         "",
         "_Propose-only run: no harness changes were applied. Review with "
         "`cli/proposals.sh list`._",
@@ -1128,18 +1449,25 @@ def run(params: dict, job: Any, client: Any) -> dict:
         "sessions": _collect_sessions(target, days),
         "jobs": _collect_jobs(target, days),
         "git": _collect_git(days),
+        "kanban": _collect_kanban(target, days),  # None when the DB is down
         "open_proposals": _collect_open_proposals(),
     }
     inputs["signals"] = _job_signals(inputs["jobs"])
+    kanban_label = (
+        "down"
+        if inputs["kanban"] is None
+        else f"{len(inputs['kanban']['tasks'])}t/{len(inputs['kanban']['events'])}e"
+    )
     if job is not None and hasattr(job, "add_log"):
         job.add_log(
-            "Inputs: memories=%d sessions=%d jobs=%d git=%d open_proposals=%d "
+            "Inputs: memories=%d sessions=%d jobs=%d git=%d kanban=%s open_proposals=%d "
             "(failed=%d retried=%d)"
             % (
                 len(inputs["memories"]),
                 len(inputs["sessions"]),
                 len(inputs["jobs"]),
                 len(inputs["git"]),
+                kanban_label,
                 len(inputs["open_proposals"]),
                 len(inputs["signals"]["failed"]),
                 len(inputs["signals"]["retried"]),
@@ -1154,6 +1482,9 @@ def run(params: dict, job: Any, client: Any) -> dict:
         + len(inputs["sessions"])
         + len(inputs["jobs"])
         + len(inputs["git"])
+        # Kanban activity is a real signal (the board is the org's work
+        # tracker) — a week with only board activity still gets analyzed.
+        + (1 if inputs["kanban"] and (inputs["kanban"]["tasks"] or inputs["kanban"]["events"]) else 0)
     )
     if n_signals == 0:
         logger.info("harness_reflection: no signals in window — skipping LLM analysis")
@@ -1225,6 +1556,15 @@ def run(params: dict, job: Any, client: Any) -> dict:
             "sessions": len(inputs["sessions"]),
             "jobs": len(inputs["jobs"]),
             "git": len(inputs["git"]),
+            "kanban": (
+                None
+                if inputs["kanban"] is None
+                else {
+                    "tasks": len(inputs["kanban"]["tasks"]),
+                    "events": len(inputs["kanban"]["events"]),
+                    "spend_usd": inputs["kanban"]["spend_usd"],
+                }
+            ),
             "open_proposals": len(inputs["open_proposals"]),
         },
     }

@@ -19,6 +19,12 @@ Covers:
     evidence overlap (re-worded proposal citing >=50% of an open
     proposal's evidence refs is dropped)
   - staleness: proposals open >14d flagged in the digest (never deleted)
+  - kanban (fifth capture input): _collect_kanban window cutoff (epoch-ms)
+    + row shaping; heartbeat excluded in SQL; friction-pattern log filtering
+    (error/fail/retry/oom/timeout/HTTP 4xx-5xx — "500ms"/"1280x480" must
+    NOT match); usage spend aggregation; DB unreachable -> input skipped +
+    noted in the digest (the run never fails); kanban:<card_id> evidence ref
+    accepted for a real card id, rejected for an invented id / DB down
   - LIVE row-shape regression (2026-11-08 dry run): the REAL
     skills/runner/proposals.py module is exercised with rows shaped
     exactly like real MySQL rows (7-tuples, JSON columns as str/bytes/
@@ -182,6 +188,55 @@ class FakeConn:
         self.closed = True
 
 
+class FakeKanbanCursor:
+    def __init__(self, conn):
+        self._conn = conn
+        self.rows: list = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+    def execute(self, sql, args=None):
+        s = " ".join(sql.split()).lower()
+        if "from task_events" in s:
+            # The collector runs two task_events queries: the structured
+            # one (type IN (...)) and the log one (type = 'log').
+            self.rows = self._conn.log_rows if "type = 'log'" in s else self._conn.structured_rows
+        elif "from tasks" in s:
+            self.rows = self._conn.task_rows
+        elif "usage" in s:
+            self.rows = self._conn.usage_rows
+        else:
+            self.rows = []
+        self._conn.queries.append((s, args))
+
+    def fetchall(self):
+        return self.rows
+
+
+class FakeKanbanConn:
+    """Fake ai_kanban connection: dispatches on the SQL text (tasks /
+    task_events / usage), like the real short-lived conn. Row shapes are
+    plain tuples (the default pymysql cursor)."""
+
+    def __init__(self, task_rows=(), structured_rows=(), log_rows=(), usage_rows=()):
+        self.task_rows = list(task_rows)
+        self.structured_rows = list(structured_rows)
+        self.log_rows = list(log_rows)
+        self.usage_rows = list(usage_rows)
+        self.queries: list[tuple[str, object]] = []
+        self.closed = False
+
+    def cursor(self):
+        return FakeKanbanCursor(self)
+
+    def close(self):
+        self.closed = True
+
+
 # ---------------------------------------------------------------------------
 # Skill module loading (importlib, like the runner does)
 # ---------------------------------------------------------------------------
@@ -207,8 +262,14 @@ def install_fakes(
     props: FakeProposals,
     sess: FakeSessions,
     job_rows=None,
+    kanban=None,
 ):
-    """Inject fake memory/proposals/sessions modules + job DB conn."""
+    """Inject fake memory/proposals/sessions modules + job DB conn + kanban conn.
+
+    kanban=None -> the ai_kanban DB is down (degrade path, hermetic default);
+    kanban=(tasks, structured_events, log_events, usage) -> a FakeKanbanConn
+    serving those rows.
+    """
     memory_pkg = types.ModuleType("memory")
     memory_pkg.interface = mem
     sys.modules["memory"] = memory_pkg
@@ -221,6 +282,14 @@ def install_fakes(
         mod._db_conn = _db_down
     else:
         mod._db_conn = lambda: FakeConn(job_rows)
+    if kanban is None:
+        def _kanban_down():
+            raise RuntimeError("ai_kanban unreachable")
+        mod._kanban_conn = _kanban_down
+    else:
+        tasks, structured, logs, usage = kanban
+        conn = FakeKanbanConn(tasks, structured, logs, usage)
+        mod._kanban_conn = lambda: conn
 
 
 def now_iso(offset_days: float = 0.0) -> str:
@@ -928,6 +997,254 @@ def test_jobs_input_includes_service_jobs():
         )
 
 
+def make_kanban_rows():
+    """ai_kanban rows (epoch-MILLIS timestamps) shaped like real MySQL rows.
+
+    Returns (tasks, structured_events, log_events, usage):
+      tasks:   (id, state, state_changed_at, qa_rounds, paused, owner, resolution)
+      events:  (task_id, ts, type, payload_json_str)
+      usage:   (task_id, owner, total_cost, tokens_in, tokens_out, n_calls)
+    """
+    now_ms = int(datetime.now(timezone.utc).timestamp() * 1000)
+
+    def ms(days_ago: float) -> int:
+        return int(now_ms - days_ago * 86400 * 1000)
+
+    tasks = [
+        (28, "done", ms(0.2), 0, 0, "chuck", "published the album; verified at target"),
+        (27, "running", ms(1.0), 3, 1, "chuck", None),
+    ]
+    structured = [
+        (28, ms(0.2), "state", '{"from": "deploy", "to": "done"}'),
+        (27, ms(0.3), "state", '{"to": "needs_attention", "from": "running", "reason": "QA exhausted after 2 rounds"}'),
+        (27, ms(0.5), "qa", '{"pass": false, "round": 3, "feedback": "black tail"}'),
+        (27, ms(0.6), "deploy", '{"status": "ok", "target": "/publish/x/"}'),
+        (27, ms(0.65), "deploy", '{"status": "failed", "target": "/publish/y/", "detail": "deploy failed: target not found"}'),
+        (27, ms(0.7), "merge", '{"branch": "task/27"}'),
+    ]
+    logs = [
+        (27, ms(0.8), "log", '{"line": "[qa] [tool] bash failed in 702ms"}'),
+        (27, ms(0.9), "log", '{"line": "OOM kill: retry with lower batch size"}'),
+        (27, ms(1.0), "log", '{"line": "HTTP 500 from the pipeline endpoint"}'),
+        # clean line: no friction pattern ("500ms"/"1280x480" must not match)
+        (27, ms(1.1), "log", '{"line": "all good — rendered 1280x480 in 500ms"}'),
+    ]
+    usage = [
+        (28, "chuck", 26.41, 900000, 12000, 340),
+        (27, "chuck", 3.02, 120000, 1500, 41),
+        (None, "chuck", 0.55, 40000, 500, 12),
+    ]
+    return tasks, structured, logs, usage
+
+
+def test_kanban_collect():
+    """_collect_kanban: window cutoff (epoch ms), row shaping, heartbeat
+    exclusion (in SQL), friction log filtering, usage aggregation."""
+    print("test_kanban_collect")
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t)
+        mod = load_skill(tmp)
+        mem, props, sess = FakeMemoryInterface(), FakeProposals(), FakeSessions()
+        install_fakes(mod, mem, props, sess)  # kanban down by default
+        tasks, structured, logs, usage = make_kanban_rows()
+        conn = FakeKanbanConn(tasks, structured, logs, usage)
+        mod._kanban_conn = lambda: conn
+        kb = mod._collect_kanban("chuck", 7)
+        check("collector returns a dict", isinstance(kb, dict), str(type(kb)))
+        # Window: every query carries the 7d cutoff in epoch MILLISECONDS.
+        cutoffs = [a[0] for s, a in conn.queries if a]
+        expected = (datetime.now(timezone.utc) - timedelta(days=7)).timestamp() * 1000
+        check(
+            "all 4 queries carry the 7d cutoff (epoch ms)",
+            len(cutoffs) == 4 and all(abs(c - expected) < 60_000 for c in cutoffs),
+            str([int(c) for c in cutoffs]),
+        )
+        sqls = " ".join(s for s, _ in conn.queries)
+        check(
+            "tasks window = created_at OR state_changed_at",
+            "created_at >= %s or state_changed_at >= %s" in sqls,
+            sqls[:200],
+        )
+        check(
+            "event queries exclude heartbeat in SQL",
+            "type in ('state', 'qa', 'deploy', 'merge')" in sqls and "type = 'log'" in sqls,
+            sqls[:300],
+        )
+        # Tasks shaped.
+        check(
+            "tasks shaped (id/state/owner/qa_rounds/paused/resolution)",
+            kb["tasks"][0]["id"] == "28" and kb["tasks"][0]["state"] == "done"
+            and kb["tasks"][0]["qa_rounds"] == 0 and kb["tasks"][0]["paused"] is False
+            and kb["tasks"][1]["paused"] is True and kb["tasks"][1]["resolution"] == "",
+            str(kb["tasks"]),
+        )
+        check(
+            "state_changed_at converted from epoch-ms to ISO",
+            kb["tasks"][0]["state_changed_at"].startswith("20"),
+            kb["tasks"][0]["state_changed_at"],
+        )
+        # Events: structured kept, friction logs kept, clean log dropped.
+        types = [e["type"] for e in kb["events"]]
+        check(
+            "structured events kept (state/qa/deploy/merge)",
+            {"state", "qa", "deploy", "merge"} <= set(types),
+            str(types),
+        )
+        check(
+            "state reason surfaced in detail (live payload shape)",
+            any("QA exhausted after 2 rounds" in e["detail"] for e in kb["events"]),
+            str([e["detail"] for e in kb["events"] if e["type"] == "state"]),
+        )
+        check(
+            "failed deploy detail surfaced (live payload shape)",
+            any(e["type"] == "deploy" and "deploy failed" in e["detail"] for e in kb["events"]),
+            str([e["detail"] for e in kb["events"] if e["type"] == "deploy"]),
+        )
+        check(
+            "friction log lines kept (3 of 4)",
+            sum(1 for e in kb["events"] if e["type"] == "log") == 3,
+            str([e["detail"] for e in kb["events"] if e["type"] == "log"]),
+        )
+        check(
+            "clean log line (no friction) dropped",
+            not any("1280x480" in e["detail"] for e in kb["events"]),
+        )
+        check("no heartbeat events emitted", "heartbeat" not in types)
+        check("event cap honored", len(kb["events"]) <= mod.MAX_KANBAN_EVENTS)
+        # Usage aggregation.
+        check(
+            "usage spend per task/owner (NULL task_id tolerated)",
+            kb["usage"][0]["task_id"] == "28" and kb["usage"][0]["spend_usd"] == 26.41
+            and kb["usage"][0]["owner"] == "chuck" and kb["usage"][2]["task_id"] == "",
+            str(kb["usage"]),
+        )
+        check(
+            "total spend = sum of groups",
+            abs(kb["spend_usd"] - 29.98) < 0.001,
+            str(kb["spend_usd"]),
+        )
+        check("conn closed (short-lived pattern)", conn.closed is True)
+
+
+def test_kanban_friction_patterns():
+    """The friction matcher: error/fail/retry/oom/timeout/HTTP 4xx-5xx —
+    timing ("500ms") and dimensions ("1280x480"/"480p") must NOT match."""
+    print("test_kanban_friction_patterns")
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t)
+        mod = load_skill(tmp)
+        f = mod._kanban_friction
+        check("error matches", f('{"line": "build error at step 3"}'))
+        check("fail matches (failed)", f('{"line": "bash failed in 702ms"}'))
+        check("retry matches", f("retry attempt 2"))
+        check("oom matches (case-insensitive)", f('{"line": "OOM kill"}'))
+        check("timeout matches", f('{"line": "upstream timeout after 30s"}'))
+        check("HTTP 500 matches", f('{"line": "got HTTP 500 from endpoint"}'))
+        check("HTTP 404 matches", f('{"line": "404 not found"}'))
+        check("clean line does not match", not f('{"line": "all good — done in 12s"}'))
+        check("500ms does not match (timing, not a status code)",
+              not f('{"line": "rendered in 500ms"}'))
+        check("1280x480 does not match (dims, not a status code)",
+              not f('{"line": "scaled to 1280x480"}'))
+        check("480p does not match", not f('{"line": "output 480p"}'))
+        check("None payload does not match", not f(None))
+
+
+def test_kanban_db_down():
+    """DB unreachable -> the input is skipped + noted in the digest; the
+    run never fails (best-effort fifth input)."""
+    print("test_kanban_db_down")
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t)
+        mod = load_skill(tmp)
+        mem, props, sess = FakeMemoryInterface(), FakeProposals(), FakeSessions()
+        mem.memories = make_memories()
+        install_fakes(mod, mem, props, sess)  # kanban down (default)
+        check("_collect_kanban returns None when the DB is down",
+              mod._collect_kanban("chuck", 7) is None)
+        client = FakeClient(
+            {"supersedes": [], "corrections": [], "lessons": [], "proposals": []}
+        )
+        job = FakeJob(user_id="service")
+        res = mod.run({"user": "chuck", "days": 7}, job, client)
+        check("run completes (no error)", "error" not in res, str(res.get("error")))
+        check("digest notes the kanban skip", "kanban: SKIPPED" in res["report"],
+              res["report"][-400:])
+        check("result inputs.kanban is null", res["inputs"]["kanban"] is None)
+        check("job log notes kanban down", any("kanban=down" in l for l in job.logs),
+              str(job.logs))
+
+
+def test_kanban_evidence_ref():
+    """kanban:<card_id> ref form: accepted for a real card id from the
+    KANBAN input; rejected for an invented id and when the DB is down."""
+    print("test_kanban_evidence_ref")
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t)
+        mod = load_skill(tmp)
+        mem, props, sess = FakeMemoryInterface(), FakeProposals(), FakeSessions()
+        tasks, structured, logs, usage = make_kanban_rows()
+        install_fakes(mod, mem, props, sess, kanban=(tasks, structured, logs, usage))
+        client = FakeClient(
+            {
+                "supersedes": [],
+                "corrections": [],
+                "lessons": [],
+                "proposals": [
+                    {
+                        "slug": "kanban-real-ref",
+                        "title": "Proposal citing a real board card",
+                        "what": "x",
+                        "why": "y",
+                        "risk": "z",
+                        "files": ["skills/x/skill.py"],
+                        "evidence": ["kanban:27"],
+                    },
+                    {
+                        "slug": "kanban-fake-ref",
+                        "title": "Proposal citing an invented card",
+                        "what": "x",
+                        "why": "y",
+                        "risk": "z",
+                        "files": ["skills/y/skill.py"],
+                        "evidence": ["kanban:999"],
+                    },
+                ],
+            }
+        )
+        job = FakeJob(user_id="service")
+        res = mod.run({"user": "chuck", "days": 7}, job, client)
+        slugs = [p["slug"] for p in res["proposals_new"]]
+        check("real kanban card id accepted", "kanban-real-ref" in slugs, str(slugs))
+        check("invented kanban card id rejected", "kanban-fake-ref" not in slugs, str(slugs))
+        # DB down -> no kanban ref is valid (the KANBAN input is null).
+        install_fakes(mod, mem, props, sess)  # kanban down
+        client2 = FakeClient(
+            {
+                "supersedes": [],
+                "corrections": [],
+                "lessons": [],
+                "proposals": [
+                    {
+                        "slug": "kanban-ref-db-down",
+                        "title": "Proposal citing a card with the DB down",
+                        "what": "x",
+                        "why": "y",
+                        "risk": "z",
+                        "files": ["skills/z/skill.py"],
+                        "evidence": ["kanban:27"],
+                    },
+                ],
+            }
+        )
+        res2 = mod.run({"user": "chuck", "days": 7}, job, client2)
+        check(
+            "kanban ref rejected when the DB is down",
+            "kanban-ref-db-down" not in [p["slug"] for p in res2["proposals_new"]],
+            str(res2["proposals_new"]),
+        )
+
+
 def test_live_row_shape_proposals_module():
     """Regression test for the LIVE open-proposal dedup path (Phase 3).
 
@@ -1107,6 +1424,10 @@ def main():
         test_invalid_target_user,
         test_git_evidence_validation,
         test_jobs_input_includes_service_jobs,
+        test_kanban_collect,
+        test_kanban_friction_patterns,
+        test_kanban_db_down,
+        test_kanban_evidence_ref,
         test_live_row_shape_proposals_module,
         test_open_proposal_dedup_live_module,
     ]
