@@ -97,6 +97,17 @@ on stdout, non-zero exit on error):**
   text, x, y, w, h, align?, font_size?, tail?}]` — coordinates are page px
   (use the layout JSON for panel rects). Balloons/thoughts/caption boxes/SFX
   lettering are drawn, never generated.
+- `scripts/panel_variety_check.py --pages P1.png ... [--panels-dir DIR]`
+  `[--cosine-threshold T] [--hamming-threshold H]` — deterministic
+  page/panel **variety gate** (the M1 P3/P4 rejection: near-identical
+  consecutive pages — face close-up + chip, running, edge-hang). Grayscale
+  128×128 cosine + dHash(9×8) Hamming per adjacent pair (pages in reading
+  order; panels within a page + between adjacent page groups — non-adjacent
+  pages like P1/P5 are never compared). Calibrated gates: pages cosine >
+  0.52 AND hamming < 30; panels cosine > 0.60 AND hamming < 26 (spec
+  baseline 0.93/10 for literal pixel near-duplicates, via the threshold
+  flags). JSON verdict on stdout (`flagged_pairs` + `PASS`/`FAIL`); **exit
+  1 on any flagged pair**.
 
 ## Workflow
 
@@ -122,7 +133,9 @@ on stdout, non-zero exit on error):**
 1. `comic_page.py --layout-json` per page (or plan by hand): panel count,
    grid, which panel carries which beat. Panel aspect ratios come from the
    layout — generate each panel at its aspect (never crop square art into
-   wide panels).
+   wide panels). **Scene spec: adjacent panels must differ in at least one
+   of angle/scale/environment/interaction** — two adjacent panels sharing all
+   four is a repeat, not a beat (the M1 P3/P4 rejection class).
 2. **Thumbnails** (`comic_thumbnails.py`): the layouts + beat lines rendered
    as thumbnail pages — panel boxes, gutters, reading-order numbers, beat +
    note text, page aspect, no art. Instant, local, free.
@@ -157,7 +170,13 @@ next). Per page, per panel, in order:
 4. `media_montage_image` the page's panels → one contact sheet → one vision
    call for the cross-panel consistency verdict (faces/clothing matching
    across the page).
-5. **Page review:** the finished page (style pass + composition +
+5. **Variety gate (deterministic, local):**
+   `python3 <skill>/scripts/panel_variety_check.py --panels-dir <project
+   store>/panels` (or `--pages <composed page PNGs>` in reading order) — a
+   flagged near-identical pair (exit 1) → **regenerate the weaker panel with
+   a changed angle/scale/environment** (bounded fix-forward, 3 attempts),
+   re-run the check.
+6. **Page review:** the finished page (style pass + composition +
    lettering) goes to the user; approval records in `project.json` gates
    and unlocks page N+1.
 
@@ -188,6 +207,7 @@ keeps the dot screens independent):
 
 ### P5 — Print / export
 
+0. **Variety gate before publish:** `python3 <skill>/scripts/panel_variety_check.py --pages <final page PNGs>` (reading order) and/or `--panels-dir <store>/panels` — **any flagged pair (exit 1) blocks publish**: regenerate the weaker panel with a changed angle/scale/environment, re-compose the page, re-run the gate.
 1. `media_upscale_image(page, pipeline="b", resolution=<longest side at
    300 DPI + bleed>)` for the final print master (`a2` for web drafts).
 2. `media_fetch` the result → local. For web: downscale to 1080–1440 px wide
@@ -299,6 +319,9 @@ page-at-a-time rule is machine-checkable from the store.
 - Lettered page: all balloon tails point at speakers; no text clipped by
   panel borders (check the lettered page visually / vision).
 - PDF/CBZ export: page count matches, dimensions at 300 DPI, file size sane.
+- `panel_variety_check.py` exits 0 on the final pages/panels before publish
+  (any flagged near-identical pair → regenerate the weaker panel with a
+  changed angle/scale/environment, re-run).
 - `state.json` + `takes.json` registered in the project store (`media_
   project_asset`) — every GPU job's ID durable on the NAS (not just in
   the executor's working copy); `creative_spend.py --slug <slug>`
