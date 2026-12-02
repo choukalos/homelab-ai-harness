@@ -111,9 +111,10 @@ refers to the reflection pipeline's own roles).
   image cap stops depending on a client-side memory note — companion to
   tier1 `media-qc-image-cap`. **and `remote-proposals-crud` (2026-12-01,
   chuck): the proposals lifecycle (all CRUD) works remotely with the family
-  LiteLLM key — caddy route on siri.choukalos.com + key-gated endpoints
-  (incl. a new create/insert endpoint; transitions on chuck's key) so remote
-  pi sessions can index proposals without a LAN hop; motivated by the
+  LiteLLM key — caddy route on siri.choukalos.com + per-key role model
+  (lifecycle key = chuck: accept/dismiss/mark-applied; any other family
+  key: propose-only, read + create, 403 on transitions) so remote pi
+  sessions can index proposals without a LAN hop; motivated by the
   2026-12-01 image-cap proposals that could be pushed to GitHub but not
   indexed in the DB from the Mac.** (Earlier: kanban-remote-client-file-intake
   applied 2026-11-23:
