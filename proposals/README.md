@@ -57,8 +57,14 @@ refers to the reflection pipeline's own roles).
 
 ## Current state (2026-12-01)
 
-- **tier1:** **0 open — `extract-frame-param-validation` applied
-  2026-12-01: the pipeline `/extract_frame` submit-time validation is live
+- **tier1:** **1 open — `media-qc-image-cap` (2026-12-01, high_noon_duel
+  524 investigation): hard QC rule — ≤4 images per LLM turn, one shot at a
+  time, never storyboard page + keyframes in the same turn (media-film skill
+  + vision tool docs + memory wording); verified 2026-12-01 that the
+  matrix-coder origin hard-hangs on ≥6 images per request (no first byte →
+  CF 524 at 120 s; 5 full-size 2 MB PNGs complete in 3.7 s) — companion to
+  tier2 `matrix-structural-image-cap`.** (Earlier: `extract-frame-param-validation`
+  applied 2026-12-01: the pipeline `/extract_frame` submit-time validation is live
   on matrix (branch `extract-frame-submit-validation` 814a80e, image
   rebuilt + container recreated after the GPU queue drained); a string in
   `frame` (e.g. `"last"`) is now a clean 400 at submit with the hint to use
@@ -76,7 +82,7 @@ refers to the reflection pipeline's own roles).
   reloaded on the Mac Studio, `/v1/models` + proxy chat completion verified
   200; capability probes run and `litellm/config.yml` flags updated to match,
   staged pending a litellm-proxy restart)
-- **tier2:** **3 open — `reflection-kanban-capture` (2026-11-30, chuck's
+- **tier2:** **5 open — `reflection-kanban-capture` (2026-11-30, chuck's
   question): the weekly reflection has no kanban input — add a fifth
   best-effort capture (`_collect_kanban`: tasks state/stuck, task_events
   friction logs + qa/deploy/merge, usage spend; heartbeats excluded) + a
@@ -98,7 +104,19 @@ refers to the reflection pipeline's own roles).
   queue is idle. Without it the new comic-book takes convention (commit
   `dba886f`) is unenforceable for comics; M1's 104 job IDs were backfilled
   repo-durable instead (`docs/creative-studio/m1-smoke-run-takes-backfill.
-  json`).** (Earlier: kanban-remote-client-file-intake applied 2026-11-23:
+  json`). **and `matrix-structural-image-cap` (2026-12-01, high_noon_duel
+  524 investigation): fix the matrix-coder origin hang (verified 2026-12-01:
+  ≥6 images per request never emits a first byte → CF 524 at 120 s; count-based,
+  payload size irrelevant) + structural fast-fail guard at the proxy so the
+  image cap stops depending on a client-side memory note — companion to
+  tier1 `media-qc-image-cap`. **and `remote-proposals-crud` (2026-12-01,
+  chuck): the proposals lifecycle (all CRUD) works remotely with the family
+  LiteLLM key — caddy route on siri.choukalos.com + key-gated endpoints
+  (incl. a new create/insert endpoint; transitions on chuck's key) so remote
+  pi sessions can index proposals without a LAN hop; motivated by the
+  2026-12-01 image-cap proposals that could be pushed to GitHub but not
+  indexed in the DB from the Mac.** (Earlier: kanban-remote-client-file-intake
+  applied 2026-11-23:
   durable per-project file store `/home/chuck/data/ai-kanban-files` → `/files`
   + `stage_file`/`stage_ref` intake (MCP + REST) + spec-path reachability
   preflight at `move_to_backlog`/`start_task`, so remote clients can author
