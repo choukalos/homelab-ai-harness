@@ -37,6 +37,12 @@ where bad shots get caught before ~11 min/clip of wan14b (or the 4.5 h
 upscale render) is burned. This is the potato-wars incident gate — the
 2026-11-27 films handoff makes it a hard rule, not a suggestion.
 
+**Draft-tier runs are no exception** (`media-film` F9 production tier,
+`tier: draft`): a draft run is still I2V spend — GPU jobs, queue slots,
+ledger rows. The tier changes the cost per shot (seconds, not minutes),
+not the gate: no `ltxv2b` draft-tier production before the approve gate
+lands either.
+
 Image generation (keyframes, character sheets, env plates) is allowed at any
 time — that is the point of the skill.
 
@@ -220,7 +226,8 @@ Per shot, in order:
 3. Tell the user the project is **ready for production** and hand off to
    the `media-film` skill: it starts from `media_project_get(slug)` (the
    durable store), checks the approve gate, and runs the animatic → draft →
-   hero phases from the approved shotplan.
+   hero phases from the approved shotplan at the chosen production tier
+   (`media-film` F9 — `draft` / `480p` / `720p`).
 
 ## Session reset
 

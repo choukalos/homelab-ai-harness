@@ -148,6 +148,28 @@ ACE-Step generation is capped at **`music_max_duration_s` (currently 240 s)**:
 > 720p → 400, measured 2026-10-25) predate the 2nd card — re-verify against
 > the 24GB card before relaxing them.
 
+## Production tier substrate (skill-level, 2026-11-30)
+
+The `media_generate_shot` per-shot surface — `model` + `width`/`height` +
+`frames` (4k+1; omit = the model's native defaults) — is the substrate for
+the `media-film` skill's **production tier** parameter (`draft` / `480p` /
+`720p` — SKILL.md F9). The tier is **orchestrator-level only**: every hero
+submit simply carries the tier's model/dims/frames; no pipeline change is
+involved.
+
+| Tier | `model` | `width`×`height` | `frames` | ~Wall-clock/shot |
+|---|---|---|---|---|
+| `draft` | `ltxv2b` | 768×512 (default) or 1280×720 (→ 1280×704 out) | 97 @25fps | ~8 s / ~18 s |
+| `480p` | `wan14b` | 832×480 | 81 @16fps | ~10–12 min |
+| `720p` | `wan14b` | 1280×720 | 81 @16fps | ~55 min (the pre-tier implicit default) |
+
+Tier trade-offs (SKILL.md F9): `ltxv2b` has **no FLF2V** (`end_keyframe`
+→ clean 400 — end-frame pose control is wan14b-only), weaker cross-shot
+identity consistency, softer motion; `480p` production + SeedVR2 upscale to
+1080p post-assembly is the middle path. A draft-tier cut (512p/704p)
+normalizes fine in the draft assemble (C13) but is **not a publish
+deliverable** (the skill's P7 tier preflight enforces this).
+
 ## Paths & retention
 
 - GPU-host artifacts: `/home/chuck/data/comfyui/run/media_jobs/<job_id>/mp_<job_id>_00001.{mp4,png,wav,…}` — **14-day retention**.

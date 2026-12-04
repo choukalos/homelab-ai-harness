@@ -37,8 +37,9 @@ refuses to render an unapproved project (F2).
 
 For **film projects** (a `media-storyboard`-approved project in the
 NAS-durable store), production starts from the project store and runs the
-4-tier flow (animatic → draft → hero → polish). F1–F8 are the
-films-handoff additions on top of the crash-proofing rules above — R1–R6
+4-tier flow (animatic → draft → hero → polish). F1–F9 are the
+films-handoff additions (F9 added 2026-11-30 — the production-tier
+parameter) on top of the crash-proofing rules above — R1–R6
 and C1–C14 all still apply: the state file is still written after every
 submit, the retry wrapper wraps every call, chunks are still timeboxed.
 
@@ -62,11 +63,16 @@ submit, the retry wrapper wraps every call, chunks are still timeboxed.
      in ~20 s).
   3. **Drafts** — `ltxv2b` on **high-risk shots only** (`risk_level: high`
      — fight impacts, two-character interaction, lunges); **macro inserts +
-     slow dialogue skip straight to hero**.
-  4. **Heroes** — `wan14b`; **FLF2V** (`media_generate_shot`
-     `end_keyframe`) when `use_end_frame_anchor`; **frame-chaining** —
-     `media_extract_frame` the previous shot's last clean frame → this
-     shot's `start` when `chain_from_prev_shot`.
+     slow dialogue skip straight to hero**. (At `draft` production tier the
+     whole production runs `ltxv2b` — step 4 becomes the optional
+     hero-promotion of a few shots; see F9.)
+  4. **Heroes** — at the project's **production tier** (F9 — `draft` /
+     `480p` / `720p`: the tier's model/dims/frames per shot); **FLF2V**
+     (`media_generate_shot` `end_keyframe`) when `use_end_frame_anchor`
+     (wan14b-only — a `draft`-tier shot with an anchor must be promoted to
+     `wan14b`); **frame-chaining** — `media_extract_frame` the previous
+     shot's last clean frame → this shot's `start` when
+     `chain_from_prev_shot`.
 - **F4 — Audio-first dialogue timing.** For dialogue shots, TTS **before**
   video: `media_text_to_speech` with the shot's `audio.voice_id`, measure
   the line (`media_info`), then
@@ -106,6 +112,44 @@ submit, the retry wrapper wraps every call, chunks are still timeboxed.
   (MuseTalk v1.5 — the lower face is re-animated to the TTS line; the
   source audio is muxed in unchanged; output duration ≈ the line's length,
   so the F4 timing keeps the line shorter than the shot).
+- **F9 — Production tier (`draft` / `480p` / `720p`).** A workflow-level
+  parameter (recorded in `state.json` as `tier`, P0 step 2) that sets the
+  hero-pass model/dims/frames, the draft→hero decision, assembly
+  expectations, and the QC/re-seed budget. The `/shots` endpoint already
+  accepts per-shot `model` + `width`/`height` + `frames` (4k+1) — the tier
+  is **skill/orchestrator-level only; no pipeline change**:
+
+  | Tier | Hero pass | ~Wall-clock/shot | Use |
+  |---|---|---|---|
+  | `draft` | `ltxv2b` — 768×512 (default) or 1280×720 (→ 1280×704 out), 97f @25fps | ~8 s (512p) / ~18 s (720p) | smoke runs / short pieces (30–60 s): the **entire production at draft tier — minutes, not ~12 h** |
+  | `480p` | `wan14b` — 832×480, 81f @16fps | ~10–12 min | the middle path (~2.5–3 h for 13 shots) + SeedVR2 upscale to 1080p post-assembly |
+  | `720p` | `wan14b` — 1280×720, 81f @16fps | ~55 min | **the pre-tier implicit default** — publish-quality work |
+
+  The tier drives:
+  - **Hero pass:** the model/dims/frames above on every hero submit (F3
+    step 4).
+  - **Draft→hero decision:** `draft` runs every shot at `ltxv2b` (no
+    separate hero pass — a few shots may be promoted to `wan14b` as hero
+    inserts at the owner's call); `480p`/`720p` keep the F3 split
+    (high-risk shots get an `ltxv2b` draft first, then the hero at the
+    tier).
+  - **Assembly expectations:** `draft` output (512p / 704p) normalizes
+    fine in the draft assemble (C13) — **never upscale a draft-tier cut**
+    (it is not the deliverable); `480p`/`720p` follow the usual 1080p rule
+    (`upscale_each` SeedVR2 or per-shot
+    `media_upscale_video(pipeline="b")`).
+  - **QC/re-seed budget:** `draft` = tighter budget — re-seed ≤1–2×, then
+    `ACCEPTED-WITH-NOTE` sooner (the draft exists to check pacing and
+    continuity, not to be the final image); `480p`/`720p` keep the F6/C6
+    budgets (re-seed ≤3×, then flag to the user).
+  - **Trade-offs:** `ltxv2b` has **no FLF2V** (end-frame pose control is
+    wan14b-only — e.g. a jump arc that must land on a pose), weaker
+    cross-shot identity consistency, and softer motion; `480p` production +
+    SeedVR2 upscale to 1080p post-assembly is the middle path.
+  - **Process drift:** a draft-tier cut accidentally published as final is
+    the risk this parameter introduces — mitigate with the `tier` field in
+    `state.json` + the P7 publish-preflight (a draft-tier cut is never
+    published as final without an explicit owner decision).
 
 **Project store tools** (sync — no `job_id`/queue/`non_blocking`; full
 contract in `references/pipeline-contract.md`): `media_project_create` /
@@ -280,6 +324,7 @@ diff: the submitted prompt must equal the card's `i2v_prompt` exactly
   "title": "...",
   "created": "2026-11-04T03:00:00Z",
   "client": "peanut-movie",
+  "tier": "720p",
   "model": "wan14b",
   "target_duration_s": [90, 150],
   "assets": { "gpu_uploads": { "name": "<media_jobs path>" } },
@@ -327,7 +372,9 @@ path**. Keep the durable mirror in the project store in sync (write the full
    pipeline is alive; this replaces `GET /health` off-LAN). Note queue depth.
 2. Create `~/Code/media-film/<project>/state.json` with `title`, `created`
    (ISO-8601 UTC — used as the ledger-sweep `since`), `client` (project tag,
-   e.g. `peanut-movie`), `model` (`wan14b` production / `ltxv2b` dry run),
+   e.g. `peanut-movie`), `tier` (`draft` / `480p` / `720p` — the production
+   tier, F9; `720p` = the pre-tier implicit default), `model` (the tier's
+   hero pass — `wan14b` for `480p`/`720p`, `ltxv2b` for `draft`),
    `target_duration_s`, `identity` (one canonical identity prompt per
    character — reuse verbatim in every keyframe prompt).
 3. Per-job client tags follow the convention **`<project>/<shot>`**
@@ -406,15 +453,22 @@ for the owner, not the worker.
 
 ### P3 — I2V + QC
 
-Run `chunk.js` with `phase: "i2v"` — this is the long phase (wan14b: ~11 min
-per clip, serial queue → 20 shots ≈ 4+ h; expect many chunks). QC 2–3 action
-frames per clip post-I2V (see R6). A failed clip: fix the `i2v_prompt` (or
-seed) and resubmit — the shot stays in `i2v_pending`.
+Run `chunk.js` with `phase: "i2v"` — the long phase at `480p`/`720p`
+(wan14b: ~11 min per clip at 480p, ~55 min at 720p, serial queue → 20 shots
+≈ 4+ h; expect many chunks) and the fast phase at `draft` tier (ltxv2b:
+~8–18 s per clip — the whole production in minutes). Submit every hero at
+the project's production tier (F9 — the tier's `model`/`width`/`height`/
+`frames` per shot; the `/shots` surface is per-shot, the tier is the
+orchestrator's choice). QC 2–3 action frames per clip post-I2V (see R6 —
+tighter budget at `draft` tier, F9). A failed clip: fix the `i2v_prompt`
+(or seed) and resubmit — the shot stays in `i2v_pending`.
 
-**Film projects (F3 steps 3–4 / F4 / F8):** drafts are `ltxv2b` on
-high-risk shots only (macro inserts + slow dialogue skip straight to hero);
-heroes are `wan14b` with **FLF2V** (`media_generate_shot` `end_keyframe`
-from the shot's end keyframe) when `use_end_frame_anchor`, and
+**Film projects (F3 steps 3–4 / F4 / F8 / F9):** drafts are `ltxv2b` on
+high-risk shots only (macro inserts + slow dialogue skip straight to hero;
+at `draft` tier the entire production runs `ltxv2b`); heroes are at the
+production tier with **FLF2V** (`media_generate_shot` `end_keyframe` from
+the shot's end keyframe) when `use_end_frame_anchor` (wan14b-only — promote
+a `draft`-tier shot to `wan14b`), and
 **frame-chaining** (`media_extract_frame` the previous shot's last clean
 frame → this shot's `start`) when `chain_from_prev_shot`. Dialogue shots are
 timed **audio-first** (F4 — TTS before video, `duration_frames` from the
@@ -516,6 +570,12 @@ clip (record why in `qc`).
 
 ### P7 — Publish
 
+0. **Tier preflight (F9):** check `state.tier` — a `draft`-tier cut is
+   **never published as final** (512p/704p, no FLF2V, softer motion — it is
+   the pacing/continuity check, not the deliverable). Publishing requires a
+   `480p`/`720p` cut (480p upscaled to 1080p per the quality rules) or an
+   explicit owner decision recorded in `state.json` (e.g.
+   `tier_publish_override: "owner approved draft-tier publish, 2026-…"`).
 1. `media_fetch(host_path=<final cut>)` → lands in
    `/home/chuck/data/media/generated/pipeline/` (the approved publish root;
    basename collisions get a `_2` suffix — use the returned **`local_path`**
@@ -672,6 +732,11 @@ They persist state through `tools.bash` heredocs after every submit/completion.
 ## Verification plan
 
 - **Dry run:** 3-shot test film (`ltxv2b` drafts) through P0–P7.
+- **Tier run (F9):** a short piece (30–60 s) at `draft` tier end-to-end
+  (hero submits carry `ltxv2b` + the tier's dims/frames; production in
+  minutes) and at `480p` (hero submits carry `wan14b` 832×480 81f); confirm
+  `state.tier` is set from P0 and the P7 preflight blocks publishing the
+  draft-tier cut.
 - **Film project run (2026-11-27):** a `media-storyboard`-approved 4-shot
   project through F1–F8: `media_project_get` (gate check) → keyframe
   refreshes → `media_animatic` (user review) → `ltxv2b` draft on the
