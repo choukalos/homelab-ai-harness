@@ -61,7 +61,7 @@ endpoints are on `matrix:8189` (LAN-only).
 | `media_project_create(slug, title?)` | film project store (sync) | `POST /projects` | `{slug, project (abs dir), status: 'draft', nas_sync}` — slug `^[a-z0-9_]{1,64}$` (400 otherwise; 409 exists) |
 | `media_project_list()` | film project store (sync) | `GET /projects` | `{projects: [{slug, title, status, updated, nas_pending}], root, nas_root}` — slug recovery after a session reset |
 | `media_project_get(slug)` | film project store (sync) | `GET /projects/{slug}` | full state (404 unknown): `{slug, title, status ('draft' → 'storyboard_approved'), created, updated, approval {storyboard: ISO\|null, by, note}, nas_sync {last, ok, pending, files, reason?}, assets {path: {size, added}}, tree {bible, storyboard, production}, takes}` — **project-first: the durable source of truth (F1); check `approval.storyboard` before rendering (F2)** |
-| `media_project_asset(slug, path, file)` | film project store (sync) | `POST /projects/{slug}/assets` | register an asset (char sheet / env plate / keyframe / voice ref / script / `takes.json`): `path` project-relative (400 on `..`/absolute), `file` = staging file or GPU-host `media_jobs` path (auto-fetched) → `{path (abs), size, location}` |
+| `media_project_asset(slug, path, file)` | film project store (sync) | `POST /projects/{slug}/assets` | register an asset (char sheet / env plate / keyframe / voice ref / script / `takes.json`): `path` project-relative (400 on `..`/absolute), `file` = staging file or GPU-host `media_jobs` path (auto-fetched) → `{path (abs), size, location}` — **root `takes.json` + `state.json` are kind-agnostic** (allowed for every kind, matrix deploy 2026-12-04); all other paths stay under the per-kind prefix rules |
 | `media_project_shotplan(slug, shotplan?)` | film project store (sync) | `POST`/`GET /projects/{slug}/shotplan` | two-tier shotplan (Scene → Beats → Micro-shots) — pure pass-through; omitted → GET (404 when none saved) + `saved` + `schema_warnings`; given → save → `{shotplan (abs path), warnings}`; 400s carry the exact field errors (schema: `agents-skills/media-storyboard/references/shotplan-schema.md`) |
 | `media_project_storyboard_pages(slug, per_page=6, page_size='640x360')` | film project store (sync — ffmpeg-only, NOT a pipeline job) | `POST /projects/{slug}/storyboard_pages` | render the shotplan's keyframes into labeled review grid pages (missing keyframes → placeholder cells); `per_page` 1..24, `page_size` WxH (64..2048 each) → `{pages: [abs page_NN.png], n_shots, n_pages, page_size, per_page}` |
 | `media_project_approve(slug, what='storyboard', note?)` | film project store (sync) | `POST /projects/{slug}/approve` | the review/approve gate (idempotent; v1: `what='storyboard'` only, 400 otherwise) → `{slug, status, approval {storyboard: ISO, by, note}}` — **the anti-suck-atude gate (F2)** |
@@ -104,6 +104,17 @@ to `production/clips/<shot_id>_<take>.mp4`. The store's own auto-registration
 the MCP `media_generate_shot` tool** — the skill keeps the `takes` table in
 the state file (R1) and syncs the durable mirror via
 `media_project_asset(slug, "takes.json", <local file>)`.
+
+**Durable-record paths (matrix deploy 2026-12-04):** the project-root
+`takes.json` and `state.json` are registrable for **every** project kind
+(kind-agnostic — previously `film` only; kind `comic` 400'd with the
+per-kind prefix error, which is why the M1 comic smoke run's 104 job IDs
+had to be backfilled repo-durable). Re-registering either file is a
+full-file mirror (overwrite). Per-kind content-prefix rules are otherwise
+unchanged (a `bogus/x.png` registration for kind `comic` still 400s). The
+comic-book skill's F5-pattern convention (mirror the full `takes.json` +
+keep `state.json` in the store) is enforceable for comic projects from
+this change on.
 
 **Bundled LUTs (B2 grade):** `cinematic_teal_amber`, `warm_neutral`,
 `cool_noir` (33×33 .cubes under the pipeline's `luts/` — starting points,
