@@ -2,7 +2,7 @@
 
 - slug: tier2-creative-store-takes-all-kinds
 - date: 2026-11-30
-- status: open
+- status: applied
 - tier: 2
 - target user: chuck
 - source: M1 smoke-run closeout (2026-11-30) — `todo_creative_studio_closeout.md`
@@ -65,6 +65,32 @@ in-flight I2V jobs.
 - `agents-skills/media-film/references/pipeline-contract.md` (thor-side,
   after the change lands — document the kind-agnostic durable-record paths)
 
+## Applied (2026-12-04)
+- **Matrix change landed + verified live from thor (2026-12-04 ~02:07Z):**
+  the M1 failure case now passes — `media_project_asset(
+  static_saints_comic, takes.json, <backfill>)` → 200 `{path: ...
+  /media_projects/static_saints_comic/takes.json, size: 28166}` (kind
+  `comic` accepts the root `takes.json`). Regression: `bogus/x.json` for
+  kind `comic` → 400 with the same per-kind prefix error (characters,
+  art-direction, panels, pages, exports) — content-prefix rules
+  unchanged.
+- **Thor-side follow-ups closed (commit `0f285e3`):**
+  - M1 backfill registered into the store — the 104 job IDs (39 units,
+    cost totals $0.1188) are now NAS-durable: `media_project_sync` ok
+    (pending: false, 49 files); NAS copy at `/mnt/lego-media-store/
+    creative-studio/projects/static_saints_comic/takes.json` md5-matches
+    the repo backfill (`ecd4a4b4...`).
+  - `agents-skills/media-film/references/pipeline-contract.md` +
+    `mcp/servers/media/README.md` document the kind-agnostic
+    durable-record paths.
+  - Handoff doc removed after matrix completion (`docs/
+    matrix_creative_store_takes_all_kinds_handoff.md`).
+- The comic-book skill's Verification item (`state.json` + `takes.json`
+  registered in the project store) is now enforceable for comic projects.
+- DB row transitioned open -> accepted -> applied via `cli/proposals.sh`
+  (2026-12-04).
+
 ---
-_Drafted 2026-11-30 (pi, thor) from the M1 smoke-run closeout. Review with
-`cli/proposals.sh`; applying is a human decision._
+_Drafted 2026-11-30 (pi, thor) from the M1 smoke-run closeout. Applied
+2026-12-04 (matrix change verified live; thor-side follow-ups closed in
+commit `0f285e3`)._

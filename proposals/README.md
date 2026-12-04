@@ -76,19 +76,15 @@ refers to the reflection pipeline's own roles).
   reloaded on the Mac Studio, `/v1/models` + proxy chat completion verified
   200; capability probes run and `litellm/config.yml` flags updated to match,
   staged pending a litellm-proxy restart)
-- **tier2:** **1 open — `creative-store-takes-all-kinds` (2026-11-30, M1
-  smoke-run closeout): the project store auto-creates a root `takes.json`
-  for every kind but the per-kind asset validation rejects writing it for
-  `comic` (400: must be under characters/art-direction/panels/pages/
-  exports); film allows it. Allow the two durable-record paths (`takes.json`
-  + `state.json`) for all kinds — matrix-side change, restart when the GPU
-  queue is idle. Without it the new comic-book takes convention (commit
-  `dba886f`) is unenforceable for comics; M1's 104 job IDs were backfilled
-  repo-durable instead (`docs/creative-studio/m1-smoke-run-takes-backfill.
-  json`). Matrix handoff draft written 2026-12-04:
-  `docs/matrix_creative_store_takes_all_kinds_handoff.md` (corrects the
-  source location to `/home/chuck/homelab/media-pipeline/server.py` on
-  matrix).** (Earlier: `film-production-tier-param` applied 2026-12-04
+- **tier2:** **0 open — `creative-store-takes-all-kinds` applied 2026-12-04
+  (matrix change verified live from thor ~02:07Z): the project store now
+  accepts the root `takes.json` + `state.json` for every kind
+  (kind-agnostic; per-kind content-prefix rules unchanged — `bogus/x.json`
+  for kind `comic` still 400s with the prefix-list error). M1 backfill
+  registered: the 104 job IDs (39 units, $0.1188) are now NAS-durable (NAS
+  copy md5-verified); contract docs updated (commit `0f285e3`) — see
+  `archive/2026-11-30-tier2-creative-store-takes-all-kinds.md`.** (Earlier:
+  `film-production-tier-param` applied 2026-12-04
   (commit `12b248d`): media-film F9 production tier — `draft` (ltxv2b,
   ~8–18 s/shot) / `480p` (wan14b 832×480, ~10–12 min/shot) / `720p`
   (wan14b 1280×720, ~55 min/shot, current implicit default) — tier-driven
