@@ -2,7 +2,7 @@
 
 - slug: tier2-film-production-tier-param
 - date: 2026-11-30
-- status: open
+- status: applied
 - tier: 2
 - target user: chuck
 - source: M3 smoke-run timing (task #27, 2026-11-29/30) + chuck's question
@@ -58,7 +58,24 @@ skill docs.
 - Optionally `agents-skills/media-storyboard/SKILL.md` (draft-tier gate note:
   a draft-tier run still needs the storyboard approve gate before I2V spend)
 
+## Applied (2026-12-04)
+- **Implemented in homelab commit `12b248d`** (agents-skills: media-film
+  production-tier param): new F9 in `agents-skills/media-film/SKILL.md`
+  (tier table draft/480p/720p with per-tier model/dims/frames +
+  trade-offs, tier-driven P3 I2V, tighter draft QC budgets, P0 `tier`
+  state field, P7 publish-preflight guard against draft-as-final drift),
+  'Production tier substrate' section in
+  `agents-skills/media-film/references/pipeline-contract.md`, and the
+  draft-tier gate note in `agents-skills/media-storyboard/SKILL.md`.
+  Skill/docs only — no pipeline change (per the proposal: `/shots`
+  already takes per-shot model/dims/frames).
+- **Verified:** grep-verified F9 table + all cross-references in
+  SKILL.md; contract section present; storyboard gate note (line 40) +
+  S6 tier mention (line 229). Diff: 3 files, +112/-18.
+- DB row transitioned open -> accepted -> applied via `cli/proposals.sh`
+  (2026-12-04).
+
 ---
 _Drafted 2026-11-30 (pi, thor) from the M3 smoke run + chuck's
-improvement-suggestion request. Review with `cli/proposals.sh`; applying is
-a human decision._
+improvement-suggestion request. Applied 2026-12-04 (commit `12b248d`;
+chuck approved the closeout)._

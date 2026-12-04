@@ -55,7 +55,7 @@ Tier is a priority bucket, not a reflection-pipeline tier (the
 "Tier 1 propose-only / Tier 2 human applies" language in older footers
 refers to the reflection pipeline's own roles).
 
-## Current state (2026-12-01)
+## Current state (2026-12-04)
 
 - **tier1:** **0 open — `extract-frame-param-validation` applied
   2026-12-01: the pipeline `/extract_frame` submit-time validation is live
@@ -76,20 +76,7 @@ refers to the reflection pipeline's own roles).
   reloaded on the Mac Studio, `/v1/models` + proxy chat completion verified
   200; capability probes run and `litellm/config.yml` flags updated to match,
   staged pending a litellm-proxy restart)
-- **tier2:** **3 open — `reflection-kanban-capture` (2026-11-30, chuck's
-  question): the weekly reflection has no kanban input — add a fifth
-  best-effort capture (`_collect_kanban`: tasks state/stuck, task_events
-  friction logs + qa/deploy/merge, usage spend; heartbeats excluded) + a
-  `kanban:<card_id>` evidence-ref form; `ai_kanban` DB verified reachable
-  from the skill-runner container (same MySQL host, SELECT-only). **and
-  `film-production-tier-param` (2026-11-30, M3 smoke
-  run + chuck's speed question): a workflow-level production tier for
-  media-film F3 — `draft` (ltxv2b, ~8–18 s/shot) / `480p` (wan14b 832×480,
-  ~10–12 min/shot) / `720p` (wan14b 1280×720, ~55 min/shot, current implicit
-  default); the M3 13-hero pass took ~12 h serial at 720p for a 30–60 s
-  piece; `/shots` already takes per-shot model/dims/frames so this is
-  skill/orchestrator-level (no pipeline change) — smoke runs could run the
-  whole production at draft tier in minutes. **and `creative-store-takes-all-kinds` (2026-11-30, M1
+- **tier2:** **1 open — `creative-store-takes-all-kinds` (2026-11-30, M1
   smoke-run closeout): the project store auto-creates a root `takes.json`
   for every kind but the per-kind asset validation rejects writing it for
   `comic` (400: must be under characters/art-direction/panels/pages/
@@ -98,7 +85,24 @@ refers to the reflection pipeline's own roles).
   queue is idle. Without it the new comic-book takes convention (commit
   `dba886f`) is unenforceable for comics; M1's 104 job IDs were backfilled
   repo-durable instead (`docs/creative-studio/m1-smoke-run-takes-backfill.
-  json`).** (Earlier: kanban-remote-client-file-intake applied 2026-11-23:
+  json`). Matrix handoff draft written 2026-12-04:
+  `docs/matrix_creative_store_takes_all_kinds_handoff.md` (corrects the
+  source location to `/home/chuck/homelab/media-pipeline/server.py` on
+  matrix).** (Earlier: `film-production-tier-param` applied 2026-12-04
+  (commit `12b248d`): media-film F9 production tier — `draft` (ltxv2b,
+  ~8–18 s/shot) / `480p` (wan14b 832×480, ~10–12 min/shot) / `720p`
+  (wan14b 1280×720, ~55 min/shot, current implicit default) — tier-driven
+  P3 I2V, tighter draft QC budgets, P0 `tier` state field + P7
+  publish-preflight; skill/docs only (no pipeline change) — see
+  `archive/2026-11-30-tier2-film-production-tier-param.md`. Earlier:
+  `reflection-kanban-capture` applied 2026-12-04 (implementation already
+  committed 2026-12-01: `fc0d964` + `4addd93`): the weekly reflection now
+  has a fifth best-effort input (`_collect_kanban`: tasks state/stuck,
+  task_events friction logs + qa/deploy/merge, usage spend; heartbeats
+  excluded; `kanban:<card_id>` evidence-ref form; caps 20 tasks / 100
+  events) — 106/106 skill tests pass — see
+  `archive/2026-11-30-tier2-reflection-kanban-capture.md`. Earlier:
+  kanban-remote-client-file-intake applied 2026-11-23:
   durable per-project file store `/home/chuck/data/ai-kanban-files` → `/files`
   + `stage_file`/`stage_ref` intake (MCP + REST) + spec-path reachability
   preflight at `move_to_backlog`/`start_task`, so remote clients can author

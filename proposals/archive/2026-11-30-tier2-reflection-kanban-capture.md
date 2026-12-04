@@ -2,7 +2,7 @@
 
 - slug: tier2-reflection-kanban-capture
 - date: 2026-11-30
-- status: open
+- status: applied
 - tier: 2
 - target user: chuck
 - source: chuck's question (2026-11-30 session): "does the reflection
@@ -74,7 +74,24 @@ rows are excluded.
 - skill-runner container env (kanban DB credentials — ops step,
   `scripts/key-sync-check.sh` after the change)
 
+## Applied (2026-12-04)
+- **Implementation landed earlier than this closeout — committed
+  2026-12-01:** `fc0d964` (skills: harness_reflection kanban capture —
+  fifth input `_collect_kanban` reading `ai_kanban` SELECT-only,
+  heartbeat-excluded, best-effort with DB-down degradation to
+  'kanban: SKIPPED'; `kanban:<card_id>` evidence-ref form in the prompt
+  grammar) + `4addd93` (compose: skill-runner `KANBAN_DB_*` env
+  durable). Guardrail caps `max_kanban_tasks: 20` / `max_kanban_events:
+  100` in `skill.yml` (the proposal's values) and enforced in code.
+- **Verified 2026-12-04:** `python3 skills/harness_reflection/test_skill.py`
+  → PASS: 106 / FAIL: 0 (incl. `test_kanban_collect`,
+  `test_kanban_friction_patterns`, `test_kanban_db_down`,
+  `test_kanban_evidence_ref`).
+- DB row transitioned open -> accepted -> applied via `cli/proposals.sh`
+  (2026-12-04).
+
 ---
 _Drafted 2026-11-30 (pi, thor) from chuck's question + schema verification
-against the live `ai_kanban` DB. Review with `cli/proposals.sh`; applying is
-a human decision._
+against the live `ai_kanban` DB. Applied 2026-12-04 (implementation was
+already committed 2026-12-01 in `fc0d964` + `4addd93`; closeout verified
+against the live test suite)._
