@@ -176,13 +176,14 @@ line + plan status, per the M2 checklist above.
       - **Spend line** — task 28 attributable LLM: $10.2777 (task, 147 calls)
         + $2.4524 (qa, 53 calls) = **$12.7301** (owner chuck; matrix-coder;
         `creative_spend.py --slug static-saints-album --task 28`, run
-        2026-12-05). **GPU cost NOT verified from thor** — the ledger
-        (192.168.4.55:8189) refused connections and matrix has no key-auth
-        SSH from thor; re-run the report from matrix when reachable (the
-        ledger is durable). Portable copy staged on the workspace share:
-        `python3 /media-store/creative-studio/tools/creative_spend.py
-        --slug static_saints_album` on matrix (2026-12-05; the script now
-        degrades gracefully off thor — commit d260c98).
+        2026-12-05). **GPU recovered 2026-12-05** — the ledger was
+        thor-unreachable, so the portable `creative_spend.py` (NAS copy at
+        `/media-store/creative-studio/tools/`) was run on matrix itself:
+        **$0.0683 GPU** (13 jobs, all done — 5 music takes ACE-Step,
+        5 transcribe QC passes, 1 cover image; 621 s wall-time; report
+        archived at `projects/static-saints_album/
+        spend-report-2026-12-05.md`). **M4 attributable total:
+        $12.7984.**
 - [x] **After all four land** — DONE 2026-12-05: plan status flipped to
       smoke run complete (v12); `creative-studio` meta-skill BUILT
       (`agents-skills/creative-studio/SKILL.md` — intake, routing, handoff

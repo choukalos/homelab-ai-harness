@@ -10,8 +10,8 @@
   the creative-layer gaps are now codified: media-film final-QC gate,
   comic-book panel-variety gate, media-storyboard spine + continuity ledger
   + motion-source rule); M4 album task #28 DONE + closeout verified
-  (published + NAS library + $12.73 LLM attributable; GPU pending a matrix-
-  side report run); `creative-studio` meta-skill BUILT
+  (published + NAS library + $12.80 attributable — $12.73 LLM + $0.0683
+  GPU, matrix-side report run 2026-12-05); `creative-studio` meta-skill BUILT
   (agents-skills/creative-studio — P5 orchestration layer: intake, routing,
   handoff contract, quality gates, dashboard, spend wrap). All evidence in
   smoke-run-closeout.md — the checklist is CLOSED.
@@ -51,8 +51,9 @@
   narrative spine + continuity ledger + motion-source rule (2026-12-05));
   M4 album task #28 DONE + closeout verified (2026-12-05 — concept gate
   exercised, album + cover published at choukalos.com/files/smoke-test/
-  album/ + blog post, NAS store + music library, $12.73 attributable LLM;
-  GPU cost pending a matrix-side ledger run);
+  album/ + blog post, NAS store + music library, $12.7984 attributable
+  ($12.7301 LLM + $0.0683 GPU — GPU recovered from matrix with the
+  portable creative_spend.py, 2026-12-05);
   superseded Phase-1 ideas #40/#42 stay in the icebox; **closeout
   checklist: `smoke-run-closeout.md`** (all four milestones
   verified — the checklist is CLOSED));
