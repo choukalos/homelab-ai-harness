@@ -1,3 +1,41 @@
+# PROPOSED 2026-12-05 — CF-524 image guardrail LIVE (proposals/2026-12-05-tier1-cf524-image-guardrail-live.md).
+# Supersedes the 2026-12-04 attempt (config.broken), which was rolled back after
+# the proxy died at startup with ModuleNotFoundError — homelab_guardrails.py was
+# not yet mounted (compose.ai-core.yml volume added 2026-12-04; the running
+# container now carries the mount — verified 2026-12-05).
+#
+# Changes vs the live config (litellm/backups/config.yml.2026-12-05T154629Z.bak):
+#   1. litellm_settings.callbacks: + homelab_guardrails.cf_guard — rejects chat
+#      completions with >5 images (or >15 MB image payload) with an actionable
+#      400 BEFORE any model. A >5-image turn 524s on Cloudflare's 120 s origin
+#      read timeout (llm.choukalos.com, non-Enterprise — not configurable) AND
+#      poisons the session: the images persist in the conversation context, so
+#      EVERY later turn re-prefills them and 524s too. The 400 tells the agent
+#      to batch at <=5 or use the mcp_vision tools (which batch at <=5 and
+#      reach the proxy on Docker-internal). Model-agnostic by design: the cap
+#      is on the REQUEST, not the model — it holds for every vision model in
+#      the harness (matrix-coder, matrix-coder-fast, studio-inkling-mini,
+#      matrix-copywriter, any future VLM), including untagged ones.
+#      Module loads from /app/homelab_guardrails.py (file-mounted by
+#      compose.ai-core.yml; entry names the INSTANCE cf_guard, not the class).
+#      Pure counting logic is host-unit-tested (tests/test_homelab_guardrails.py,
+#      17 tests) and the module import is verified in-container by
+#      scripts/litellm-config-apply.sh BEFORE the swap.
+#   2. request_timeout -> timeout on the four chat models (same values: 110 s
+#      agent-facing, 180 s matrix-copywriter for Ollama's ~46 s cold load).
+#      `timeout` is the canonical, higher-precedence deployment key in
+#      v1.104.0 (router._get_timeout: caller > litellm_params.timeout >
+#      litellm_params.request_timeout > router settings); `request_timeout`
+#      only works as a fallback. Any remaining turn >110 s gets a clean proxy
+#      error instead of a CF 524 at 120 s (session survives, agent can
+#      retry/split). num_retries: 0 on the matrix twins so a timed-out attempt
+#      doesn't stretch the deadline (router-level fallbacks still fire on
+#      first failure — the repo idiom).
+#
+# Apply: scripts/litellm-config-apply.sh (backup + validate + atomic swap +
+# restart + wait + verify; prints the rollback command on failure).
+# Rollback: scripts/litellm-config-rollback.sh (restore backup + restart + verify).
+#
 # APPLIED 2026-11-21 — mcp_kanban registration (proposals/2026-11-21-tier2-mcp-kanban.md).
 # The `mcp_kanban` entry under mcp_servers (14th server; transport: http —
 # streamable HTTP, unlike the SSE servers) is live; proxy restarted manually
@@ -18,10 +56,6 @@
 # (Inkling-2-Mini-oQ4e-mtp; OMLX upgrade now key-gated — api_key ${OMLX_API_KEY}
 # from .env). Capability flags re-probed live 2026-11-26: tool calls, json_schema,
 # vision (VLM), native reasoning — all work. Same recreate command to take effect.
-#
-# Updated timeout handling (request_timeout: 110 + num_retries: 0 on fast/vision
-# routes) to fail cleanly before a 120 s gateway/Cloudflare timeout. Removed the
-# unverified `homelab_guardrails.cf_guard` callback entry that could block proxy startup.
 model_list:
   # -- Inkling-2-Mini via OMLX on Mac Studio M1 (Backup LLM) ----------------
   - model_name: studio-inkling-mini
@@ -42,7 +76,9 @@ model_list:
       api_base: http://macstudio:8000/v1
       api_key: "os.environ/OMLX_API_KEY"
       num_retries: 0
-      request_timeout: 110
+      # CF-524 budget (2026-12-05, was request_timeout 2026-12-04): fail at
+      # 110 s with a clean proxy error instead of Cloudflare 524-ing at 120 s.
+      timeout: 110
 
   # ── Qwen3.6-27B via vLLM (port 8000) ─────────────────────────────
   - model_name: matrix-coder
@@ -65,7 +101,10 @@ model_list:
       api_base: http://matrix:8000/v1
       api_key: "unused"
       num_retries: 0
-      request_timeout: 110
+      # CF-524 budget (2026-12-05): 110 s deadline — clean proxy error before
+      # CF's 120 s 524. num_retries 0: a timed-out attempt must not stretch the
+      # deadline; the router-level fallback below still fires on first failure.
+      timeout: 110
 
   # ── Qwen3.6-27B, thinking OFF — fast mode for straightforward tasks ──
   - model_name: matrix-coder-fast
@@ -88,7 +127,8 @@ model_list:
       api_base: http://matrix:8000/v1
       api_key: "unused"
       num_retries: 0
-      request_timeout: 110
+      # CF-524 budget (2026-12-05): same 110 s deadline as matrix-coder.
+      timeout: 110
       extra_body:
         chat_template_kwargs:
           enable_thinking: false
@@ -103,7 +143,11 @@ model_list:
       model: ollama/gemma4:31b
       api_base: http://matrix:11434
       api_key: "unused"
-      request_timeout: 180
+      # 180 s (was the pre-2026-12-05 request_timeout): Ollama's ~46 s
+      # on-demand model load after idle-unload needs headroom. CF's 120 s
+      # budget is per byte-gap: the first byte lands after the ~46 s load
+      # (< 120 s) and generation streams, so this stays 524-safe.
+      timeout: 180
 
   # ── Nomic embed-text — mcp_knowledge ──
   - model_name: embeddings
@@ -149,6 +193,12 @@ general_settings:
 litellm_settings:
   callbacks:
     - prometheus
+    # CF-524 budget guardrail (2026-12-05): rejects >5-image / >15 MB-image
+    # chat completions with an actionable 400 before they reach any model.
+    # Loads homelab_guardrails.py from the config dir (/app) — file-mounted
+    # by compose.ai-core.yml; entry names the INSTANCE (cf_guard), not the
+    # class. Model-agnostic: applies to every vision model in the harness.
+    - homelab_guardrails.cf_guard
   require_auth_for_metrics_endpoint: false
 
 router_settings:
@@ -243,4 +293,3 @@ mcp_servers:
     extra_headers:
       - Authorization
     timeout: 7200
-

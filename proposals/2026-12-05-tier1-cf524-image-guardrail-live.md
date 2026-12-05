@@ -2,8 +2,17 @@
 
 - slug: tier1-cf524-image-guardrail-live
 - date: 2026-12-05
-- status: open
+- status: applied
 - tier: 1
+- applied: 2026-12-05 16:08 UTC — `scripts/litellm-config-apply.sh` first
+  try: baseline healthy → snapshot `litellm/backups/config.yml.2026-12-05T160730Z.bak`
+  → pre-validate (YAML 6 models/15 mcp servers, in-container guardrail
+  import, mount) → atomic swap → compose force-recreate → healthy in ~28 s
+  → md5 host==container (71985aed2bd9d7bc40dc61a91d3c4774) → /v1/models
+  complete, matrix-coder text 200, **6-image request rejected 400
+  (guardrail live)**. Full log: `litellm/backups/apply-2026-12-05T160730Z.log`
+  (timestamped at run start). Rollback (not needed):
+  `scripts/litellm-config-rollback.sh litellm/backups/config.yml.2026-12-05T160730Z.bak`
 - target user: chuck
 - source: chuck request 2026-12-05 (agents calling for >5 images at once →
   session crashes) + the 2026-12-04 attempt (`litellm/config.broken`, rolled
@@ -169,7 +178,8 @@
 - `scripts/litellm-config-rollback.sh` (new)
 - `litellm/homelab_guardrails.py` (unchanged — already tested; commit it)
 - `litellm/config.broken` (housekeeping: superseded by
-  `config.proposed.yml` — archive or delete at apply time)
+  `config.proposed.yml` — retained in git as the 2026-12-04 incident
+  record; referenced by the reconstructed archive proposal)
 
 ## Housekeeping (gaps found 2026-12-05)
 

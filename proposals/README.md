@@ -57,17 +57,23 @@ refers to the reflection pipeline's own roles).
 
 ## Current state (2026-12-04)
 
-- **tier1:** **1 open — `cf524-image-guardrail-live` (2026-12-05): re-apply
-  the CF-524 guardrail (`homelab_guardrails.cf_guard` — >5-image / >15 MB
-  chat completions get an actionable 400 before any model) + the `timeout`
-  key fix, with safe apply/rollback tooling (`scripts/litellm-config-apply.sh`
-  / `scripts/litellm-config-rollback.sh` — baseline → snapshot → pre-validate
-  → atomic swap → **force recreate** (plain restart doesn't re-init the
-  DB-backed model state; operator-verified) → wait → verify). Apply pending
-  chuck's go-ahead. 2026-12-05 housekeeping: the missing 12-04 proposal
-  `cf524-image-cap-and-deadline` (referenced from `config.broken`'s header
-  but never committed, no DB row) closed as **applied** per chuck — archive
-  file reconstructed + DB row inserted (tipcalc precedent, 2026-11-24).**
+- **tier1:** **0 open — `cf524-image-guardrail-live` applied 2026-12-05
+  (16:08 UTC, first try): the CF-524 guardrail is LIVE on the litellm-proxy
+  — chat completions with >5 images or >15 MB image payload get an actionable
+  400 before any model (batch ≤5 or use mcp_vision, which batches at ≤5 on
+  Docker-internal); `timeout: 110/180` canonical key. Applied via
+  `scripts/litellm-config-apply.sh` (baseline → snapshot → pre-validate →
+  atomic swap → **compose force-recreate** — plain restart doesn't re-init
+  the DB-backed model state, operator-verified → wait → verify: healthy ~28 s,
+  md5 host==container, /v1/models complete, text 200, 6-image request 400).
+  Rollback: `scripts/litellm-config-rollback.sh` (backup
+  `litellm/backups/config.yml.2026-12-05T160730Z.bak`). 2026-12-05
+  housekeeping: the missing 12-04 proposal `cf524-image-cap-and-deadline`
+  (referenced from `config.broken`'s header but never committed, no DB row)
+  closed as **applied** per chuck — archive file reconstructed + DB row
+  inserted (tipcalc precedent, 2026-11-24). Matrix (192.168.4.55) work:
+  none required — guardrail + timeout live entirely in the thor proxy; one
+  verification item (media-pipeline LLM calls) in the proposal.**
   (Earlier: `extract-frame-param-validation` applied
   2026-12-01: the pipeline `/extract_frame` submit-time validation is live
   on matrix (branch `extract-frame-submit-validation` 814a80e, image
