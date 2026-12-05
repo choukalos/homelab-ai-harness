@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Homelab LiteLLM proxy guardrails — Cloudflare 524 budget enforcement.
+"""Homelab LiteLLM proxy guardrails — CF-524 budget + request normalization.
 
 Loaded by the LiteLLM proxy (v1.104.0) via `litellm_settings.callbacks`:
 
@@ -7,6 +7,7 @@ Loaded by the LiteLLM proxy (v1.104.0) via `litellm_settings.callbacks`:
       callbacks:
         - prometheus
         - homelab_guardrails.cf_guard
+        - homelab_guardrails.reasoning_guard
 
 `get_instance_fn` resolves the dotted entry against the config file's
 directory: config is mounted at /app/config.yaml, so this file must be
@@ -47,12 +48,33 @@ The matching half of the 524 fix is the per-deployment `timeout: 110`
 in config.yml: any remaining turn that runs >110 s gets a clean proxy
 error instead of a CF 524 at 120 s.
 
+Second guardrail — reasoning_effort normalization (2026-12-05,
+proposals/2026-12-05-tier1-litellm-reasoning-effort-normalize.md):
+
+The vLLM serving Qwen3.6-27B on matrix ("qwen38-27b", behind the
+proxy as matrix-coder / matrix-coder-fast) runs a Qwen4 chat template
+whose reasoning-effort vocabulary is none / low / high / xhigh — it
+rejects `medium` and `minimal` with a 400 ("unsupported Qwen4
+reasoning_effort"), and the literal `off` fails even earlier at vLLM's
+request deserializer (probed 2026-12-05, direct against matrix:8000).
+Clients that send `medium` (the common default) got a hard 400 — and,
+worse, the router fallback silently answered from studio-inkling-mini,
+so the session ran on the WRONG model without anyone noticing.
+
+`reasoning_guard` rewrites the known-bad values before the request
+leaves the proxy: medium→high, minimal→low, off→none. Everything else
+(none/low/high/xhigh, or no reasoning_effort at all) passes through
+untouched. Scoped to the vLLM qwen38-27b deployments only
+(HOMELAB_QWEN_VLLM_MODELS, default matrix-coder,matrix-coder-fast) —
+the OMLX/Ollama backends accept other vocabularies and are left alone.
+
 Invariants:
   - mcp_vision's VISION_MAX_IMAGES must stay <= HOMELAB_MAX_IMAGES_PER_REQUEST
     (its internal calls go through this proxy too, on Docker-internal).
-  - The counting logic lives in pure functions (_count_image_parts,
-    _payload_bytes, _rejection_message) with no litellm imports, so it
-    is unit-testable on the host (tests/test_homelab_guardrails.py).
+  - The counting/normalizing logic lives in pure functions
+    (_count_image_parts, _payload_bytes, _rejection_message,
+    _normalize_reasoning_effort) with no litellm imports, so it is
+    unit-testable on the host (tests/test_homelab_guardrails.py).
 """
 
 from __future__ import annotations
@@ -73,6 +95,30 @@ MAX_IMAGES: int = int(os.environ.get("HOMELAB_MAX_IMAGES_PER_REQUEST", "5"))
 # even within the image-count cap.
 MAX_IMAGE_PAYLOAD_BYTES: int = int(
     os.environ.get("HOMELAB_MAX_IMAGE_PAYLOAD_BYTES", str(15 * 1024 * 1024)))
+# Model names (as the client knows them — the config model_name, not the
+# upstream id) whose deployments run on matrix's vLLM with the Qwen4
+# chat template. Only these get reasoning_effort normalization; the
+# OMLX (studio-*) and Ollama (matrix-copywriter, *) backends accept
+# other vocabularies and are left untouched.
+QWEN_VLLM_MODELS: frozenset = frozenset(
+    m.strip() for m in os.environ.get(
+        "HOMELAB_QWEN_VLLM_MODELS",
+        "matrix-coder,matrix-coder-fast").split(",") if m.strip())
+# Reasoning-effort values the Qwen4 template + vLLM deserializer accept
+# (probed 2026-12-05: none/low/high/xhigh → 200; medium/minimal → 400
+# template error; "off" → 400 deserializer error). Anything the client
+# sends that maps onto one of the known-bad values gets rewritten.
+QWEN_EFFORT_REMAP: dict = {"medium": "high", "minimal": "low", "off": "none"}
+# Deployments whose litellm_params disable thinking via
+# extra_body.chat_template_kwargs.enable_thinking=false. Upstream REJECTS
+# ANY reasoning_effort there ("conflicting Qwen4 thinking settings", probed
+# 2026-12-05 — even high/low); only "none" (or omitting it) is accepted.
+# So for these, every effort value normalizes to "none" — which matches
+# the deployment's semantics anyway (thinking off).
+QWEN_THINKING_OFF_MODELS: frozenset = frozenset(
+    m.strip() for m in os.environ.get(
+        "HOMELAB_QWEN_THINKING_OFF_MODELS",
+        "matrix-coder-fast").split(",") if m.strip())
 
 _IMAGE_PART_TYPES = frozenset({"image_url", "input_image", "image"})
 _DATA_URL_RE = re.compile(r"^data:[^;]*;base64,(.+)$", re.S)
@@ -146,6 +192,29 @@ def _count_image_parts(messages) -> tuple[int, int]:
     return n_images, n_bytes
 
 
+def _normalize_reasoning_effort(value, thinking_off: bool = False) -> str | None:
+    """Map a reasoning_effort to what the matrix vLLM (Qwen4 template)
+    accepts, or None when no rewrite is needed.
+
+    thinking_off deployments (enable_thinking=false via extra_body):
+    ANY effort value conflicts upstream — everything normalizes to
+    "none" (which the template accepts and which matches the deployment's
+    thinking-off semantics).
+
+    Thinking-on deployments: known-bad values remap per QWEN_EFFORT_REMAP
+    (medium→high, minimal→low, off→none); supported values
+    (none/low/high/xhigh), unknown values, and non-strings pass through
+    untouched so a genuinely new upstream vocabulary is never silently
+    altered.
+    """
+    if not isinstance(value, str):
+        return None
+    v = value.strip().lower()
+    if thinking_off:
+        return None if v == "none" else "none"
+    return QWEN_EFFORT_REMAP.get(v)
+
+
 def _rejection_message(n_images: int, n_bytes: int) -> str | None:
     """Build the 400 message for an oversized request, else None."""
     if n_images > MAX_IMAGES:
@@ -217,3 +286,46 @@ class CF524Guard(CustomLogger):
 
 
 cf_guard = CF524Guard()
+
+
+class ReasoningEffortGuard(CustomLogger):
+    """Rewrite reasoning_effort values the matrix vLLM (Qwen4 template)
+    rejects into an accepted value, BEFORE the router turns the resulting
+    400 into a silent fallback to a different model (or a hard error when
+    the model group has no fallback).
+
+    matrix-coder (qwen38-27b, thinking on) accepts only
+    none/low/high/xhigh; `medium` (the common client default), `minimal`
+    and `off` all 400. Remap: medium→high, minimal→low, off→none.
+    matrix-coder-fast runs the same model with enable_thinking=false, where
+    ANY effort conflicts upstream — every value normalizes to none.
+    Scoped by model name (QWEN_VLLM_MODELS) — other backends keep their
+    own vocabularies.
+    """
+
+    # This callback inspects/rewrites request parameters.
+    enforces_request_content = True
+
+    async def async_pre_call_hook(self, user_api_key_dict, cache, data, call_type):
+        if not isinstance(data, dict):
+            return None
+        model = str(data.get("model") or "")
+        if model not in QWEN_VLLM_MODELS:
+            return None
+        effort = data.get("reasoning_effort")
+        if effort is None:
+            return None
+        thinking_off = model in QWEN_THINKING_OFF_MODELS
+        mapped = _normalize_reasoning_effort(effort, thinking_off=thinking_off)
+        if mapped is None:
+            return None
+        logger.warning(
+            "reasoning-effort-guard: rewriting reasoning_effort %r -> %r "
+            "(model=%s%s)", effort, mapped, model,
+            "; thinking-off deployment: any effort conflicts upstream" if thinking_off
+            else "; matrix vLLM Qwen4 template accepts none/low/high/xhigh only")
+        data["reasoning_effort"] = mapped
+        return data
+
+
+reasoning_guard = ReasoningEffortGuard()

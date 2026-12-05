@@ -1,3 +1,19 @@
+# PROPOSED 2026-12-05 (2nd) — reasoning_effort normalization guard
+# (proposals/2026-12-05-tier1-litellm-reasoning-effort-normalize.md).
+# Delta vs the live config: + homelab_guardrails.reasoning_guard in
+# litellm_settings.callbacks — a module change (homelab_guardrails.py is
+# file-mounted; the new callback INSTANCE lives in it). Rewrites
+# reasoning_effort before it reaches matrix's vLLM (Qwen4 template):
+#   - matrix-coder (thinking on): medium→high, minimal→low, off→none
+#     (upstream 400s on medium/minimal; vLLM's deserializer rejects "off").
+#   - matrix-coder-fast (enable_thinking=false): ANY effort → none
+#     (upstream rejects effort+thinking-off as "conflicting settings" —
+#     probed 2026-12-05).
+# Without this, a medium-effort request 400s AND the router silently
+# falls back to studio-inkling-mini (wrong model, invisible unless the
+# fallback also fails — which is how the matrix 400s surfaced).
+# Apply: scripts/litellm-config-apply.sh (same runbook as below).
+#
 # PROPOSED 2026-12-05 — CF-524 image guardrail LIVE (proposals/2026-12-05-tier1-cf524-image-guardrail-live.md).
 # Supersedes the 2026-12-04 attempt (config.broken), which was rolled back after
 # the proxy died at startup with ModuleNotFoundError — homelab_guardrails.py was
@@ -199,6 +215,17 @@ litellm_settings:
     # by compose.ai-core.yml; entry names the INSTANCE (cf_guard), not the
     # class. Model-agnostic: applies to every vision model in the harness.
     - homelab_guardrails.cf_guard
+    # reasoning_effort normalization (2026-12-05, 2nd proposal): matrix's
+    # vLLM (Qwen4 template, qwen38-27b behind matrix-coder / -fast)
+    # accepts only none/low/high/xhigh — clients sending medium/minimal/off
+    # got a 400 and a SILENT router fallback to studio-inkling-mini (or a
+    # hard 400 on -fast, which has no fallback). This guard rewrites
+    # medium→high / minimal→low / off→none on matrix-coder, and any effort
+    # →none on matrix-coder-fast (thinking-off: effort conflicts upstream).
+    # Scoped by model name (HOMELAB_QWEN_VLLM_MODELS / _THINKING_OFF_MODELS);
+    # OMLX/Ollama backends untouched. Unit-tested (31 tests in
+    # tests/test_homelab_guardrails.py).
+    - homelab_guardrails.reasoning_guard
   require_auth_for_metrics_endpoint: false
 
 router_settings:
