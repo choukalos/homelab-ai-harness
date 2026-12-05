@@ -1,0 +1,189 @@
+{
+ "meta": {
+  "tag": "gpu-subset-20261205",
+  "as_of": "2026-12-05T22:04:22+00:00",
+  "key": "LITELLM_KEY_INTERNAL",
+  "queue": "0 running, 0 queued",
+  "skipped_gpu_reason": null,
+  "challenges_file_version": 1,
+  "file": "20261205-220422-gpu-subset-20261205.json",
+  "cost_basis": "rates unavailable \u2014 costs null",
+  "model_max_token_floors": {
+   "matrix-copywriter": 8000,
+   "matrix-coder": 4000
+  }
+ },
+ "challenges": [
+  {
+   "id": "v01-portrait-spec",
+   "category": "visual",
+   "model": "images",
+   "checks": [
+    {
+     "name": "job_done",
+     "pass": true,
+     "detail": "job status=done"
+    }
+   ],
+   "status": "pass",
+   "job_id": "afa3eb235500",
+   "wall_time_s": 0.0,
+   "cost_usd": 0.0,
+   "job_status": "done",
+   "job_error": null
+  },
+  {
+   "id": "v02-gritty90s-style",
+   "category": "visual",
+   "model": "images",
+   "checks": [
+    {
+     "name": "job_done",
+     "pass": true,
+     "detail": "job status=done"
+    }
+   ],
+   "status": "pass",
+   "job_id": "06db7c5803e2",
+   "wall_time_s": 0.0,
+   "cost_usd": 0.0,
+   "job_status": "done",
+   "job_error": null
+  },
+  {
+   "id": "v03-character-sheet",
+   "category": "visual",
+   "model": "images",
+   "checks": [
+    {
+     "name": "job_done",
+     "pass": true,
+     "detail": "job status=done"
+    }
+   ],
+   "status": "pass",
+   "job_id": "0fbe847fd020",
+   "wall_time_s": 0.0,
+   "cost_usd": 0.0,
+   "job_status": "done",
+   "job_error": null
+  },
+  {
+   "id": "v04-character-consistency",
+   "category": "visual",
+   "model": "images",
+   "checks": [
+    {
+     "name": "job_done",
+     "pass": true,
+     "detail": "job status=done"
+    }
+   ],
+   "status": "pass",
+   "job_id": "347c7f6b694f",
+   "wall_time_s": 0.0,
+   "cost_usd": 0.0,
+   "job_status": "done",
+   "job_error": null
+  },
+  {
+   "id": "m01-noir-jazz",
+   "category": "music",
+   "model": "music",
+   "checks": [
+    {
+     "name": "job_done",
+     "pass": false,
+     "detail": "job status=error error=RuntimeError: worker failed: Traceback (most recent call last):\n  File \"/comfy/mnt/media_workers/acestep_worker.py\", line 152, in <module>\n    main()\n  File \"/comfy/mnt/media_workers/acestep_worker.py\", line 138, in main\n    raise RuntimeError(f\"generation failed: {json.dumps(item)[:1000]}\")\nRuntimeError: generation failed: {\"task_id\": \"14367f9e-f2e9-4927-a2e2-82bc38456985\", \"result\": \"[{\\\"file\\\": \\\"\\\", \\\"wave\\\": \\\"\\\", \\\"status\\\": 2, \\\"create_time\\\": 1796508483, \\\"env\\\": \\\"development\\\", \\\"progress\\\": 0.0, \\\"stage\\\": \\\"failed\\\"}]\", \"status\": 2, \"progress_text\": \"22:08:23 | WARNING | vLLM disabled due to insufficient free VRAM (total=23.43GB, free=1.56GB, need>=2.0GB free) \\u2014 falling back to PyTorch backend\"}\n"
+    }
+   ],
+   "status": "fail",
+   "job_id": "1220872a06dc",
+   "wall_time_s": 0.0,
+   "cost_usd": 0.0,
+   "job_status": "error",
+   "job_error": "RuntimeError: worker failed: Traceback (most recent call last):\n  File \"/comfy/mnt/media_workers/acestep_worker.py\", line 152, in <module>\n    main()\n  File \"/comfy/mnt/media_workers/acestep_worker.py\", line 138, in main\n    raise RuntimeError(f\"generation failed: {json.dumps(item)[:1000]}\")\nRuntimeError: generation failed: {\"task_id\": \"14367f9e-f2e9-4927-a2e2-82bc38456985\", \"result\": \"[{\\\"file\\\": \\\"\\\", \\\"wave\\\": \\\"\\\", \\\"status\\\": 2, \\\"create_time\\\": 1796508483, \\\"env\\\": \\\"development\\\", \\\"progress\\\": 0.0, \\\"stage\\\": \\\"failed\\\"}]\", \"status\": 2, \"progress_text\": \"22:08:23 | WARNING | vLLM disabled due to insufficient free VRAM (total=23.43GB, free=1.56GB, need>=2.0GB free) \\u2014 falling back to PyTorch backend\"}\n"
+  },
+  {
+   "id": "m02-synthwave",
+   "category": "music",
+   "model": "music",
+   "checks": [
+    {
+     "name": "job_done",
+     "pass": false,
+     "detail": "job status=error error=RuntimeError: worker failed: Traceback (most recent call last):\n  File \"/comfy/mnt/media_workers/acestep_worker.py\", line 152, in <module>\n    main()\n  File \"/comfy/mnt/media_workers/acestep_worker.py\", line 138, in main\n    raise RuntimeError(f\"generation failed: {json.dumps(item)[:1000]}\")\nRuntimeError: generation failed: {\"task_id\": \"812ba321-2fc6-4bd9-a275-3bb255f9bc29\", \"result\": \"[{\\\"file\\\": \\\"\\\", \\\"wave\\\": \\\"\\\", \\\"status\\\": 2, \\\"create_time\\\": 1796508518, \\\"env\\\": \\\"development\\\", \\\"progress\\\": 0.0, \\\"stage\\\": \\\"failed\\\"}]\", \"status\": 2, \"progress_text\": \"22:08:51 | WARNING | vLLM disabled due to insufficient free VRAM (total=23.43GB, free=1.56GB, need>=2.0GB free) \\u2014 falling back to PyTorch backend\"}\n"
+    }
+   ],
+   "status": "fail",
+   "job_id": "d9e10798f991",
+   "wall_time_s": 0.0,
+   "cost_usd": 0.0,
+   "job_status": "error",
+   "job_error": "RuntimeError: worker failed: Traceback (most recent call last):\n  File \"/comfy/mnt/media_workers/acestep_worker.py\", line 152, in <module>\n    main()\n  File \"/comfy/mnt/media_workers/acestep_worker.py\", line 138, in main\n    raise RuntimeError(f\"generation failed: {json.dumps(item)[:1000]}\")\nRuntimeError: generation failed: {\"task_id\": \"812ba321-2fc6-4bd9-a275-3bb255f9bc29\", \"result\": \"[{\\\"file\\\": \\\"\\\", \\\"wave\\\": \\\"\\\", \\\"status\\\": 2, \\\"create_time\\\": 1796508518, \\\"env\\\": \\\"development\\\", \\\"progress\\\": 0.0, \\\"stage\\\": \\\"failed\\\"}]\", \"status\": 2, \"progress_text\": \"22:08:51 | WARNING | vLLM disabled due to insufficient free VRAM (total=23.43GB, free=1.56GB, need>=2.0GB free) \\u2014 falling back to PyTorch backend\"}\n"
+  }
+ ],
+ "summary": {
+  "by_category": {
+   "visual": {
+    "pass": 4,
+    "fail": 0,
+    "error": 0,
+    "skip": 0
+   },
+   "music": {
+    "pass": 0,
+    "fail": 2,
+    "error": 0,
+    "skip": 0
+   }
+  },
+  "total_cost_usd": 0.0,
+  "llm_cost_usd": 0,
+  "gpu_cost_usd": 0.0,
+  "cost_unknown_llm": 0,
+  "total_wall_s": 0.0
+ },
+ "diff": {
+  "prev_file": "20261129-185124-baseline.json",
+  "prev_tag": "baseline",
+  "rows": [
+   {
+    "id": "v01-portrait-spec",
+    "prev": "skip",
+    "now": "pass",
+    "cost_delta": null
+   },
+   {
+    "id": "v02-gritty90s-style",
+    "prev": "skip",
+    "now": "pass",
+    "cost_delta": null
+   },
+   {
+    "id": "v03-character-sheet",
+    "prev": "skip",
+    "now": "pass",
+    "cost_delta": null
+   },
+   {
+    "id": "v04-character-consistency",
+    "prev": "skip",
+    "now": "pass",
+    "cost_delta": null
+   },
+   {
+    "id": "m01-noir-jazz",
+    "prev": "skip",
+    "now": "fail",
+    "cost_delta": null
+   },
+   {
+    "id": "m02-synthwave",
+    "prev": "skip",
+    "now": "fail",
+    "cost_delta": null
+   }
+  ]
+ }
+}

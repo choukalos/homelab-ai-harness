@@ -1,0 +1,87 @@
+{
+ "meta": {
+  "tag": "gpu-music-retry-20261205",
+  "as_of": "2026-12-05T22:10:13+00:00",
+  "key": "LITELLM_KEY_INTERNAL",
+  "queue": "0 running, 0 queued",
+  "skipped_gpu_reason": null,
+  "challenges_file_version": 1,
+  "file": "20261205-221013-gpu-music-retry-20261205.json",
+  "cost_basis": "rates unavailable \u2014 costs null",
+  "model_max_token_floors": {
+   "matrix-copywriter": 8000,
+   "matrix-coder": 4000
+  }
+ },
+ "challenges": [
+  {
+   "id": "m01-noir-jazz",
+   "category": "music",
+   "model": "music",
+   "checks": [
+    {
+     "name": "job_done",
+     "pass": false,
+     "detail": "job status=error error=RuntimeError: worker failed: Traceback (most recent call last):\n  File \"/comfy/mnt/media_workers/acestep_worker.py\", line 152, in <module>\n    main()\n  File \"/comfy/mnt/media_workers/acestep_worker.py\", line 138, in main\n    raise RuntimeError(f\"generation failed: {json.dumps(item)[:1000]}\")\nRuntimeError: generation failed: {\"task_id\": \"118bc6e9-b18c-4639-8c45-29dd8d92be63\", \"result\": \"[{\\\"file\\\": \\\"\\\", \\\"wave\\\": \\\"\\\", \\\"status\\\": 2, \\\"create_time\\\": 1796508618, \\\"env\\\": \\\"development\\\", \\\"progress\\\": 0.0, \\\"stage\\\": \\\"failed\\\"}]\", \"status\": 2, \"progress_text\": \"22:10:33 | WARNING | vLLM disabled due to insufficient free VRAM (total=23.43GB, free=1.56GB, need>=2.0GB free) \\u2014 falling back to PyTorch backend\"}\n"
+    }
+   ],
+   "status": "fail",
+   "job_id": "044338a2868f",
+   "wall_time_s": 0.0,
+   "cost_usd": 0.0,
+   "job_status": "error",
+   "job_error": "RuntimeError: worker failed: Traceback (most recent call last):\n  File \"/comfy/mnt/media_workers/acestep_worker.py\", line 152, in <module>\n    main()\n  File \"/comfy/mnt/media_workers/acestep_worker.py\", line 138, in main\n    raise RuntimeError(f\"generation failed: {json.dumps(item)[:1000]}\")\nRuntimeError: generation failed: {\"task_id\": \"118bc6e9-b18c-4639-8c45-29dd8d92be63\", \"result\": \"[{\\\"file\\\": \\\"\\\", \\\"wave\\\": \\\"\\\", \\\"status\\\": 2, \\\"create_time\\\": 1796508618, \\\"env\\\": \\\"development\\\", \\\"progress\\\": 0.0, \\\"stage\\\": \\\"failed\\\"}]\", \"status\": 2, \"progress_text\": \"22:10:33 | WARNING | vLLM disabled due to insufficient free VRAM (total=23.43GB, free=1.56GB, need>=2.0GB free) \\u2014 falling back to PyTorch backend\"}\n"
+  },
+  {
+   "id": "m02-synthwave",
+   "category": "music",
+   "model": "music",
+   "checks": [
+    {
+     "name": "job_done",
+     "pass": false,
+     "detail": "job status=error error=RuntimeError: worker failed: Traceback (most recent call last):\n  File \"/comfy/mnt/media_workers/acestep_worker.py\", line 152, in <module>\n    main()\n  File \"/comfy/mnt/media_workers/acestep_worker.py\", line 138, in main\n    raise RuntimeError(f\"generation failed: {json.dumps(item)[:1000]}\")\nRuntimeError: generation failed: {\"task_id\": \"17904c75-7977-4f52-920c-63864fa6a647\", \"result\": \"[{\\\"file\\\": \\\"\\\", \\\"wave\\\": \\\"\\\", \\\"status\\\": 2, \\\"create_time\\\": 1796508648, \\\"env\\\": \\\"development\\\", \\\"progress\\\": 0.0, \\\"stage\\\": \\\"failed\\\"}]\", \"status\": 2, \"progress_text\": \"22:11:03 | WARNING | vLLM disabled due to insufficient free VRAM (total=23.43GB, free=1.58GB, need>=2.0GB free) \\u2014 falling back to PyTorch backend\"}\n"
+    }
+   ],
+   "status": "fail",
+   "job_id": "417b3c2385fa",
+   "wall_time_s": 0.0,
+   "cost_usd": 0.0,
+   "job_status": "error",
+   "job_error": "RuntimeError: worker failed: Traceback (most recent call last):\n  File \"/comfy/mnt/media_workers/acestep_worker.py\", line 152, in <module>\n    main()\n  File \"/comfy/mnt/media_workers/acestep_worker.py\", line 138, in main\n    raise RuntimeError(f\"generation failed: {json.dumps(item)[:1000]}\")\nRuntimeError: generation failed: {\"task_id\": \"17904c75-7977-4f52-920c-63864fa6a647\", \"result\": \"[{\\\"file\\\": \\\"\\\", \\\"wave\\\": \\\"\\\", \\\"status\\\": 2, \\\"create_time\\\": 1796508648, \\\"env\\\": \\\"development\\\", \\\"progress\\\": 0.0, \\\"stage\\\": \\\"failed\\\"}]\", \"status\": 2, \"progress_text\": \"22:11:03 | WARNING | vLLM disabled due to insufficient free VRAM (total=23.43GB, free=1.58GB, need>=2.0GB free) \\u2014 falling back to PyTorch backend\"}\n"
+  }
+ ],
+ "summary": {
+  "by_category": {
+   "music": {
+    "pass": 0,
+    "fail": 2,
+    "error": 0,
+    "skip": 0
+   }
+  },
+  "total_cost_usd": 0.0,
+  "llm_cost_usd": 0,
+  "gpu_cost_usd": 0.0,
+  "cost_unknown_llm": 0,
+  "total_wall_s": 0.0
+ },
+ "diff": {
+  "prev_file": "20261205-220422-gpu-subset-20261205.json",
+  "prev_tag": "gpu-subset-20261205",
+  "rows": [
+   {
+    "id": "m01-noir-jazz",
+    "prev": "fail",
+    "now": "fail",
+    "cost_delta": 0.0
+   },
+   {
+    "id": "m02-synthwave",
+    "prev": "fail",
+    "now": "fail",
+    "cost_delta": 0.0
+   }
+  ]
+ }
+}
