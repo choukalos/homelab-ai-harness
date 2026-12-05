@@ -12,7 +12,9 @@ skill owns routing, cross-medium canon, dashboards, and spend.
 
 **Grounded in the 2026-11 smoke run** (STATIC SAINTS: story → comic →
 action film → album, kanban tasks #25–28; closeout in
-`todo_creative_studio_closeout.md`, plan in `todo_creative_studio_plan.md`).
+`docs/creative-studio/smoke-run-closeout.md`, plan in
+`docs/creative-studio/smoke-run-plan.md` — both retired from the repo root
+2026-12-05).
 The run proved the plumbing and exposed the creative-layer rules in
 "Quality gates" below — those are the hard-won part.
 

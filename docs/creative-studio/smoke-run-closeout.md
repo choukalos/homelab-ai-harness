@@ -1,4 +1,8 @@
-# Todo — Creative Studio Smoke Run: M2 closeout + M1/M3/M4 watch
+# Creative Studio Smoke Run: M2 closeout + M1/M3/M4 watch
+
+> **RETIRED 2026-12-05** — was `todo_creative_studio_closeout.md` (repo
+> root). The checklist is CLOSED (all four milestones verified); kept as the
+> durable closeout-evidence record.
 
 - date: 2026-11-29 (M1 verified 2026-11-30; M3/M4 + smoke run closed
   2026-12-05)
@@ -10,7 +14,7 @@
   chuck 2026-11-29 (the gate is exercised — artifact + recorded approval —
   but no human stop).
 - serves: `org/homelab/O1-KR1` (content output)
-- related: `todo_creative_studio_plan.md` (the plan — v10),
+- related: `smoke-run-plan.md` (the plan — v12),
   `scripts/creative_spend.py` (per-milestone spend report),
   kanban project 13 "Creative Studio Smoke" (constraints = authoritative)
 
@@ -53,7 +57,7 @@ Task #25 reached `done` 2026-11-29; closeout verified 2026-11-29 ~19:10 UTC
 - [x] **Spend line** — task 25 attributable: $5.1676 (task) + $0.7440 (qa)
       = **$5.9116** (owner chuck; matrix-coder). Project 13 total in the
       window: $19.1670 (incl. M1 $6.786 + project-level grooming $6.4592).
-- [x] **Plan status** — `todo_creative_studio_plan.md` v10: M2 DONE +
+- [x] **Plan status** — `smoke-run-plan.md` v10: M2 DONE +
       evidence (outline gate exercised, matrix-coder critique, clean
       continuity report, story bible on the NAS, published + deployed).
 - [x] **Record lessons back** — degraded-writer time-boxed-chunk protocol

@@ -6,7 +6,7 @@ neither stack** (one pass, timeboxed per the Creative Studio plan Q9)
 Trigger: Creative Studio plan Phase 4 (P4) — evaluate open-source comic
 tooling before building lettering/layout beyond the `comic-book` PIL core.
 Source ask: `chatgpt_insights_comicbook_process.md` §6 (now R12) +
-`todo_creative_studio_plan.md` Phase 4.
+`docs/creative-studio/smoke-run-plan.md` (retired from repo root 2026-12-05) Phase 4.
 
 ## 1. Scope and method (what this evaluation is and is not)
 
@@ -168,7 +168,7 @@ pipeline, not to adopt the Krita layer.
 
 ## 6. Plan update
 
-`todo_creative_studio_plan.md` Phase 4 carries this outcome: **keep PIL +
+`docs/creative-studio/smoke-run-plan.md` (retired from repo root 2026-12-05) Phase 4 carries this outcome: **keep PIL +
 borrow ideas** (panel-card fields, speaker-aware bubbles, style budget,
 recipe-in-PNG). The borrowed ideas are optional `comic-book` extensions —
 none blocks the M1 smoke run.

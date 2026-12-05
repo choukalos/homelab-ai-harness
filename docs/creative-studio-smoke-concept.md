@@ -9,7 +9,7 @@
   continues to full production + publish. This file is the single source of
   truth for the smoke-run concept; the kanban specs reference it by path
   (`/media-store/creative-studio/concept-static-saints.md` in the executor).
-- serves: `todo_creative_studio_plan.md` milestones M1–M4 (the P1–P4 smoke
+- serves: `docs/creative-studio/smoke-run-plan.md` milestones M1–M4 (retired from repo root 2026-12-05) (the P1–P4 smoke
   runs). One story seed → four deliverables, all produced through the
   NAS-canonical project store + storyboard-style approval gates.
 

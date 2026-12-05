@@ -1,5 +1,5 @@
 > Source: ChatGPT conversation export (insight doc), 2026-11-29 — raw transcript, unedited.
-> Consumed by `todo_creative_studio_plan.md` (Creative Studio plan) and the
+> Consumed by `docs/creative-studio/smoke-run-plan.md` (Creative Studio plan — retired from repo root 2026-12-05) and the
 > R10 gap analysis. Renamed from `chatgpt_insights_song_process.md` for the
 > docs/research/ home (plan §8 housekeeping).
 

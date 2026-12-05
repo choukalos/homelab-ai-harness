@@ -1,4 +1,9 @@
-# Todo — Creative Studio: narrative engine, art studio, and cross-medium production
+# Creative Studio: narrative engine, art studio, and cross-medium production
+
+> **RETIRED 2026-12-05** — was `todo_creative_studio_plan.md` (repo root).
+> The smoke run is COMPLETE and the P5 build landed; this file is kept as the
+> durable plan + decisions record. Current status lives in its status block
+> below (v12) and the closeout evidence in `smoke-run-closeout.md`.
 
 - date: 2026-11-29 (v12 — 2026-12-05: SMOKE RUN COMPLETE — M3 video task
   #27 DONE + published (chuck verdict: NOT ACCEPTED as a creative result —
@@ -9,7 +14,7 @@
   side report run); `creative-studio` meta-skill BUILT
   (agents-skills/creative-studio — P5 orchestration layer: intake, routing,
   handoff contract, quality gates, dashboard, spend wrap). All evidence in
-  todo_creative_studio_closeout.md — the checklist is CLOSED.
+  smoke-run-closeout.md — the checklist is CLOSED.
   v11 history: 2026-11-30 — M1 comic task #26 DONE + closeout
   verified; M3 video task #27 was mid-production; M4 album #28 in backlog;
   P5 creative-regression harness BUILT + baseline recorded; story-studio
@@ -27,7 +32,7 @@
   on the NAS, published at choukalos.com/files/smoke-test/story/ + blog post
   deployed, $5.91 attributable; ran degraded per the GPU-1 XOR constraint
   via time-boxed chunks; closeout evidence in
-  todo_creative_studio_closeout.md); M1 comic task #26 DONE + closeout
+  smoke-run-closeout.md); M1 comic task #26 DONE + closeout
   verified (2026-11-30 — acceptance met: thumbnail gate exercised 18:01:44Z
   + per-page gates 1–5 with vision-QC CLEAN notes (pre-approval note), 4
   character sheets, 24 lettered panels, 5 lettered pages, PDF + CBZ
@@ -37,7 +42,7 @@
   (LLM $18.97 + GPU $0.1188 — GPU recovered via the fixed
   creative_spend.py client-tag variant matching); gritty90s
   style-block results recorded in the project store (GATE_REVIEW.md +
-  visual-bible.md); closeout evidence in todo_creative_studio_closeout.md);
+  visual-bible.md); closeout evidence in smoke-run-closeout.md);
   M3 video task #27 DONE + published (2026-11-30 — smoke-test/action/ +
   blog; chuck verdict NOT ACCEPTED as a creative result: plumbing proven,
   creative layer was the weak point — rework codified into the skills:
@@ -49,7 +54,7 @@
   album/ + blog post, NAS store + music library, $12.73 attributable LLM;
   GPU cost pending a matrix-side ledger run);
   superseded Phase-1 ideas #40/#42 stay in the icebox; **closeout
-  checklist: `todo_creative_studio_closeout.md`** (all four milestones
+  checklist: `smoke-run-closeout.md`** (all four milestones
   verified — the checklist is CLOSED));
   P5 spend tracking BUILT (scripts/creative_spend.py);
   P5 creative regression testing BUILT + baseline recorded (2026-11-29 —

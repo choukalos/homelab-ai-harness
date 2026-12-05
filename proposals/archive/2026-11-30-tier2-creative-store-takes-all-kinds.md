@@ -5,7 +5,7 @@
 - status: applied
 - tier: 2
 - target user: chuck
-- source: M1 smoke-run closeout (2026-11-30) — `todo_creative_studio_closeout.md`
+- source: M1 smoke-run closeout (2026-11-30) — `docs/creative-studio/smoke-run-closeout.md` (retired from repo root 2026-12-05)
   (takes.json note) + the 400 observed when registering the M1 takes backfill
 
 ## ⚠️ Work host: MATRIX (192.168.4.55), not thor
