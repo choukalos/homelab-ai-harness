@@ -112,6 +112,11 @@ creative-studio/library/music/midnight_drive/
   `project.json` status is `cataloged` (G2 done). Optional publish:
   `publish-file` skill → `https://choukalos.com/files/` (the user's
   call, per track or per album).
+- **GPU cost snapshot at publish/catalog time:** `python3
+  scripts/creative_spend.py --slug <slug> --snapshot` — registers the
+  project's GPU-cost rollup in the project store (`spend/gpu-snapshot-
+  <date>.md`), the durable record if the ledger window ever rolls the
+  jobs out. Ledger-unreachable → note it, don't block the catalog.
 
 ## Verification (A8 done)
 

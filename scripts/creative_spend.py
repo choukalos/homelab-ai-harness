@@ -56,6 +56,7 @@ import os
 import re
 import subprocess
 import sys
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -181,6 +182,99 @@ def jobs_section(jobs, truncated, matched_variant=None, slug=None):
         lines.append(f'\n> ⚠️ ledger page capped at 200 — totals may undercount.')
     return lines, {'jobs': len(jobs), 'by_status': by_status,
                    'wall_time_s': round(wall, 1), 'cost_usd': round(cost, 4)}
+
+
+# ------------------------------------------------------- publish snapshot
+def _post_multipart(url, fields, file_field, file_path, timeout=60):
+    """Minimal multipart POST (same shape as the pipeline's asset API)."""
+    boundary = '----creativeSpendSnapshot7d3a1'
+    parts = []
+    for k, v in fields.items():
+        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; '
+                     f'name="{k}"\r\n\r\n{v}\r\n'.encode())
+    with open(file_path, 'rb') as f:
+        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; '
+                     f'name="{file_field}"; filename="'
+                     f'{os.path.basename(file_path)}"\r\n'
+                     f'Content-Type: application/octet-stream\r\n\r\n'.encode())
+        parts.append(f.read())
+        parts.append(b'\r\n')
+    parts.append(f'--{boundary}--\r\n'.encode())
+    body = b''.join(parts)
+    req = urllib.request.Request(url, data=body, headers={
+        'Content-Type': f'multipart/form-data; boundary={boundary}'})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read())
+
+
+def _nas_project_root():
+    """Locate the NAS workspace-share mount (the canonical project store)."""
+    for root in ('/mnt/lego-media-store', '/media-store'):
+        if os.path.isdir(os.path.join(root, 'creative-studio', 'projects')):
+            return root
+    return None
+
+
+def snapshot_to_store(slug, jobs, truncated, matched_variant, since_iso):
+    """Register the project's GPU-cost rollup in the project store.
+
+    Publish-time insurance (smoke-run closeout follow-up (a)): if the
+    ledger's 200-job window ever rolls a project's jobs out, the store
+    keeps the durable cost record. Writes a small Markdown snapshot into
+    the store as `spend/gpu-snapshot-<date>.md`.
+
+    Route 1: the pipeline's projects asset API (validated + NAS-mirrored).
+    Route 2 (fallback): direct write to the NAS workspace-share mount —
+    the store IS the NAS tree (P0 flip), so a direct write lands in the
+    canonical store (the M4 run's spend-report precedent). The API's
+    per-kind asset-path validation doesn't allow a `spend/` root yet;
+    widening it is a matrix-side pipeline change (queued as follow-up).
+    """
+    lines, stats = jobs_section(jobs, truncated, matched_variant, slug)
+    date = datetime.now(timezone.utc).strftime('%Y-%m-%d')
+    md = [f'# GPU cost snapshot — {slug}', '',
+          f'- as_of: {datetime.now(timezone.utc).isoformat(timespec="seconds")}',
+          (f'- window: since {since_iso}' if since_iso
+           else '- window: full durable ledger (last 200 jobs)')] + lines + ['',
+          f"**GPU rollup: {stats['jobs']} jobs, "
+          f"{stats['wall_time_s']} s wall-time, ${stats['cost_usd']:.4f}.**", '',
+          '> Registered at publish time (creative_spend.py --snapshot). If the '
+          'ledger window ever misses these jobs, this snapshot is the '
+          'durable cost record. LLM spend lives in the kanban usage table — '
+          'run the full report on thor for that half.']
+    body = '\n'.join(md) + '\n'
+    asset_path = f'spend/gpu-snapshot-{date}.md'
+    # Route 1: the store API
+    try:
+        path = f'/tmp/creative-spend-snapshot-{slug}-{date}.md'
+        with open(path, 'w') as f:
+            f.write(body)
+        resp = _post_multipart(f'{PIPELINE_URL}/projects/{slug}/assets',
+                               {'path': asset_path}, 'file', path)
+        return asset_path, {'route': 'api', 'response': resp}, stats
+    except urllib.error.HTTPError as e:
+        detail = ''
+        try:
+            detail = json.loads(e.read()).get('detail', '')
+        except Exception:  # noqa: BLE001
+            pass
+        if 'must be under one of' not in detail:
+            raise
+    except urllib.error.URLError:
+        raise  # ledger worked, assets didn't — surface it
+    # Route 2: direct write to the canonical NAS store
+    nas_root = _nas_project_root()
+    if not nas_root:
+        raise RuntimeError(
+            f'store API rejected the spend/ path ({detail}) and no NAS '
+            'workspace-share mount found (/mnt/lego-media-store or '
+            '/media-store) — run from thor or matrix')
+    dest_dir = os.path.join(nas_root, 'creative-studio', 'projects', slug, 'spend')
+    os.makedirs(dest_dir, exist_ok=True)
+    with open(os.path.join(dest_dir, os.path.basename(asset_path)), 'w') as f:
+        f.write(body)
+    return asset_path, {'route': 'nas-direct', 'nas_root': nas_root,
+                        'api_detail': detail}, stats
 
 
 # ------------------------------------------------------------- kanban LLM
@@ -386,10 +480,16 @@ def main():
                                     'or 2h/30m/7d')
     ap.add_argument('--out', help='write the Markdown report to this path '
                                   '(also printed to stdout)')
+    ap.add_argument('--snapshot', action='store_true',
+                    help='publish-time rollup: register the project\'s GPU '
+                     'cost snapshot in the project store (requires --slug '
+                     'and a reachable pipeline)')
     ap.add_argument('--json', action='store_true', help='print raw JSON instead')
     args = ap.parse_args()
     if not (args.slug or args.task or args.project):
         ap.error('at least one of --slug / --task / --project is required')
+    if args.snapshot and not args.slug:
+        ap.error('--snapshot requires --slug')
 
     since_iso, since_ms = parse_since(args.since)
     as_of = datetime.now(timezone.utc).isoformat(timespec='seconds')
@@ -404,6 +504,19 @@ def main():
                               'matched_variant': matched}
         except Exception as e:  # noqa: BLE001 — report, don't crash
             result['jobs'] = {'error': str(e)}
+        if args.snapshot:
+            j = result['jobs']
+            if 'error' in j:
+                result['snapshot'] = {'error': f'ledger unreachable: {j["error"]}'}
+            else:
+                try:
+                    asset_path, resp, stats = snapshot_to_store(
+                        args.slug, j['jobs'], j['truncated'],
+                        j.get('matched_variant'), since_iso)
+                    result['snapshot'] = {'asset_path': asset_path,
+                                          'response': resp, 'stats': stats}
+                except Exception as e:  # noqa: BLE001
+                    result['snapshot'] = {'error': str(e)}
     # 2. kanban LLM
     if args.task is not None or args.project is not None:
         try:
@@ -469,6 +582,18 @@ def main():
                           f'wall-time {stats["wall_time_s"]} s, '
                           f'GPU cost **${stats["cost_usd"]:.4f}**')
                 gpu_cost = stats['cost_usd']
+
+    if 'snapshot' in result and not args.json:
+        md.append('\n## Publish-time snapshot\n')
+        s = result['snapshot']
+        if 'error' in s:
+            md.append(f'_snapshot registration failed: {s["error"]}_')
+        else:
+            route = s.get('response', {}).get('route', '?')
+            md.append(f'- registered `{s["asset_path"]}` in the project store '
+                      f'(route: {route})')
+            md.append(f"- rollup: {s['stats']['jobs']} jobs, "
+                      f"${s['stats']['cost_usd']:.4f} GPU")
 
     if 'kanban' in result:
         md.append('\n## LLM spend (kanban usage — orchestrator + grooming sessions)\n')

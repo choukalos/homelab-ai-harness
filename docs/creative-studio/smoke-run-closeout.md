@@ -249,14 +249,19 @@ line + plan status, per the M2 checklist above.
   per the pipeline contract) — PIPELINE FOLLOW-UP: allow the root
   takes.json (and state.json) for all kinds so the new skill convention is
   enforceable for comics.
-- **Follow-ups (lighter, not proposal-queued):** (a) *Per-project GPU cost
-  rollup at publish time* — if the ledger's entry cap ever rolls a project's
-  jobs out of the 200-job window, snapshot the project's cost into the store
-  at publish (cheap insurance); not urgent — the ledger holds 200+ entries
-  today and the takes-backfill + `creative_spend.py` variant matching cover
-  the smoke-run horizon. (b) *`resolution=null` on media tasks* — consistent
-  across M2 + M1; chuck to confirm it's the expected media-task behavior
-  (the QA rounds ARE recorded: M1 `qa_rounds=1`).
+- **Follow-ups:** (a) *Per-project GPU cost rollup at publish time* —
+  **DONE 2026-12-05**: `creative_spend.py --snapshot` registers the
+  project's GPU rollup in the store as `spend/gpu-snapshot-<date>.md`
+  (store-API route with a nas-direct fallback while the pipeline's
+  per-kind asset roots don't include `spend/` yet — widening it is a
+  matrix-side follow-up); the publish steps of media-film (P7),
+  comic-book (P5), and album-production (A8) + the creative-studio
+  meta-skill now carry it. Verified on static_saints_album (13 jobs,
+  $0.0683). (b) *`resolution=null` on media tasks* — **CLOSED 2026-12-05
+  (chuck)**: `resolution` is the needs-attention restart-note field, not
+  a per-kind outcome field — null just means the task never went through
+  the needs-attention flow. Expected for every task, media or not; no
+  action needed.
 - Spend attribution (2026-11-29): project 13's project-level usage rows
   (task_id NULL — the grooming sessions that finalized the smoke queue)
   carry `owner=chuck` in the kanban usage table (harness-stamped);

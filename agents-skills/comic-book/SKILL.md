@@ -221,6 +221,11 @@ keeps the dot screens independent):
      the `--ink-layers` separations.
 4. Optional: `media_montage_image` all pages → a single proof sheet for the
    user's review before delivery.
+5. **GPU cost snapshot (publish-time rollup):** `python3
+   scripts/creative_spend.py --slug <slug> --snapshot` — registers the
+   project's GPU-cost rollup in the project store (`spend/gpu-snapshot-
+   <date>.md`), the durable record if the ledger window ever rolls the
+   jobs out. Ledger-unreachable → note it, don't block the publish.
 
 ## Project store (NAS)
 

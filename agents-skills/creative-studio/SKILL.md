@@ -139,6 +139,15 @@ M1 run's hyphen/underscore mismatch made its GPU cost unrecoverable until
 the script was fixed. GPU ledger lives on the media host (matrix); if it's
 unreachable, say so in the report — don't guess the cost.
 
+**Publish-time snapshot (required):** at every publish/catalog step, run
+`--slug <slug> --snapshot` — it registers the project's GPU-cost rollup in
+the project store (`spend/gpu-snapshot-<date>.md`), so the cost record
+survives the ledger's 200-job window rolling over. The medium skills
+(media-film P7, comic-book P5, album-production A8) carry the step; this
+skill enforces it at review. The script degrades gracefully off thor —
+GPU-only mode runs anywhere the ledger is reachable (NAS copy:
+`/media-store/creative-studio/tools/creative_spend.py` on matrix).
+
 ## Verification
 
 - A routed project shows up in `media_project_list()` with the right `kind`

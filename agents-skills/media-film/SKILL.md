@@ -584,6 +584,11 @@ clip (record why in `qc`).
    path>, subdirectory: "video", destination_name: "<slug>.mp4"})`.
 3. Verify: `curl -sIL https://choukalos.com/files/video/<slug>.mp4` → 200.
 4. Record the public URL in `state.json`.
+5. **GPU cost snapshot (publish-time rollup):** `python3
+   scripts/creative_spend.py --slug <slug> --snapshot` — registers the
+   project's GPU-cost rollup in the project store (`spend/gpu-snapshot-
+   <date>.md`), the durable record if the ledger window ever rolls the
+   jobs out. Ledger-unreachable → note it, don't block the publish.
 5. **When running under the kanban orchestrator (mcp_kanban container):**
    the orchestrator re-runs a deploy stage after QA that re-publishes from
    `publish_targets[0]` of the task spec. The blog's public file area is a
