@@ -57,7 +57,22 @@ refers to the reflection pipeline's own roles).
 
 ## Current state (2026-12-05)
 
-- **tier1:** **0 open — `cf524-image-guardrail-live` applied 2026-12-05
+- **tier1:** **0 open — `tier1-litellm-reasoning-effort-normalize` applied
+  2026-12-05 (21:20 UTC, first try): `homelab_guardrails.reasoning_guard`
+  is LIVE — rewrites `reasoning_effort` for matrix's vLLM (Qwen4 template):
+  matrix-coder medium→high / minimal→low / off→none; matrix-coder-fast
+  (thinking-off) any→none. Fixes the 2026-12-05 matrix 400s AND the silent
+  router fallback to studio-inkling-mini that served wrong-model answers
+  for short prompts (32k-token sessions surfaced the raw 400 when the
+  fallback also blew OMLX's ~30k limit). Applied via
+  `scripts/litellm-config-apply.sh` (healthy ~26 s; E2E: all effort values
+  200 on both model groups, answered BY the requested model; 31 unit
+  tests). Rollback:
+  `scripts/litellm-config-rollback.sh litellm/backups/config.yml.2026-12-05T212048Z.bak`.
+  Follow-up candidates noted in the proposal: studio-inkling-mini
+  `model_info` claims 128k but OMLX enforces ~30k (fallback only viable
+  for short prompts); matrix-coder-fast has no fallback entry.
+  (Prior: `cf524-image-guardrail-live` applied 2026-12-05
   (16:08 UTC, first try): the CF-524 guardrail is LIVE on the litellm-proxy
   — chat completions with >5 images or >15 MB image payload get an actionable
   400 before any model (batch ≤5 or use mcp_vision, which batches at ≤5 on
