@@ -84,6 +84,28 @@ call) and 503 queue-full (stop submitting, poll) — see `media-film` R2/R5.
    The store is the durable source of truth from this moment on.
 3. Write the script/outline to `storyboard/script.md` via
    `media_project_asset(slug, "storyboard/script.md", <file>)`.
+4. Write the **narrative spine** to `storyboard/spine.md` and register it
+   (the M3 lesson — a montage of moods is not a story). The spine is one
+   page, and it must answer, in order: **who** wants **what**, the **stakes**
+   (what it costs them if they fail), the **turn** (the mid-piece reversal —
+   the moment the audience's understanding flips), and the **button** (the
+   final image/line that resolves or re-frames the stakes). Then the beat
+   chain: every beat states the **cause-and-effect link** to the previous
+   beat ("because X happened, therefore Y" — never "and then"). A spine
+   with no turn or no button gets rewritten before any shot exists — this
+   is the cheapest place in the whole pipeline to fix a story.
+
+### Continuity ledger (from S3 onward)
+
+Maintain `storyboard/continuity-ledger.md` (registered in the store) — the
+positional/prop state the keyframe prompts are drawn from. One row per beat:
+character **positions** (who is where, facing which way), **screen
+direction** per character, **props in hand / status** (injury, weapon, torn
+coat), lighting/time-of-day shifts. Every `keyframe_prompt` and
+`end_keyframe_prompt` is written FROM the ledger row — the M3 run had a
+character gain a red shirt mid-sequence and a helmeted character appear only
+at the end because framings were composed independently. The ledger is also
+the input to the S5 review: read it against the pages before presenting.
 
 ### S2 — Pre-production assets (before any shot keyframe)
 
@@ -130,6 +152,22 @@ while writing:
   and parry" — break it into micro-shots: the wind-up, the strike, the
   impact insert, the reaction. `duration_frames` is **4k+1** (wan14b-bound)
   and **≤129**; `action_impact` shots **≤49 frames** (~3 s @16 fps).
+- **Motion source must match the beat's intent (M3 lesson — the central
+  one).** Keyframe-driven I2V resolves to *ambient motion* — slow camera
+  drift and breathing — even from a dynamic keyframe. It will NOT produce
+  a sprint, a leap, or a fight. For every shot, name its motion source and
+  check it can actually deliver:
+  - **Ambient beats** (presence, mood, reaction) — keyframe I2V is right.
+  - **Action beats** — the motion must come from one of: (a) **coverage of
+    ONE continuous action** — the same run/leap/strike from multiple
+    angles as separate micro-shots (each ≤49 frames), so the cut does the
+    movement, not the clip; (b) **FLF2V** (`use_end_frame_anchor`) to lock
+    the start and end poses so the model interpolates a real displacement;
+    (c) **frame chaining** from a clip that already contains the motion.
+    A shot whose beat demands travel/impact but has none of (a)–(c) is a
+    known-ambient shot — re-plan it now, at storyboard cost, not after
+    ~11 min/clip of hero render. The M3 rejection: 13 hero clips of
+    beautiful static drift where the beat sheet demanded a chase.
 - **180° rule.** Every scene gets a `screen_direction_lock` (e.g. "Hero:
   screen-left facing right | Villain: screen-right facing left") —
   **injected verbatim into every keyframe prompt** in that scene. AI models
@@ -190,7 +228,9 @@ Per shot, in order:
    inserts.)
 2. **Vision-QC every keyframe before the next** (one image → one vision
    call): identity matches the sheet, spatial placement matches the prompt,
-   no extra limbs/warped faces, lighting matches the env plate.
+   no extra limbs/warped faces, lighting matches the env plate, and the
+   composition matches the continuity ledger row (position, props, screen
+   direction).
    **Re-seed ≤3×, then flag the shot to the user** (a fourth attempt is a
    scope decision for the owner, not the worker).
 3. **Register the keyframe** with `media_project_asset(slug,
@@ -205,7 +245,10 @@ Per shot, in order:
    default 640×360; missing keyframes render as placeholder cells; 400 on
    bad params or a missing shotplan).
 2. `media_fetch` each page and **present the pages to the user** (and the
-   saved shotplan JSON for the text side).
+   saved shotplan JSON for the text side). Before presenting, self-check
+   against the spine: can the turn and the button be picked out of the page
+   order alone? Is any two adjacent pages the same framing (the M1 comic
+   lesson — near-identical panels read as a stall)? Fix at storyboard cost.
 3. **Explicit accept/revise loop** — the user reviews, requests per-shot
    changes: regenerate **only the changed keyframes** (S4 steps 2–3 for
    those shots), re-render the pages, repeat. **Do not proceed until the
