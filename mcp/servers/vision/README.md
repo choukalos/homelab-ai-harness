@@ -91,7 +91,12 @@ They are ephemeral — clean up via `vision_cleanup` (LLM) or
   on every call (A0 probe, 2026-08-27).
 - **Cap 5 images/request** is a provider limit (vLLM `--limit-mm-per-prompt`),
   not a session budget — the server makes fresh requests, so total frames
-  are unbounded.
+  are unbounded. Since 2026-12-05 the LiteLLM proxy also enforces it
+  (CF-524 guardrail `homelab_guardrails.cf_guard`): any chat completion
+  with >5 images or >15 MB image payload is rejected with a 400 before
+  the model (Cloudflare 120 s origin read timeout). `VISION_MAX_IMAGES`
+  must stay ≤ the proxy cap (`HOMELAB_MAX_IMAGES_PER_REQUEST`, default 5)
+  — the server's calls go through the proxy too.
 - **Timestamps**: scene mode = chunk-based estimates; raw mode = precise
   (`chapter_start + i/fps`).
 - **Subprocess safety**: ffmpeg/ffprobe/yt-dlp run as arg lists (no shell

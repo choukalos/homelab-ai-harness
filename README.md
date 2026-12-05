@@ -447,6 +447,17 @@ LiteLLM acts as:
 
 Clients talk to LiteLLM instead of directly to Ollama.
 
+**Guardrail (2026-12-05):** chat completions with >5 images (or >15 MB
+image payload) are rejected with a 400 before any model — Cloudflare's
+120 s origin read timeout 524s >5-image turns and poisons the session
+(images persist in context, so every later turn 524s too).
+
+**Config changes:** never edit `litellm/config.yml` in place — the proxy
+does not hot-reload safely. Use `scripts/litellm-config-apply.sh`
+(snapshot → pre-validate → atomic swap → compose force-recreate → verify)
+and `scripts/litellm-config-rollback.sh` to restore a backup.
+(See `proposals/archive/2026-12-05-tier1-cf524-image-guardrail-live.md`.)
+
 ---
 
 ## MCP Servers

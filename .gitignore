@@ -60,7 +60,9 @@ skills/market_research_brief/references/*.json.tmp
 
 *.bak*
 
-# litellm rollback backups (kept on disk, not in git)
+# litellm rollback backups + apply/rollback logs (kept on disk, not in git —
+# litellm-config-apply.sh / litellm-config-rollback.sh write here)
+litellm/backups/
 litellm/config.yml.pre-*
 
 # local python venvs (test runs)

@@ -55,7 +55,7 @@ Tier is a priority bucket, not a reflection-pipeline tier (the
 "Tier 1 propose-only / Tier 2 human applies" language in older footers
 refers to the reflection pipeline's own roles).
 
-## Current state (2026-12-04)
+## Current state (2026-12-05)
 
 - **tier1:** **0 open — `cf524-image-guardrail-live` applied 2026-12-05
   (16:08 UTC, first try): the CF-524 guardrail is LIVE on the litellm-proxy

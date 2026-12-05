@@ -104,6 +104,17 @@ LiteLLM Key Management
       drift findings to alerts.log. Run monthly (systemd timer) and
       after any key change; --update-snapshot refreshes the baseline
       AFTER reviewing drift.
+
+  Config changes (not keys)
+      Never edit litellm/config.yml in place — the proxy does not
+      hot-reload safely (hot-reloads crash the proxy; a plain restart
+      doesn't re-init the DB-backed model state). Use:
+        scripts/litellm-config-apply.sh     # snapshot + pre-validate +
+                                            # atomic swap + compose
+                                            # force-recreate + verify
+        scripts/litellm-config-rollback.sh  # restore backup + recreate
+      (runbook: proposals/archive/2026-12-05-tier1-cf524-image-
+      guardrail-live.md)
 HELP
       ;;
 

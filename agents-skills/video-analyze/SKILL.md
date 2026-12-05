@@ -218,6 +218,17 @@ time has a budget of N images *total for its session* (turns accumulate). The
 |-------|-------|--------|
 | `litellm/matrix-coder` | **5 images per session** | 2026-08-27 |
 
+> **Enforced at the proxy since 2026-12-05** (CF-524 guardrail,
+> `proposals/archive/2026-12-05-tier1-cf524-image-guardrail-live.md`):
+> the homelab LiteLLM proxy rejects any chat completion with >5 images
+> (or >15 MB image payload) with a clean 400 "homelab guardrail" error
+> BEFORE it reaches the model — a >5-image turn would otherwise 524 on
+> Cloudflare's 120 s origin read timeout (llm.choukalos.com) and poison
+> the session (images persist in context, so every later turn 524s too).
+> The 400 message states the fix: batch at ≤5 (new session per batch —
+> the rules below) or use the mcp_vision tools. The probe below still
+> matters for models/providers without the proxy guardrail.
+
 **Probe before a big analysis** (one cheap API call, reads endpoint/key from
 `~/.pi/agent/models.json`, sends N tiny test images, parses K from the error):
 
