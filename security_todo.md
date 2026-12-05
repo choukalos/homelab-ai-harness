@@ -740,15 +740,15 @@ Rollback: `systemctl disable --now security-scan-daily.timer` (+ weekly); script
 > HSTS header missing on 5 domains + `CF_API_TOKEN` unset (CF side of the
 > lint skipped).
 
-**Current public surface (verified 2026-11-24 from `caddy/Caddyfile` + `docker ps`):**
+**Current public surface (verified 2026-11-24 from `caddy/Caddyfile` + `docker ps`; `/media` rows refreshed 2026-12-05 for the Phase 12 cutover):**
 
 | Domain | Backend | Auth | Risk notes |
 |---|---|---|---|
 | `llm.choukalos.com` | caddy → litellm-proxy:4000 | Caddy key gate (chuck/dylan) | keys + all 14 MCP tools behind it |
-| `siri.choukalos.com` | caddy → skill-runner:8091; `/dl`,`/upload` → **192.168.4.55:8189 (LAN service via tunnel)** — relay re-scoped in **Phase 12** | X-Api-Key on `/siri/*`,`/api/*`,`/upload` | LAN GPU host reachable publicly (gated) — canary the gate |
+| `siri.choukalos.com` | caddy → skill-runner:8091; `/media/pipeline/dl`,`/upload` → **mcp_filebridge:8000** (P12-A 2026-11-26 — Matrix 8189 is LAN-only, no longer a public origin) | X-Api-Key on `/siri/*`,`/api/*`,`/upload`; upload key-gated at the bridge | bridge is the single public file edge — canary the gate |
 | `api.choukalos.com` | caddy → invest-hub-server:4000 | JWT on protected routes | **public user input + `investorhub` DB → 11.3** |
 | `invest.choukalos.com` | caddy → invest-hub-client:80 (static) + invest-hub-server:4000 (API paths) | none (static) / JWT via API paths | client app |
-| `choukalos.com` | caddy → portal:8080 (Hugo static + portal); `/media/files/*` → skill-runner:8091 | none (public) | **read-only containers (verified `ReadonlyRootfs=true` on portal + portal-git-sync) → 11.4** |
+| `choukalos.com` | caddy → portal:8080 (Hugo static + portal); `/media/files/*` → **mcp_filebridge:8000** (P12-A 2026-11-26 — allowlisted subdirs only, `siri_outputs` 404) | none (public) | **read-only containers (verified `ReadonlyRootfs=true` on portal + portal-git-sync) → 11.4** |
 | `www.choukalos.com` | redirect → choukalos.com | — | probe: redirect intact |
 | `plausible.choukalos.com` | caddy → plausible:8000 | admin UI internet-blocked | probe: block still holds |
 
@@ -866,108 +866,23 @@ Rollback: registry + scripts are additive (new files); disable the probe/audit t
 
 ---
 
-### Phase 12 — File bridge: unified file edge (public relay + work areas + publish targets) — **ADDED 2026-11-24 (not started; D10–D16 decided 2026-11-24)**
+### Phase 12 — File bridge: unified file edge — **DONE — LIVE (P12-A 2026-11-26; P12-B + P12-C 2026-11-27)**
 
-> Trigger: follow-up to the 2026-11-24 public-surface review (Phase 11).
-> `siri.choukalos.com/media/pipeline/*` currently proxies **directly to Matrix
-> (192.168.4.55:8189)** — the GPU host is an internet-facing origin. Initial
-> proposal: relay via skill-runner. After scoping the full file-transfer
-> surface (below), the recommendation changed to a **dedicated service** —
-> the file edge is bigger than a 2-endpoint relay.
-
-**Why not skill-runner (Q1 resolution, 2026-11-24):**
-- skill-runner holds the most secrets in the stack (memory admin keys, `SIRI_KEY_SERVICE`, session data) + a rw mount to `proposals/`. A data-plane role (multipart parsing, path handling, large-file streaming) is exactly the code that gets parsing bugs — that attack surface doesn't belong in that container.
-- Lifecycle coupling: 500 MB uploads / long downloads vs in-flight skill runs + sessions — a restart of either role shouldn't kill the other.
-- Identity: this is the homelab's **file edge** (public HTTP + MCP tools + work-area/publish-target registry), not a relay — it gets its own service, its own MCP server, its own Phase 11 registry entry.
-- Cost acknowledged: one more container (small: FastAPI + httpx + config).
-
-**Current file-transfer surface (verified 2026-11-24):**
-
-*Work areas (intra-homelab):*
-
-| Work area | Location | Notes |
-|---|---|---|
-| Matrix pipeline | `http://192.168.4.55:8189` (API) | `media_jobs`, 14-day retention; the GPU-host path |
-| Media staging | `/home/chuck/workspace/media` | `MEDIA_STAGING_DIR` (mcp_media `media_put`) |
-| Pipeline fetch | `/home/chuck/data/media/generated/pipeline` | `MEDIA_PIPELINE_FETCH_DIR`; approved publish root |
-| Siri outputs | `/home/chuck/data/media/siri_outputs` | ⚠️ **publicly served today via `/media/files/siri_outputs/*` with human-readable names** (e.g. `siri_output_..._what-coffee-do-I-like.txt`) — violates the Tier-2 "opaque IDs" assumption → 12.4 |
-| NAS media store | `lego.local` `workspace` → `/mnt/lego-media-store` | cifs automount (soft); mcp_kanban binds `/media-store` |
-| Per-category media | `/home/chuck/data/media/{demos,images,clips,...}` | artifact tree under `ARTIFACT_ROOT` |
-
-*Publish targets:*
-
-| Target | Mechanism today | Notes |
-|---|---|---|
-| Blog drop | `publish-file` skill → `/home/chuck/data/media/public/{ai,images,audio,video,tabs}` → `choukalos.com/files/{subdir}/{name}` | validated, atomic, size-capped, idempotent; source roots restricted to `data/media` + `workspace` |
-| (future) bluebovinegroup | — | per-target adapter + registry entry |
-
-*Clients (recipients):* Siri (iOS) via `siri.choukalos.com` (`/media/files/*` public, `/media/pipeline/dl/<token>` signed); laptop via LiteLLM (`media_pull` signed URLs); LAN direct (`thor.local:8091/media/files`).
-
-**Design: `mcp_filebridge` (name decided 2026-11-24, D16) — one Thor container, two faces:**
-
-> **Name (decided 2026-11-24, D16):** `mcp_filebridge` — the bridge files
-> cross between public and internal systems/directories. No collision with
-> `mcp_filesystem` / `mcp_filesystem_readonly` (those are in-place file ops;
-> filebridge is boundary-crossing). Container `mcp_filebridge`, image
-> `ai-mcp-mcp_filebridge`, tools `mcp_filebridge-file_pull` etc.
-> Alternatives considered: `mcp_filegate`, `mcp_fileport`, `mcp_fileedge`.
-
-*Face 1 — public HTTP (Caddy, `siri.choukalos.com`):*
-- [x] `GET /media/pipeline/dl/<token>` → stream from Matrix (Range passthrough, never buffer); token validation stays on Matrix (transparent relay — no secret sprawl) — **done 2026-11-26 (task 16)**: `mcp_filebridge` `/dl/{token}` (httpx stream + aiter_bytes, never buffers; Range + status + content headers passed through). Evidence: unit tests (stub upstream) + live smoke vs real Matrix — fresh token fetch byte-identical (sha256 match), `Range: bytes=0-99` → 206 `Content-Range: bytes 0-99/540`, bad token 404.
-- [x] `POST /media/pipeline/upload` → Caddy key gate unchanged; stream multipart to Matrix; enforce the 500 MB cap at the relay too — **done 2026-11-26 (task 16)**: streaming multipart relay (Content-Type incl. boundary forwarded; X-Api-Key stripped on the upstream leg); `UPLOAD_MAX_MB=500` enforced at the relay (Content-Length fast path 413 before reading; chunked counted while streaming). Evidence: unit tests (cap with small cap, Matrix-never-sees-body) + live smoke — small upload 200 → `media_jobs/uploads` (re-minted token fetch 200), 2 MiB vs 1 MiB cap → 413 (log: `bytes_out: 0`).
-- [x] `GET /media/files/{filepath:path}` → **migrate from skill-runner now** (D11: security + consolidated logic — single public file edge, one log source); served from the work-area registry with a per-subdir policy (12.4 — `siri_outputs` excluded from public serving) — **done 2026-11-26 (task 16)**: FileResponse (native Range) from `MEDIA_ROOT`, allowlist `[generated, images, demos, presentations]` (default-deny; `filebridge.yaml`), traversal containment check; non-allowlisted/traversal/missing/directory → 404 (not 403). Cutover covers BOTH hosts (`siri.choukalos.com` @siri_media + `choukalos.com` @blog). Evidence: 12 policy unit tests + live smoke (allowlisted 200 + Range 206; siri_outputs 404; `../etc/passwd` + nested traversal 404; directory 404).
-- [x] **No public upload endpoint** (D10 decided 2026-11-24): remote→work-area moves happen via MCP through an agent for now (`file_pull` from a URL / signed token) — no new public write surface
-
-*Face 2 — MCP tools (via litellm → laptop + siri):* — **LIVE 2026-11-27 (pi-long-task run 10f37f65, deployed per `docs/filebridge_p12bc_deploy.md`)** (litellm restart + `family-mcp-full` access-group update to 15 servers done; 5 tools visible to chuck + dylan via `llm.choukalos.com/v1/mcp/tools`; D13 negatives rejected via the public path; evidence: `docs/filebridge_p12bc.md` §2–§4 + unit tests green):
-- [x] `file_pull(source, work_area)` — source = URL | signed pipeline token | pipeline path | work area; dest = any registered work area (consolidates the cross-area cases of `media_download`/`media_put`/`media_fetch`) — `mcp_face.py` + `fileops.py` (decision 2a: URL source = parity with `media_download`; the one-line JSON audit log is the trail)
-- [x] `file_push(file, destination)` — dest = work area | client (mints a signed public URL) | publish target. **Shared persistent output (D13):** `siri_outputs` is siri-only (`remote_write: false`); other clients' persistent output goes to the **NAS media store** — the shared output area for now, extensible later — client dest mints the 1b path-bound, TTL'd token served at `GET /media/files/dl/{token}` (`tokens.py`)
-- [x] `file_publish(file, target, ...)` — target = registered publish target; **extract the publish-file engine** (validated/atomic/size-capped/idempotent) as the engine; the `publish-file` skill becomes a thin wrapper — `publish_engine.py` (blog + nas targets; `PublishTarget` adapter protocol — bluebovine interface-only per D14); `skills/publish_file/skill.py` is now the thin wrapper (no fallback)
-- [x] `file_work_areas()` / `file_targets()` — enumerate the registry (transparency)
-
-**Registry (default-deny, consistent with the Phase 2 philosophy):**
-
-```yaml
-work_areas:
-  media_staging:  {path: /home/chuck/workspace/media}
-  pipeline_fetch: {path: /home/chuck/data/media/generated/pipeline}
-  siri_outputs:   {path: /home/chuck/data/media/siri_outputs, remote_write: false}      # siri-only (D13)
-  nas_media_store: {path: /mnt/lego-media-store, automount: true, shared_output: true}  # shared persistent output for other clients (D13)
-  matrix_pipeline: {api: http://192.168.4.55:8189}                                      # first-class (D12)
-  # more Thor areas as needed (D12: registry designed for growth)
-publish_targets:
-  blog:        # homelab files area (existing engine — P12-C)
-    root: /home/chuck/data/media/public
-    subdirs: [ai, images, audio, video, tabs]
-    url_base: https://choukalos.com/files
-    source_roots: [/home/chuck/data/media, /home/chuck/workspace]
-    size_cap_mb: 500
-  nas:         # publish to the NAS media store (D14; decision 4-published: /published/)
-    root: /mnt/lego-media-store/published
-    subdirs: []                # flat — no subdirs
-    url_base: ""               # not public — access via work-area tools / 1b tokens
-  # bluebovine: (future — adapter interface defined in P12-C, no impl now (D14))
-```
-
-Adding a target/work area = one entry (+ adapter if needed) — the same
-extensibility contract as Phase 11.
-
-**Security properties:**
-- Matrix 8189 stops being an internet origin → LAN-only after cutover (bind/ufw on Matrix — **✅ DONE 2026-11-26, validated**: LAN 200, external vantage timeout, public chain via bridge 200)
-- One audited public file edge: every cross-boundary file move goes through one service with one log format → Phase 11 monitoring (canaries, log anomalies, size/rate limits)
-- Minimal-env container: only work-area paths + pipeline URL — no LiteLLM master key, no memory keys
-- Kill switch: stop the service = public file routes dead, Matrix untouched
-- Rollback: Caddy one-line revert per route (back to `4.55:8189` / `skill-runner:8091`)
-
-**12.4 — `siri_outputs` public exposure (finding, 2026-11-24):**
-- [x] **Interim applied 2026-11-26 (pi, thor):** Caddy 404s `/media/files/siri_outputs/*` on both public hosts (choukalos.com `@blog` + siri.choukalos.com `@siri_media`) — graceful reload, no restarts. Verified: public siri_outputs → 404 on both hosts (cf-cache-status DYNAMIC — not edge-cached), allowlisted subdirs → 200, LAN skill-runner face (`192.168.4.54:8091`) unchanged (siri keeps its own access path). Rollback = delete the two Caddy blocks + `caddy reload`. (Kept as defense-in-depth in front of the bridge's allowlist — see Caddyfile.)
-- [x] **Fix lands in P12-A**: the bridge serves `/media/files` with a per-subdir policy — allowlisted subdirs only, `siri_outputs` excluded (D13: siri-only; siri keeps its own access path — skill API artifact endpoint + LAN). **RESOLVED 2026-11-26 (P12-A, task 16)**: cutover committed (Caddyfile) + live-applied on thor the same day.
-
-**Phasing (D15 decided 2026-11-24 — agreed):**
-- [x] **P12-A: public face** — the two pipeline relays + `/media/files/*` migration off skill-runner (one cutover, one rollback) — the security fix — **DONE + LIVE 2026-11-26 (task 16)**: `mcp/servers/filebridge/` (22 unit tests green), `compose/compose.mcp.yml` service (no host port, minimal env), Caddy cutover commit (4 one-line upstream swaps, `caddy validate` green). **Live apply on thor 2026-11-26 17:15–17:25 UTC — all runbook steps green**: build + start (env gate 0, healthy, ai-net smoke), cutover (note: the bind-mounted Caddyfile was pinned to a pre-merge inode after the git merge's rename-replacement — `caddy reload` loaded the stale file; fixed with `docker restart caddy`, which re-binds the mount), public battery (dl sha256 identical to direct Matrix + Range 206 + bad-token 404 + cf-cache-status DYNAMIC; upload 401/401/200 + round-trip; 501 MB → 413 at the Cloudflare edge (100 MB free-plan cap) with the bridge's 500 MB cap proven via ai-net (413, `bytes_out: 0` — Matrix never saw the body); `/media/files` policy on both hosts — allowlisted 200, siri_outputs/non-allowlisted/traversal/directory 404; `/media/pipeline/jobs` + `/dl_token` 404), kill switch (4 routes 502 while Matrix + skill-runner stay 200; clean recovery), regression (siri/api 200 with chuck key, LAN skill-runner face untouched, blog portal intact), port diff (no new host ports). **Effective public upload cap: 100 MB (Cloudflare edge) — the bridge's 500 MB cap is the backstop.** **Post-cutover follow-up: Matrix 8189 → LAN-only — ✅ DONE 2026-11-26 (validated from thor: LAN `192.168.4.55:8189/health` 200; external vantage points (check-host.net, US + IL) TCP `104.5.56.59:8189` → connection timeout; public download via the bridge 200 + sha256 identical; bridge `pipeline_reachable: true`).**
-- [x] **P12-B:** MCP tools (Face 2) + registry — **LIVE 2026-11-27 (pi-long-task run 10f37f65; deployed 2026-11-27 02:05–02:15 UTC per `docs/filebridge_p12bc_deploy.md`)** (was: unblocked by P12-A; grows `filebridge.yaml` into the full work-area/publish-target registry): `mcp_face.py` (streamable HTTP at `/mcp`; `file_pull`/`file_push`/`file_publish`/`file_work_areas`/`file_targets`; decision 3a — no face auth: litellm key gate + registry policies), `registry.py` (full default-deny registry — `work_areas` + `publish_targets`; boot lint fail-fast + standalone `python app.py lint` — **green: OK, 5 work areas, 2 publish targets, exit 0 — verified in the live container post-deploy**), `tokens.py` (1b bridge-minted path-bound TTL'd tokens at `GET /media/files/dl/{token}` — **live-verified 2026-11-27: mint via `file_push destination="client"` → public fetch 200 + sha256 identical + cf-cache-status DYNAMIC + Range 206 + bad-token 404 + both hosts 200**), `fileops.py` (one-line JSON audit). Evidence: `docs/filebridge_p12bc.md` §2–§4; unit tests (`tests/test_registry.py` / `test_tokens.py` / `test_file_pull.py` / `test_file_push.py`) green. Deploy done 2026-11-27: bridge recreate (env gate 0, no host ports, healthy, boot lint OK in-container), litellm restart (15th server registered), `family-mcp-full` access group 14 → 15 servers (fetch-union-PUT; chuck + dylan see all 5 `mcp_filebridge-*` tools).
-- [x] **P12-C:** publish engine migration (`publish-file` → `file_publish`) — blog + NAS targets; bluebovine adapter interface (no impl) — **LIVE 2026-11-27 (same run; deployed 2026-11-27)** (was: unblocked by P12-B): `publish_engine.py` (extracted from `skills/publish_file/skill.py`, parameterized by the registry `publish_targets`; blog behavior preserved — same validation order / report shape / dedup; `PublishTarget` adapter protocol: blog + nas implement, bluebovine interface-only per D14), `file_publish` tool + `POST /publish` (ai-net only — **live-verified 2026-11-27: bridge audit shows skill traffic via POST /publish 200**), `skills/publish_file/skill.py` is now a thin wrapper (no fallback — **hot-verified 2026-11-27, no skill-runner restart: real skill run published a file → 200 at `https://choukalos.com/files/ai/<name>` + idempotent republish = no-op success with the engine's exact "already published (identical content)" summary**). Evidence: `docs/filebridge_p12bc.md` §5; `tests/test_publish.py` + `skills/publish_file/test_skill.py` (wrapper contract) green. Deploy done 2026-11-27: compose publish mounts (blog root rw + workspace source_roots ro) applied by the bridge recreate.
-
-**Out of scope:** intra-work-area file ops (`mcp_filesystem` / `mcp_filesystem_readonly` — in-place ops, not boundary-crossing), pipeline-native job flows (mcp_media keeps its tools; cross-area cases route via the bridge).
+> Added 2026-11-24; D10–D16 decided 2026-11-24 (see the Decisions table).
+> `mcp_filebridge` — the unified public file edge on thor: signed-token
+> download/upload relays to the Matrix pipeline (500 MB cap, streaming —
+> never buffers), `/media/files/*` served with a default-deny subdir
+> allowlist (`siri_outputs` excluded — closes the 12.4 finding), MCP tools
+> (`file_pull` / `file_push` / `file_publish` / `file_work_areas` /
+> `file_targets`) over the work-area/publish-target registry, and the
+> publish engine (blog + NAS targets; the `publish-file` skill is now a
+> thin wrapper). Matrix 8189 verified LAN-only 2026-11-26 — no internet
+> origin on the GPU host.
+>
+> Evidence: `docs/filebridge_p12bc.md` (§2–§5), `docs/filebridge_p12bc_deploy.md`,
+> `docs/filebridge_p12bc_final_report.md`; live code + registry + unit tests:
+> `mcp/servers/filebridge/`. Full build detail retired from this file
+> 2026-12-05 (all done; decisions stay in the Decisions table).
 
 ---
 
