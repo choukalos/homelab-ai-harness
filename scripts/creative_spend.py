@@ -20,14 +20,26 @@ Markdown report:
 No cap mechanism (Q8): the requesting user's LiteLLM key budget is the
 hard cap; this report is visibility + per-project accounting only.
 
-Sources (all read-only):
+Sources (all read-only; each degrades gracefully — an unreachable source
+is reported inline, never crashes the report, and the exit code is 0 as
+long as at least one source answered, 1 if none did):
   - Media pipeline ledger: GET /jobs (default http://192.168.4.55:8189,
-    override with MEDIA_PIPELINE_URL)
+    override with MEDIA_PIPELINE_URL). On the GPU host itself
+    (matrix), http://localhost:8189 also works.
   - kanban MySQL `usage` + `tasks` via `docker exec mcp_kanban node`
     (mysql2 is in the container; thor.local:3306 is not reachable from
-    the host — same pattern as spend-awareness/tools/spend_check.py)
-  - LiteLLM proxy /spend/keys (LITELLM_MASTER_KEY from homelab .env)
+    the host — same pattern as spend-awareness/tools/spend_check.py).
+    **Thor-only** — off thor (or without the container), omit --task/
+    --project and the section is skipped entirely; pass them anyway and
+    the section reports the failure instead of crashing.
+  - LiteLLM proxy /spend/keys (LITELLM_MASTER_KEY from homelab .env, or
+    the environment) — skipped with a note when the key isn't found.
   - /home/chuck/data/security/state/key-spend-state.json (24h window)
+
+Portable runs (e.g. GPU-only on matrix, where the ledger lives):
+  MEDIA_PIPELINE_URL=http://localhost:8189 python3 creative_spend.py --slug <slug>
+A copy kept on the NAS workspace share (mounted at /media-store on
+matrix): /media-store/creative-studio/tools/creative_spend.py
 
 Usage:
   python3 creative_spend.py --slug static_saints_story
@@ -233,8 +245,16 @@ def kanban_usage(task_id, project_id, since_ms):
         str(int(project_id)) if project_id is not None else 'null',
     ]
     js = KANBAN_QUERY % tuple(args)
-    out = subprocess.run(['docker', 'exec', 'mcp_kanban', 'node', '-e', js],
-                         capture_output=True, text=True, timeout=60)
+    try:
+        out = subprocess.run(['docker', 'exec', 'mcp_kanban', 'node', '-e', js],
+                             capture_output=True, text=True, timeout=60)
+    except FileNotFoundError:
+        return {'error': 'docker not available on this host — the kanban '
+                         'usage table is thor-only (docker exec mcp_kanban); '
+                         'run without --task/--project for a GPU/key-only report'}
+    except PermissionError:
+        return {'error': 'no permission to run docker — the kanban usage '
+                         'table is thor-only; run without --task/--project'}
     if out.returncode != 0:
         return {'error': out.stderr.strip() or f'exit {out.returncode}'}
     try:
@@ -390,19 +410,30 @@ def main():
             result['kanban'] = kanban_usage(args.task, args.project, since_ms)
         except subprocess.TimeoutExpired:
             result['kanban'] = {'error': 'kanban query timed out (60s)'}
+        except OSError as e:  # docker missing/unexecutable etc.
+            result['kanban'] = {'error': f'kanban query failed: {e}'}
     # 3. key context
     master_key = env_get('LITELLM_MASTER_KEY')
     if not master_key:
-        result['keys'] = {'error': 'LITELLM_MASTER_KEY not found in .env'}
+        result['keys'] = {'error': 'LITELLM_MASTER_KEY not found (.env or env)'}
     else:
         try:
             result['keys'] = litellm_keys(master_key)
         except Exception as e:  # noqa: BLE001
             result['keys'] = {'error': str(e)}
 
+    # graceful degradation: at least one source must have answered, else exit 1
+    def any_source_ok():
+        for k in ('jobs', 'kanban', 'keys'):
+            v = result.get(k)
+            if isinstance(v, dict) and 'error' in v:
+                continue
+            return True
+        return False
+
     if args.json:
         print(json.dumps(result, indent=2))
-        return
+        sys.exit(0 if any_source_ok() else 1)
 
     # --------------------------------------------------------- markdown
     md = []
@@ -480,6 +511,8 @@ def main():
             f.write(report)
         print(f'wrote {args.out}', file=sys.stderr)
     print(report)
+    if not any_source_ok():
+        sys.exit(1)
 
 
 if __name__ == '__main__':
