@@ -57,7 +57,18 @@ refers to the reflection pipeline's own roles).
 
 ## Current state (2026-12-04)
 
-- **tier1:** **0 open — `extract-frame-param-validation` applied
+- **tier1:** **1 open — `cf524-image-guardrail-live` (2026-12-05): re-apply
+  the CF-524 guardrail (`homelab_guardrails.cf_guard` — >5-image / >15 MB
+  chat completions get an actionable 400 before any model) + the `timeout`
+  key fix, with safe apply/rollback tooling (`scripts/litellm-config-apply.sh`
+  / `scripts/litellm-config-rollback.sh` — baseline → snapshot → pre-validate
+  → atomic swap → **force recreate** (plain restart doesn't re-init the
+  DB-backed model state; operator-verified) → wait → verify). Apply pending
+  chuck's go-ahead. 2026-12-05 housekeeping: the missing 12-04 proposal
+  `cf524-image-cap-and-deadline` (referenced from `config.broken`'s header
+  but never committed, no DB row) closed as **applied** per chuck — archive
+  file reconstructed + DB row inserted (tipcalc precedent, 2026-11-24).**
+  (Earlier: `extract-frame-param-validation` applied
   2026-12-01: the pipeline `/extract_frame` submit-time validation is live
   on matrix (branch `extract-frame-submit-validation` 814a80e, image
   rebuilt + container recreated after the GPU queue drained); a string in

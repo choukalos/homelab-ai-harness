@@ -43,6 +43,11 @@ services:
       - "${THOR_IP:-192.168.4.54}:4000:4000"
     volumes:
       - ../litellm/config.yml:/app/config.yaml:ro
+      # CF-524 guardrail callback module (2026-12-04): litellm_settings
+      # callbacks entry homelab_guardrails.cf_guard resolves against the
+      # config dir (/app) — the file must be mounted here or proxy startup
+      # dies with ModuleNotFoundError (config incident 2026-12-04).
+      - ../litellm/homelab_guardrails.py:/app/homelab_guardrails.py:ro
       - /home/chuck/data/litellm:/app/data
       - ../mcp:/home/chuck/homelab/mcp
     extra_hosts:

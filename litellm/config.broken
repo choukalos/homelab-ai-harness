@@ -1,0 +1,275 @@
+# APPLIED 2026-11-21 — mcp_kanban registration (proposals/2026-11-21-tier2-mcp-kanban.md).
+# The `mcp_kanban` entry under mcp_servers (14th server; transport: http —
+# streamable HTTP, unlike the SSE servers) is live; proxy restarted manually
+# 2026-11-21 (restart severs active proxy sessions). Verified: 110 proxy
+# tools (94 + 16 kanban) + E2E tools/call with chuck/dylan/unknown keys.
+# 2026-11-26: `mcp_filebridge` entry added under mcp_servers (P12-B, SEC-12;
+# 15th server; streamable HTTP at /mcp) — CONFIG ONLY, not yet applied:
+# takes effect at the litellm recreate in the P12-B/C deploy runbook
+# (docs/filebridge_p12bc_deploy.md — restart severs active proxy sessions)
+# + the family-mcp-full access-group update (PUT /v1/unified_access_group).
+#
+# LIVE since 2026-11-19 — tier1-litellm-model-config-pass (proposals/2026-11-19-tier1-litellm-model-config-pass.md)
+# 2026-11-21: studio-gemma4-26b capability flags verified against the reloaded
+# OMLX upstream (see model_info comment) — supports_function_calling/response_schema
+# raised to true. Requires `docker compose -f compose/compose.ai-core.yml up -d litellm`
+# to take effect (restart severs active proxy sessions — needs explicit approval).
+# 2026-11-26: backup model swapped studio-gemma4-26b → studio-inkling-mini
+# (Inkling-2-Mini-oQ4e-mtp; OMLX upgrade now key-gated — api_key ${OMLX_API_KEY}
+# from .env). Capability flags re-probed live 2026-11-26: tool calls, json_schema,
+# vision (VLM), native reasoning — all work. Same recreate command to take effect.
+#
+# 2026-12-04: CF-524 budget enforcement (proposals/2026-12-04-tier1-cf524-image-cap-and-deadline.md):
+#   - homelab_guardrails.cf_guard callback: rejects chat completions with >5
+#     images (or >15 MB image payload) with a clean 400 BEFORE the model —
+#     a >5-image turn 524s on Cloudflare's 120 s read timeout AND poisons the
+#     session (images persist in context, so every later turn 524s too).
+#     Module loads from /app/homelab_guardrails.py (file-mounted from
+#     litellm/homelab_guardrails.py; compose.ai-core.yml volume).
+#   - timeout: 110 on the agent-facing chat models: any remaining turn >110 s
+#     gets a clean proxy error instead of a CF 524 at 120 s (session survives,
+#     agent can retry/split). num_retries: 0 on the matrix twins so the
+#     deadline isn't stretched by retries (router-level fallbacks still fire
+#     on first failure — the repo idiom). NOTE: the key is `timeout` —
+#     `request_timeout` is not a LiteLLM v1.104.0 deployment key and is
+#     silently ignored (caught in review 2026-12-04).
+model_list:
+  # -- Inkling-2-Mini via OMLX on Mac Studio M1 (Backup LLM) ----------------
+  - model_name: studio-inkling-mini
+    model_info:
+      mode: chat
+      max_input_tokens: 128000
+      max_output_tokens: 16384
+      supports_function_calling: true
+      supports_vision: true
+      supports_reasoning: true
+      supports_response_schema: true
+      input_cost_per_token: 0.00000025
+      output_cost_per_token: 0.000002
+      cache_creation_input_token_cost: 0.000000025
+      cache_read_input_token_cost: 0.0000000025
+    litellm_params:
+      model: openai/Inkling-2-Mini-oQ4e-mtp
+      api_base: http://macstudio:8000/v1
+      api_key: "os.environ/OMLX_API_KEY"
+      num_retries: 0
+      # CF-524 budget (2026-12-04): fail at 110 s with a clean proxy error
+      # instead of Cloudflare 524-ing at 120 s (llm.choukalos.com).
+      timeout: 110
+
+  # ── Qwen3.6-27B via vLLM (port 8000) ─────────────────────────────
+  - model_name: matrix-coder
+    model_info:
+      mode: chat
+      max_input_tokens: 196608
+      max_output_tokens: 32768
+      supports_function_calling: true
+      supports_parallel_function_calling: true
+      supports_vision: true
+      supports_reasoning: true
+      supports_response_schema: true
+      supports_prompt_caching: true
+      input_cost_per_token: 0.00000075
+      output_cost_per_token: 0.0000045
+      cache_creation_input_token_cost: 0.000000075
+      cache_read_input_token_cost: 0.0000000075
+    litellm_params:
+      model: openai/qwen38-27b
+      api_base: http://matrix:8000/v1
+      api_key: "unused"
+      num_retries: 0
+      # CF-524 budget (2026-12-04): 110 s deadline — clean proxy error
+      # before CF's 120 s 524. num_retries 0 (was 2): a timed-out attempt
+      # must not stretch the deadline (2 retries x 110 s = 330 s → CF cuts
+      # the connection at 120 s anyway, with 220 s of doomed retries). The
+      # router-level fallback below still fires on first failure.
+      timeout: 110
+
+  # ── Qwen3.6-27B, thinking OFF — fast mode for straightforward tasks ──
+  - model_name: matrix-coder-fast
+    model_info:
+      mode: chat
+      max_input_tokens: 196608
+      max_output_tokens: 32768
+      supports_function_calling: true
+      supports_parallel_function_calling: true
+      supports_vision: true
+      supports_reasoning: false
+      supports_response_schema: true
+      supports_prompt_caching: true
+      input_cost_per_token: 0.00000075
+      output_cost_per_token: 0.0000045
+      cache_creation_input_token_cost: 0.000000075
+      cache_read_input_token_cost: 0.0000000075
+    litellm_params:
+      model: openai/qwen38-27b
+      api_base: http://matrix:8000/v1
+      api_key: "unused"
+      num_retries: 0
+      # CF-524 budget (2026-12-04): same 110 s deadline as matrix-coder.
+      timeout: 110
+      extra_body:
+        chat_template_kwargs:
+          enable_thinking: false
+
+  # ── Gemma 4 31B — GPU 1 copywriter (Ollama, Matrix) ───────────
+  - model_name: matrix-copywriter
+    model_info:
+      mode: chat
+      input_cost_per_token: 0.0000001
+      output_cost_per_token: 0.0000001
+    litellm_params:
+      model: ollama/gemma4:31b
+      api_base: http://matrix:11434
+      api_key: "unused"
+      # 180 s (was the pre-2026-12-04 `timeout: 180`): Ollama's ~46 s
+      # on-demand model load after idle-unload needs headroom. CF's 120 s
+      # budget is per byte-gap: the first byte lands after the ~46 s load
+      # (< 120 s) and generation streams, so this stays 524-safe.
+      timeout: 180
+
+  # ── Nomic embed-text — mcp_knowledge ──
+  - model_name: embeddings
+    model_info:
+      mode: embedding
+      max_input_tokens: 8192
+      input_cost_per_token: 0.0000001
+      output_cost_per_token: 0.0000001
+      cache_creation_input_token_cost: 0.0000001
+      cache_read_input_token_cost: 0.0000001
+    litellm_params:
+      model: ollama/nomic-embed-text
+      api_base: http://matrix:11434
+      api_key: "unused"
+      num_retries: 2
+      drop_params: true
+
+  # ── Nomic embed-text — long-term memory ──
+  - model_name: homelab-embedding-v1
+    model_info:
+      mode: embedding
+      max_input_tokens: 8192
+      input_cost_per_token: 0.0000001
+      output_cost_per_token: 0.0000001
+      cache_creation_input_token_cost: 0.0000001
+      cache_read_input_token_cost: 0.0000001
+    litellm_params:
+      model: ollama/nomic-embed-text
+      api_base: http://matrix:11434
+      api_key: "unused"
+      num_retries: 2
+      drop_params: true
+
+general_settings:
+  master_key: "os.environ/LITELLM_MASTER_KEY"
+  database_url: "os.environ/LITELLM_DATABASE_URL"
+  debug_level: "WARNING"
+  store_model_in_db: true
+  mcp_client_timeout: 30
+  disable_spend_logs: false
+  disable_spend_updates: false
+
+litellm_settings:
+  callbacks:
+    - prometheus
+    # CF-524 budget guardrail (2026-12-04): rejects >5-image / >15 MB-image
+    # chat completions with an actionable 400 before they reach any model.
+    # Loads homelab_guardrails.py from the config dir (/app) — file-mounted
+    # by compose.ai-core.yml; entry names the INSTANCE (cf_guard), not the
+    # class. Model-agnostic: applies to every vision model in the harness.
+    - homelab_guardrails.cf_guard
+  require_auth_for_metrics_endpoint: false
+
+router_settings:
+  enable_pre_call_checks: true
+  num_retries: 0
+  fallbacks:
+    - matrix-copywriter:
+        - matrix-coder
+    - matrix-coder:
+        - studio-inkling-mini
+
+mcp_servers:
+  mcp_search:
+    transport: sse
+    url: http://mcp_search:8000/sse
+    timeout: 7200
+
+  mcp_knowledge:
+    transport: sse
+    url: http://mcp_knowledge:8000/sse
+    timeout: 7200
+
+  mcp_crawl:
+    transport: sse
+    url: http://mcp_crawl:8000/sse
+    timeout: 7200
+
+  mcp_filesystem_readonly:
+    transport: sse
+    url: http://mcp_filesystem_readonly:8000/sse
+    timeout: 7200
+
+  mcp_mysql:
+    transport: sse
+    url: http://mcp_mysql:8000/sse
+    timeout: 7200
+
+  mcp_datahub:
+    transport: sse
+    url: http://mcp_datahub:8000/sse
+    timeout: 7200
+
+  mcp_homelab_status:
+    transport: sse
+    url: http://mcp_homelab_status:8000/sse
+    timeout: 7200
+
+  mcp_filesystem:
+    transport: sse
+    url: http://mcp_filesystem:8000/sse
+    timeout: 7200
+
+  mcp_media:
+    transport: sse
+    url: http://mcp_media:8000/sse
+    timeout: 7200
+
+  mcp_vision:
+    transport: sse
+    url: http://mcp_vision:8000/sse
+    timeout: 7200
+
+  mcp_memory:
+    transport: sse
+    url: http://mcp_memory:8000/sse
+    timeout: 7200
+
+  mcp_sessions:
+    transport: sse
+    url: http://mcp_sessions:8000/sse
+    extra_headers:
+      - Authorization
+    timeout: 7200
+
+  mcp_skills:
+    transport: sse
+    url: http://mcp_skills:8000/sse
+    extra_headers:
+      - Authorization
+    timeout: 7200
+
+  mcp_kanban:
+    transport: http
+    url: http://mcp_kanban:3000/mcp
+    extra_headers:
+      - Authorization
+    timeout: 7200
+
+  mcp_filebridge:
+    transport: http
+    url: http://mcp_filebridge:8000/mcp
+    extra_headers:
+      - Authorization
+    timeout: 7200
+
