@@ -1,21 +1,26 @@
 # Todo — Creative Studio: narrative engine, art studio, and cross-medium production
 
-- date: 2026-11-29 (v11 — 2026-11-30: M1 comic task #26 DONE + closeout
-  verified (evidence in todo_creative_studio_closeout.md); M3 video task
-  #27 RUNNING — mid-production, I2V drafts retrying after the GPU co-tenant
-  OOM window; M4 album #28 in backlog; P5 creative-regression harness (P5)
-  BUILT + baseline recorded (LLM subset 8/8 writing pass; GPU subset
-  deferred — re-run when the queue is idle); story-studio degraded-writer
-  protocol codified from the M2 smoke run; critic model confirmed
-  (matrix-coder, big critique passes as a new turn/session); P5 spend
-  tracking BUILT (scripts/creative_spend.py, verified against the live M2
-  run); todo_agentic_framework.md retired (decisions durable in docs/org/
-  + charters + skills))
+- date: 2026-11-29 (v12 — 2026-12-05: SMOKE RUN COMPLETE — M3 video task
+  #27 DONE + published (chuck verdict: NOT ACCEPTED as a creative result —
+  the creative-layer gaps are now codified: media-film final-QC gate,
+  comic-book panel-variety gate, media-storyboard spine + continuity ledger
+  + motion-source rule); M4 album task #28 DONE + closeout verified
+  (published + NAS library + $12.73 LLM attributable; GPU pending a matrix-
+  side report run); `creative-studio` meta-skill BUILT
+  (agents-skills/creative-studio — P5 orchestration layer: intake, routing,
+  handoff contract, quality gates, dashboard, spend wrap). All evidence in
+  todo_creative_studio_closeout.md — the checklist is CLOSED.
+  v11 history: 2026-11-30 — M1 comic task #26 DONE + closeout
+  verified; M3 video task #27 was mid-production; M4 album #28 in backlog;
+  P5 creative-regression harness BUILT + baseline recorded; story-studio
+  degraded-writer protocol codified; critic model confirmed (matrix-coder);
+  P5 spend tracking BUILT (scripts/creative_spend.py);
+  todo_agentic_framework.md retired))
 - status: **P0 DONE (2026-11-29 — matrix M1–M6 + thor harness
   pass-through; M2/M3/M6 acceptance verified from thor against the live
   pipeline + NAS mount); P1–P4 skills built + registered (2026-11-29);
-  SMOKE RUN IN FLIGHT (2026-11-29 — concept gate approved: STATIC SAINTS;
-  gates pre-approved by chuck for the smoke run; M2 story task #25 DONE +
+  SMOKE RUN COMPLETE (2026-11-29..2026-12-05 — concept gate approved:
+  STATIC SAINTS; gates pre-approved by chuck for the smoke run; M2 story task #25 DONE +
   closeout verified (2026-11-29 — acceptance met: outline gate exercised
   with the pre-approval note, independent matrix-coder critique, continuity
   report clean (validator 141 checks), 2,161-word final story + story bible
@@ -33,16 +38,27 @@
   creative_spend.py client-tag variant matching); gritty90s
   style-block results recorded in the project store (GATE_REVIEW.md +
   visual-bible.md); closeout evidence in todo_creative_studio_closeout.md);
-  M3 video task #27 RUNNING (mid-production); M4 album end-to-end task in
-  backlog, serialized behind (kind=media);
+  M3 video task #27 DONE + published (2026-11-30 — smoke-test/action/ +
+  blog; chuck verdict NOT ACCEPTED as a creative result: plumbing proven,
+  creative layer was the weak point — rework codified into the skills:
+  media-film deterministic final-QC gate (black head/tail + duration,
+  b3e5e71), comic-book panel-variety gate (7b49073), media-storyboard
+  narrative spine + continuity ledger + motion-source rule (2026-12-05));
+  M4 album task #28 DONE + closeout verified (2026-12-05 — concept gate
+  exercised, album + cover published at choukalos.com/files/smoke-test/
+  album/ + blog post, NAS store + music library, $12.73 attributable LLM;
+  GPU cost pending a matrix-side ledger run);
   superseded Phase-1 ideas #40/#42 stay in the icebox; **closeout
-  checklist: `todo_creative_studio_closeout.md`** (M2 verified, M1/M3/M4
-  pending));
+  checklist: `todo_creative_studio_closeout.md`** (all four milestones
+  verified — the checklist is CLOSED));
   P5 spend tracking BUILT (scripts/creative_spend.py);
   P5 creative regression testing BUILT + baseline recorded (2026-11-29 —
   agents-skills/creative-regression: 16-challenge set + runner, reasoning-
   model token floors, catalog-rate costs; LLM baseline 20261129-185124,
-  GPU subset re-run when the queue is idle); P5 meta-skill not started**
+  GPU subset re-run when the queue is idle); P5 meta-skill BUILT
+  (2026-12-05 — `agents-skills/creative-studio/SKILL.md`: intake, routing
+  table, cross-medium handoff contract, smoke-run quality gates, project
+  dashboard, creative-spend wrap)**
 - source: the four insight docs (moved to `docs/research/` 2026-11-29:
   R11 narrative-intelligence-engine, R12 graphic-novel-studio, R13
   ai-music-production-pipeline, R14 ai-art-department) +
@@ -414,6 +430,17 @@ NAS-canonical descriptions (container rebuilt + verified via live MCP
   length), routing to the right studio skills, cross-medium adaptation
   (one story → content + film + soundtrack + poster + deck), project
   dashboard (`media_project_list` + status per kind + gate state).
+
+  > **BUILT 2026-12-05 (thor): `agents-skills/creative-studio/SKILL.md`** —
+  > the orchestration front door: intake questions, routing table (every
+  > studio skill + the direct-to-tool cases), the cross-medium handoff
+  > contract (delegates mechanics to `story-studio` `references/handoffs.md`;
+  > `story_slug` links + versioned re-issue), the smoke-run quality gates
+  > (spine/continuity/motion-source/variety/ending-QC/critic-XOR — enforced
+  > at routing time), the dashboard (media_project_list + per-kind status
+  > vocabulary + resume protocol), and the `creative-spend` wrap
+  > (`scripts/creative_spend.py`). Register via
+  > `scripts/skill-hub-register.sh` after merge.
 - **Per-project spend tracking (Q8):** aggregate (a) GPU job ledger (jobs
   already carry `client=<project>/<unit>` tags) + (b) LLM spend
   (LiteLLM per-key totals, `spend-awareness` pattern) into a per-project

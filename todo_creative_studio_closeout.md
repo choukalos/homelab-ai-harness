@@ -1,13 +1,14 @@
 # Todo — Creative Studio Smoke Run: M2 closeout + M1/M3/M4 watch
 
-- date: 2026-11-29 (M1 verified 2026-11-30)
-- status: **M2 task #25 DONE + verified (2026-11-29); M1 task #26 DONE +
-  verified (2026-11-30 ~00:45 UTC — evidence below)**. M3 video (task #27)
-  RUNNING (mid-production; I2V drafts retrying after the GPU co-tenant
-  OOM window); M4 album (task #28) in the backlog, serialized behind M3
-  (all kind=media); each gets the same closeout treatment. Gates were
-  pre-approved by chuck 2026-11-29 (the gate is exercised — artifact +
-  recorded approval — but no human stop).
+- date: 2026-11-29 (M1 verified 2026-11-30; M3/M4 + smoke run closed
+  2026-12-05)
+- status: **SMOKE RUN COMPLETE — all four milestones verified (M2 2026-11-29,
+  M1 + M3 2026-11-30, M4 2026-12-05 — evidence below)**. M3's creative
+  verdict is NOT ACCEPTED (chuck) — the run proved the plumbing; the
+  creative-layer gaps are codified into the skills (see Notes +
+  `agents-skills/creative-studio/SKILL.md`). Gates were pre-approved by
+  chuck 2026-11-29 (the gate is exercised — artifact + recorded approval —
+  but no human stop).
 - serves: `org/homelab/O1-KR1` (content output)
 - related: `todo_creative_studio_plan.md` (the plan — v10),
   `scripts/creative_spend.py` (per-milestone spend report),
@@ -138,12 +139,49 @@ line + plan status, per the M2 checklist above.
       continuity; the storyboard was thin on cause-and-effect.
       → creative-layer rework before the next visual production run
       (see Notes: creative-layer gaps).
-- [ ] **M4 album (task #28)** — 3-song "LOW LIFE", **concept gate exercised**
-      (concept + identity + tracklist + briefs), consistent identity, QC
-      reports, artwork, metadata → `smoke-test/m4-album/` + NAS music library
-- [ ] **After all four land** — plan status → smoke run complete (M1–M4
-      acceptance met); then P5: `creative-studio` meta-skill + creative
-      regression testing (the next build — see the plan)
+      **REWORK LANDED (2026-12-01..05):** (a) media-film deterministic
+      final QC gate — black head/tail + duration (`b3e5e71`,
+      `scripts/final_qc_check.py`); (b) comic-book panel-variety gate —
+      deterministic near-duplicate check (`7b49073`);
+      (c) media-storyboard: narrative spine (S1 — who/what/stakes/turn/
+      button + cause-and-effect beat chain), continuity ledger (positions /
+      screen direction / props, keyframes composed from ledger rows),
+      motion-source rule (ambient vs action — coverage / FLF2V / chaining,
+      no hero spend on a shot that can't deliver its motion), and the S5
+      spine+variety self-check (2026-12-05); (d) all of the above encoded
+      as the `creative-studio` meta-skill's routing-time quality gates.
+- [x] **M4 album (task #28)** — verified 2026-12-05:
+      - **Run** — kanban state `done` (branch `task/28`, last_commit 792c53d;
+        `resolution=null` / `qa_rounds=0` — same media-task pattern as M1/M2).
+      - **Gate** — concept gate exercised with chuck's 2026-11-29
+        pre-approval recorded (per the task spec; concept + identity +
+        tracklist + briefs).
+      - **Archive** — NAS project store
+        `creative-studio/projects/static_saints_album/` (artwork, briefs,
+        masters, takes + takes.json, project.json) + library entry
+        `creative-studio/library/music/static_saints_album/` — both present
+        on the workspace-share mount.
+      - **Publish** — live at `https://choukalos.com/files/smoke-test/album/`
+        (the task used `album/`, not the checklist's `m4-album/` — same
+        pattern as M1–M3): 01-understory / 02-neon_confession /
+        03-saints_sermon (mp3 + wav masters) + cover.png — all HTTP 200,
+        modified 2026-11-30 23:21.
+      - **Blog** — live at `/lab/smoke-test-static-saints-the-low-life-
+        album-through-the-album-production-pipeline/` (200, listed on the
+        /lab/ index, 2026-11-30).
+      - **Spend line** — task 28 attributable LLM: $10.2777 (task, 147 calls)
+        + $2.4524 (qa, 53 calls) = **$12.7301** (owner chuck; matrix-coder;
+        `creative_spend.py --slug static-saints-album --task 28`, run
+        2026-12-05). **GPU cost NOT verified from thor** — the ledger
+        (192.168.4.55:8189) refused connections and matrix has no key-auth
+        SSH from thor; re-run the report from matrix when reachable (the
+        ledger is durable).
+- [x] **After all four land** — DONE 2026-12-05: plan status flipped to
+      smoke run complete (v12); `creative-studio` meta-skill BUILT
+      (`agents-skills/creative-studio/SKILL.md` — intake, routing, handoff
+      contract, the smoke-run quality gates, dashboard, spend wrap);
+      creative-regression harness was already built + baselined (2026-11-29,
+      LLM subset 8/8; GPU subset pending an idle-queue re-run).
 
 ## Notes
 
