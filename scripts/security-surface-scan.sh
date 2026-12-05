@@ -21,6 +21,15 @@
 #   registry-lint Caddyfile host matchers + (if CF_API_TOKEN available)
 #                 CF tunnel ingress hostnames vs registry — unknown on
 #                 either side = anomaly (spec 11.0)
+#   log-anomaly   11.3: Caddy access-log 401/403 rate per source IP +
+#                 payload outliers; invest-hub-server JWT-failure /
+#                 5xx / SQL-error signatures vs conf thresholds
+#                 (observed-baseline seeded 2026-12-05)
+#   integrity     11.4: portal git-sync worktree vs its checked-out
+#                 commit — dirty worktree = deployed-content tamper (P0);
+#                 deploy-branch drift = git-sync lag (note)
+#   posture       11.4: POSTURE_CONTAINERS ReadonlyRootfs + mount modes
+#                 vs baseline (both true, 2026-11-24)
 #
 # Usage:
 #   scripts/security-surface-scan.sh                (paths from conf)
@@ -54,6 +63,16 @@ CONF="$SCRIPT_DIR/security-surface-scan.conf"
 EXPECT_HEADERS=()
 KNOWN_CVES=()
 NOISE_PATTERNS=()
+POSTURE_CONTAINERS=()
+LOG_ANOMALY_CHECKS=1
+LOG_WINDOW_HOURS=24
+LOG_AUTH_FAIL_PER_IP_MAX=50
+LOG_PAYLOAD_MAX_BYTES=104857600
+LOG_JWT_FAIL_MAX=20
+LOG_5XX_MAX=10
+LOG_SQL_ERR_MAX=5
+INTEGRITY_GIT_DIR="/home/chuck/data/portal/git/.git"
+INTEGRITY_WORKTREE="/home/chuck/data/portal/git/current"
 if [[ -f "$CONF" ]]; then
   # shellcheck source=/dev/null
   . "$CONF"
@@ -123,6 +142,14 @@ declare -A PROBE_FAILS=()
 LINT_CADDY=""
 LINT_REGISTRY=""
 LINT_CF=""
+INTEGRITY_SHA=""
+LOG_N_REQ=0
+LOG_N_401=0
+LOG_N_403=0
+LOG_N_JWT=0
+LOG_N_5XX=0
+LOG_N_SQL=0
+POSTURE_VIOLATIONS=0
 
 cleanup() { rm -rf "$FINDINGS_DIR"; }
 trap cleanup EXIT
@@ -429,6 +456,212 @@ check_registry_lint() {
   return 0
 }
 
+# --- 11.3 Log anomaly detection (Caddy access + invest-hub-server) --------
+# Built 2026-12-05. Read-only: `docker logs` only. Thresholds live in the
+# conf (seeded from the 2026-12-05 baseline; tune per the Phase 10
+# observe → tune → enforce cadence). A threshold of 0 disables a check.
+check_log_anomalies() {
+  [[ "$LOG_ANOMALY_CHECKS" == 1 ]] || return 0
+  command -v docker >/dev/null 2>&1 || {
+    add_finding note log-anomaly "docker unavailable — log anomaly checks skipped"
+    return 0
+  }
+  local window="${LOG_WINDOW_HOURS:-24}"
+  if ! docker logs caddy --since "${window}h" > "$FINDINGS_DIR/caddy.log" 2>&1; then
+    add_finding note log-anomaly "caddy log fetch failed — Caddy side skipped"
+    : > "$FINDINGS_DIR/caddy.log"
+  fi
+  if ! docker logs invest-hub-server --since "${window}h" > "$FINDINGS_DIR/invest-hub.log" 2>&1; then
+    add_finding note log-anomaly "invest-hub-server log fetch failed — invest-hub side skipped"
+    : > "$FINDINGS_DIR/invest-hub.log"
+  fi
+  # Parse both logs (python3 — the registry parse already requires it).
+  command -v python3 >/dev/null 2>&1 || {
+    add_finding note log-anomaly "python3 unavailable — log anomaly checks skipped"
+    return 0
+  }
+  python3 - "$FINDINGS_DIR/caddy.log" "$FINDINGS_DIR/invest-hub.log" \
+    > "$FINDINGS_DIR/log-summary.tsv" 2> "$FINDINGS_DIR/log-parse.err" <<'PY'
+import json, re, sys, collections
+
+ansi = re.compile(r'\x1b\[[0-9;]*m')
+sql_re = re.compile(r'ER_[A-Z_]+|SequelizeDatabaseError|SQLITE_ERROR|syntax error|SQL error', re.I)
+jwt_re = re.compile(r'JWT error|JsonWebTokenError|invalid token|jwt expired|invalid signature', re.I)
+
+auth = collections.Counter()
+max_bytes = 0
+n_req = n401 = n403 = 0
+for line in open(sys.argv[1], errors='replace'):
+    line = line.strip()
+    if not line.startswith('{'):
+        continue
+    try:
+        j = json.loads(line)
+    except ValueError:
+        continue
+    r = j.get('request') or {}
+    st = j.get('status')
+    if st is None:
+        continue
+    n_req += 1
+    if st in (401, 403):
+        if st == 401:
+            n401 += 1
+        else:
+            n403 += 1
+        # Real client IP is Cf-Connecting-Ip: Caddy sits behind the
+        # tunnel, so request.client_ip is the internal 172.19.0.x hop.
+        hdrs = r.get('headers') or {}
+        ip = (hdrs.get('Cf-Connecting-Ip') or [r.get('client_ip') or '?'])[0]
+        auth[ip] += 1
+    b = j.get('bytes_read') or 0
+    if b > max_bytes:
+        max_bytes = b
+
+print('CADDY\trequests\t%d' % n_req)
+print('CADDY\t401\t%d' % n401)
+print('CADDY\t403\t%d' % n403)
+print('CADDY\tpayload_max_bytes\t%d' % max_bytes)
+for ip, c in auth.most_common(10):
+    print('CADDY\tip\t%s\t%d' % (ip, c))
+
+jwt = s5xx = sql = 0
+jwt_ex, s5_ex, sql_ex = [], [], []
+for line in open(sys.argv[2], errors='replace'):
+    l = ansi.sub('', line)
+    if jwt_re.search(l):
+        jwt += 1
+        if len(jwt_ex) < 3:
+            jwt_ex.append(l.strip()[:200])
+    m = re.search(r'\b(5\d{2})\s+[\d.]+\s+ms\s+-\s+\d+', l)
+    if m:
+        s5xx += 1
+        if len(s5_ex) < 3:
+            s5_ex.append(l.strip()[:200])
+    if sql_re.search(l):
+        sql += 1
+        if len(sql_ex) < 3:
+            sql_ex.append(l.strip()[:200])
+
+print('INVESTHUB\tjwt_fails\t%d' % jwt)
+print('INVESTHUB\t5xx\t%d' % s5xx)
+print('INVESTHUB\tsql_errors\t%d' % sql)
+for tag, ex in (('jwt', jwt_ex), ('5xx', s5_ex), ('sql', sql_ex)):
+    for e in ex:
+        print('INVESTHUB\tex\t%s\t%s' % (tag, e))
+PY
+  if [[ ! -s "$FINDINGS_DIR/log-summary.tsv" ]]; then
+    add_finding note log-anomaly "log parse produced no output — skipped" "$(head -3 "$FINDINGS_DIR/log-parse.err" 2>/dev/null || true)"
+    return 0
+  fi
+  local k v n
+  while IFS=$'\t' read -r k v n _; do
+    case "$k|$v" in
+      CADDY\|requests) LOG_N_REQ="$n" ;;
+      CADDY\|401) LOG_N_401="$n" ;;
+      CADDY\|403) LOG_N_403="$n" ;;
+      CADDY\|payload_max_bytes) LOG_PAYLOAD_MAX="$n" ;;
+      INVESTHUB\|jwt_fails) LOG_N_JWT="$n" ;;
+      INVESTHUB\|5xx) LOG_N_5XX="$n" ;;
+      INVESTHUB\|sql_errors) LOG_N_SQL="$n" ;;
+    esac
+  done < "$FINDINGS_DIR/log-summary.tsv"
+  LOG_PAYLOAD_MAX="${LOG_PAYLOAD_MAX:-0}"
+
+  # Thresholds (0 = check disabled). Per-IP auth failures.
+  local ip c
+  if (( LOG_AUTH_FAIL_PER_IP_MAX > 0 )); then
+    while IFS=$'\t' read -r k v ip c; do
+      [[ "$k|$v" == "CADDY|ip" ]] || continue
+      if (( c > LOG_AUTH_FAIL_PER_IP_MAX )); then
+        add_finding anomaly log-anomaly "auth-failure rate: source IP $ip produced $c 401/403 responses in ${window}h (> $LOG_AUTH_FAIL_PER_IP_MAX — brute-force / credential-stuffing signal)" "top offenders: $(awk -F'\t' '$1=="CADDY" && $2=="ip" { printf "%s=%s ", $3, $4 }' "$FINDINGS_DIR/log-summary.tsv")"
+      fi
+    done < "$FINDINGS_DIR/log-summary.tsv"
+  fi
+  if (( LOG_PAYLOAD_MAX_BYTES > 0 )) && (( LOG_PAYLOAD_MAX > LOG_PAYLOAD_MAX_BYTES )); then
+    add_finding anomaly log-anomaly "payload-size outlier: largest request body in ${window}h was $LOG_PAYLOAD_MAX bytes (> $LOG_PAYLOAD_MAX_BYTES)" "caddy access log bytes_read"
+  fi
+  if (( LOG_JWT_FAIL_MAX > 0 )) && (( LOG_N_JWT > LOG_JWT_FAIL_MAX )); then
+    add_finding anomaly log-anomaly "JWT-failure burst: $LOG_N_JWT JWT errors in invest-hub-server logs in ${window}h (> $LOG_JWT_FAIL_MAX — invalid/expired bursts)" "$(awk -F'\t' '$1=="INVESTHUB" && $2=="ex" && $3=="jwt" { print $4 }' "$FINDINGS_DIR/log-summary.tsv")"
+  fi
+  if (( LOG_5XX_MAX > 0 )) && (( LOG_N_5XX > LOG_5XX_MAX )); then
+    add_finding anomaly log-anomaly "5xx spike: $LOG_N_5XX 5xx responses in invest-hub-server logs in ${window}h (> $LOG_5XX_MAX)" "$(awk -F'\t' '$1=="INVESTHUB" && $2=="ex" && $3=="5xx" { print $4 }' "$FINDINGS_DIR/log-summary.tsv")"
+  fi
+  if (( LOG_SQL_ERR_MAX > 0 )) && (( LOG_N_SQL > LOG_SQL_ERR_MAX )); then
+    add_finding anomaly log-anomaly "SQL-error spike: $LOG_N_SQL SQL-error lines in invest-hub-server logs in ${window}h (> $LOG_SQL_ERR_MAX — SQLi signature; HikariCP noise suppressed via NOISE_PATTERNS)" "$(awk -F'\t' '$1=="INVESTHUB" && $2=="ex" && $3=="sql" { print $4 }' "$FINDINGS_DIR/log-summary.tsv")"
+  fi
+  return 0
+}
+
+# --- 11.4 Deployed-content integrity (portal git-sync worktree) -----------
+# The portal serves the blog's built output from the git-sync worktree
+# ($INTEGRITY_WORKTREE -> .worktrees/<sha>). Dirty vs its checked-out
+# commit = files changed under the public file edge = tamper (P0 per
+# spec 11.4). Deploy-branch drift vs origin is normal git-sync lag
+# (note), not tamper.
+check_content_integrity() {
+  command -v git >/dev/null 2>&1 || {
+    add_finding note integrity "git unavailable — content integrity check skipped"
+    return 0
+  }
+  if [[ ! -d "$INTEGRITY_GIT_DIR" ]]; then
+    add_finding note integrity "portal git dir not found ($INTEGRITY_GIT_DIR) — integrity check skipped"
+    return 0
+  fi
+  if [[ ! -e "$INTEGRITY_WORKTREE" ]]; then
+    add_finding anomaly integrity "portal worktree missing/unreadable: $INTEGRITY_WORKTREE — the public file edge has no deployed content"
+    return 0
+  fi
+  local head_sha dirty remote_sha
+  head_sha="$(git -C "$INTEGRITY_WORKTREE" rev-parse HEAD 2>/dev/null || true)"
+  if [[ -z "$head_sha" ]]; then
+    add_finding anomaly integrity "deployed worktree unreadable as a git worktree: $INTEGRITY_WORKTREE" "git rev-parse failed"
+    return 0
+  fi
+  INTEGRITY_SHA="$head_sha"
+  dirty="$(git -C "$INTEGRITY_WORKTREE" status --porcelain 2>/dev/null | head -20 || true)"
+  if [[ -n "$dirty" ]]; then
+    add_finding critical integrity "DEPLOYED CONTENT TAMPER: portal worktree differs from its checked-out commit ($head_sha) — files changed under the public file edge (P0 per spec 11.4)" "$dirty"
+  fi
+  remote_sha="$(GIT_TERMINAL_PROMPT=0 timeout 20 git -C "$INTEGRITY_WORKTREE" ls-remote origin refs/heads/deploy 2>/dev/null | awk '{ print $1 }' || true)"
+  if [[ -z "$remote_sha" ]]; then
+    add_finding note integrity "deploy-branch remote compare skipped (ls-remote failed or unauthorized)" "git ls-remote origin refs/heads/deploy"
+  elif [[ "$remote_sha" != "$head_sha" ]]; then
+    add_finding note integrity "deploy branch moved since last sync: deployed=$head_sha remote=$remote_sha (git-sync lag — resolves on next sync)"
+  fi
+  return 0
+}
+
+# --- 11.4 Read-only posture (portal containers) ----------------------------
+# Baseline 2026-11-24: portal + portal-git-sync both ReadonlyRootfs=true.
+# A container vanishing or becoming writable = anomaly (spec 11.4).
+check_readonly_posture() {
+  command -v docker >/dev/null 2>&1 || {
+    add_finding note posture "docker unavailable — read-only posture check skipped"
+    return 0
+  }
+  : > "$FINDINGS_DIR/posture-rows"
+  local c state ro mounts
+  for c in "${POSTURE_CONTAINERS[@]:-}"; do
+    [[ -n "$c" ]] || continue
+    state="$(docker inspect -f '{{.State.Running}} {{.HostConfig.ReadonlyRootfs}}' "$c" 2>/dev/null || true)"
+    if [[ -z "$state" ]]; then
+      POSTURE_VIOLATIONS=$((POSTURE_VIOLATIONS + 1))
+      add_finding anomaly posture "container $c missing/uninspectable — read-only posture baseline broken"
+      printf '| %s | MISSING | - |\n' "$c" >> "$FINDINGS_DIR/posture-rows"
+      continue
+    fi
+    ro="${state##* }"
+    if [[ "$ro" != "true" ]]; then
+      POSTURE_VIOLATIONS=$((POSTURE_VIOLATIONS + 1))
+      add_finding anomaly posture "container $c ReadonlyRootfs=$ro (baseline: true — a writable path appeared)" "docker inspect: $state"
+    fi
+    mounts="$(docker inspect -f '{{range .Mounts}}{{.Source}}:{{if .RO}}ro{{else}}rw{{end}} {{end}}' "$c" 2>/dev/null || true)"
+    printf '| %s | %s | %s |\n' "$c" "$ro" "$mounts" >> "$FINDINGS_DIR/posture-rows"
+  done
+  return 0
+}
+
 # --- Report rendering ------------------------------------------------------
 render_findings() {
   local file="$1"
@@ -473,6 +706,9 @@ main() {
     check_cves
   fi
   check_registry_lint
+  check_log_anomalies
+  check_content_integrity
+  check_readonly_posture
 
   local n_anom n_note
   n_anom="$(wc -l < "$ANOMALIES")"
@@ -575,6 +811,37 @@ main() {
       echo "- CF tunnel ingress: not checked (see findings)"
     fi
     echo
+    echo "## Log anomalies (11.3 — ${LOG_WINDOW_HOURS:-24}h window, thresholds from conf)"
+    echo
+    if [[ "$LOG_ANOMALY_CHECKS" == 1 ]]; then
+      echo "| source | signal | count | threshold |"
+      echo "|---|---|---|---|"
+      echo "| caddy | requests | $LOG_N_REQ | - |"
+      echo "| caddy | 401 | $LOG_N_401 | per-IP > $LOG_AUTH_FAIL_PER_IP_MAX |"
+      echo "| caddy | 403 | $LOG_N_403 | (with 401, per-IP) |"
+      echo "| caddy | max request body | $LOG_PAYLOAD_MAX bytes | > $LOG_PAYLOAD_MAX_BYTES |"
+      echo "| invest-hub-server | JWT failures | $LOG_N_JWT | > $LOG_JWT_FAIL_MAX |"
+      echo "| invest-hub-server | 5xx responses | $LOG_N_5XX | > $LOG_5XX_MAX |"
+      echo "| invest-hub-server | SQL errors | $LOG_N_SQL | > $LOG_SQL_ERR_MAX |"
+    else
+      echo "(disabled — LOG_ANOMALY_CHECKS=0)"
+    fi
+    echo
+    echo "## Deployed-content integrity (11.4)"
+    echo
+    if [[ -n "$INTEGRITY_SHA" ]]; then
+      echo "- deployed commit: $INTEGRITY_SHA (git-sync worktree: $INTEGRITY_WORKTREE)"
+      echo "- worktree vs commit: see findings (dirty = tamper, P0)"
+    else
+      echo "- skipped (see findings)"
+    fi
+    echo
+    echo "## Read-only posture (11.4 — baseline 2026-11-24: both true)"
+    echo
+    echo "| container | ReadonlyRootfs | mounts (source:mode) |"
+    echo "|---|---|---|"
+    cat "$FINDINGS_DIR/posture-rows" 2>/dev/null || echo "| (skipped) | | |"
+    echo
     if [[ $SUPPRESSED -gt 0 ]]; then
       echo "_suppressed by NOISE_PATTERNS: $SUPPRESSED_"
       echo
@@ -598,6 +865,16 @@ main() {
     echo "# HELP security_surface_last_run_timestamp_seconds Unix timestamp of the last public-surface scan."
     echo "# TYPE security_surface_last_run_timestamp_seconds gauge"
     echo "security_surface_last_run_timestamp_seconds $NOW_EPOCH"
+    echo "# HELP security_log_signals_total Log-signal counts from the latest scan (${LOG_WINDOW_HOURS:-24}h window)."
+    echo "# TYPE security_log_signals_total gauge"
+    echo "security_log_signals_total{source=\"caddy\",signal=\"401\"} $LOG_N_401"
+    echo "security_log_signals_total{source=\"caddy\",signal=\"403\"} $LOG_N_403"
+    echo "security_log_signals_total{source=\"invest-hub-server\",signal=\"jwt_fail\"} $LOG_N_JWT"
+    echo "security_log_signals_total{source=\"invest-hub-server\",signal=\"5xx\"} $LOG_N_5XX"
+    echo "security_log_signals_total{source=\"invest-hub-server\",signal=\"sql_error\"} $LOG_N_SQL"
+    echo "# HELP security_posture_violations_total Read-only posture violations in the latest scan."
+    echo "# TYPE security_posture_violations_total gauge"
+    echo "security_posture_violations_total $POSTURE_VIOLATIONS"
   } > "$METRICS_FILE"
 
   # node_exporter's textfile collector does NOT follow symlinks — keep a
