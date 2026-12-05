@@ -179,7 +179,10 @@ line + plan status, per the M2 checklist above.
         2026-12-05). **GPU cost NOT verified from thor** — the ledger
         (192.168.4.55:8189) refused connections and matrix has no key-auth
         SSH from thor; re-run the report from matrix when reachable (the
-        ledger is durable).
+        ledger is durable). Portable copy staged on the workspace share:
+        `python3 /media-store/creative-studio/tools/creative_spend.py
+        --slug static_saints_album` on matrix (2026-12-05; the script now
+        degrades gracefully off thor — commit d260c98).
 - [x] **After all four land** — DONE 2026-12-05: plan status flipped to
       smoke run complete (v12); `creative-studio` meta-skill BUILT
       (`agents-skills/creative-studio/SKILL.md` — intake, routing, handoff
