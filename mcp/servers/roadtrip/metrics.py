@@ -1,7 +1,9 @@
 """Prometheus textfile metrics writer (atomic: tmp + os.replace).
 
 Exports (todo doc §Metrics):
-  roadtrip_api_calls_total{google_api="..."}   month-to-date call counter
+  roadtrip_api_calls_total{google_api="...",user="..."}
+                                               month-to-date call counter
+                                               (user = caller key ALIAS)
   roadtrip_est_cost_usd_month{user="..."}      month-to-date est. spend
                                                (user = caller key ALIAS)
 
@@ -77,6 +79,19 @@ def month_agg(conn, usage_table: str) -> dict:
             for r in cursor.fetchall()
         ]
         cursor.execute(
+            f"""SELECT google_api, user_key_alias, COUNT(*) AS calls,
+                       COALESCE(SUM(est_cost_usd), 0) AS spend_usd
+                FROM {usage_table}
+                WHERE created_at >= %s
+                GROUP BY google_api, user_key_alias""", (month_start,))
+        by_api_caller = [
+            {"google_api": str(r["google_api"]),
+             "user": str(r["user_key_alias"]),
+             "calls": int(r["calls"]),
+             "spend_usd": round(float(r["spend_usd"]), 6)}
+            for r in cursor.fetchall()
+        ]
+        cursor.execute(
             f"""SELECT user_key_alias,
                        COALESCE(SUM(est_cost_usd), 0) AS spend_usd
                 FROM {usage_table}
@@ -89,19 +104,23 @@ def month_agg(conn, usage_table: str) -> dict:
         ]
     finally:
         cursor.close()
-    return {"by_api": by_api, "by_caller": by_caller}
+    return {"by_api": by_api, "by_api_caller": by_api_caller,
+            "by_caller": by_caller}
 
 
 def render_prom(agg: dict) -> str:
     lines = [
         "# HELP roadtrip_api_calls_total Month-to-date Google API calls by "
-        "endpoint (google_api=cache_hit counts served-from-cache calls).",
+        "endpoint and caller (google_api=cache_hit counts served-from-cache "
+        "calls; user = LiteLLM key alias).",
         "# TYPE roadtrip_api_calls_total counter",
     ]
-    for row in sorted(agg.get("by_api", []), key=lambda r: r["google_api"]):
+    # (google_api, user) grain — the per-API totals are a sum over users.
+    for row in sorted(agg.get("by_api_caller", []),
+                      key=lambda r: (r["google_api"], r["user"])):
         lines.append(
-            f'roadtrip_api_calls_total{{google_api="{row["google_api"]}"}} '
-            f'{row["calls"]}')
+            f'roadtrip_api_calls_total{{google_api="{row["google_api"]}",'
+            f'user="{row["user"]}"}} {row["calls"]}')
     lines += [
         "# HELP roadtrip_est_cost_usd_month Month-to-date estimated Google "
         "Maps spend in USD per caller (user = LiteLLM key alias).",
@@ -110,6 +129,15 @@ def render_prom(agg: dict) -> str:
     for row in sorted(agg.get("by_caller", []), key=lambda r: r["user"]):
         lines.append(
             f'roadtrip_est_cost_usd_month{{user="{row["user"]}"}} '
+            f'{row["spend_usd"]}')
+    lines += [
+        "# HELP roadtrip_est_spend_usd_month Month-to-date estimated Google "
+        "Maps spend in USD per endpoint (google_api).",
+        "# TYPE roadtrip_est_spend_usd_month gauge",
+    ]
+    for row in sorted(agg.get("by_api", []), key=lambda r: r["google_api"]):
+        lines.append(
+            f'roadtrip_est_spend_usd_month{{google_api="{row["google_api"]}"}} '
             f'{row["spend_usd"]}')
     return "\n".join(lines) + "\n"
 

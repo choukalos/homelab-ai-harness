@@ -360,9 +360,15 @@ def test_geocode_text_zero_results_raises(monkeypatch):
 def test_render_prom_lines():
     agg = {"by_api": [{"google_api": "directions", "calls": 2, "spend_usd": 0.01},
                       {"google_api": "cache_hit", "calls": 1, "spend_usd": 0.0}],
+           "by_api_caller": [
+               {"google_api": "directions", "user": "key-abc", "calls": 2,
+                "spend_usd": 0.01},
+               {"google_api": "cache_hit", "user": "key-abc", "calls": 1,
+                "spend_usd": 0.0}],
            "by_caller": [{"user": "key-abc", "spend_usd": 0.01}]}
     text = metrics.render_prom(agg)
-    assert 'roadtrip_api_calls_total{google_api="directions"} 2' in text
+    assert ('roadtrip_api_calls_total{google_api="directions",'
+            'user="key-abc"} 2') in text
     assert 'roadtrip_est_cost_usd_month{user="key-abc"} 0.01' in text
     assert "# TYPE roadtrip_api_calls_total counter" in text
 
@@ -370,6 +376,8 @@ def test_render_prom_lines():
 def test_write_prom_atomic_into_each_dir(tmp_path):
     conn = FakeConn([
         [{"google_api": "directions", "calls": 1, "spend_usd": 0.005}],
+        [{"google_api": "directions", "user_key_alias": "key-abc",
+          "calls": 1, "spend_usd": 0.005}],
         [{"user_key_alias": "key-abc", "spend_usd": 0.005}],
     ])
     dirs = (str(tmp_path / "a"), str(tmp_path / "b"))
