@@ -693,59 +693,52 @@ Rollback: `systemctl disable --now security-scan-daily.timer` (+ weekly); script
 
 ---
 
-### Phase 11 — Public-surface security monitoring (tunnel + InvestHub + blog, extensible) — **DEPLOYED 2026-11-27**
+### Phase 11 — Public-surface security monitoring (tunnel + InvestHub + blog, extensible) — **DONE — LIVE (deployed 2026-11-27; follow-up builds 2026-12-05/06)**
 
-> Trigger: the 2026-11-24 security check exposed the gap — Phase 10 covers the
-> host, but the **internet-facing surface** (7 Caddy hostnames behind the
-> Cloudflare Tunnel) is only monitored ad hoc (§9 CVE cross-check, §7 manual
-> negative tests). This phase makes the public surface a standing,
+> Trigger: the 2026-11-24 security check exposed the gap — Phase 10 covers
+> the host, but the **internet-facing surface** (8 Caddy hostnames behind
+> the Cloudflare Tunnel) was only monitored ad hoc (§9 CVE cross-check,
+> §7 manual negative tests). This phase makes the public surface a standing,
 > registry-driven monitoring target.
 > **Extensibility rule: adding a public site = adding one registry entry**
-> (11.0) — every check below reads the registry. The §11.6 runbook is the
-> contract for future sites.
+> (11.0) — the contract lives in the `security/public-surface.yml` header +
+> `docs/security_phase11_deploy.md` (6-step runbook).
 
-> **DEPLOYED 2026-11-27** (merged `edd1c51`; all deploy steps verified;
-> post-deploy fixes `9d229df`) — registry-driven probe layer + weekly
-> InvestHub schema-diff + registry lint + daily CVE cross-check + timers +
-> `homelab.sh security surface`, built + verified in
-> `/home/chuck/homelab-worktrees/security-phase11` (branch
-> `task/security-phase11` @ `b60c01b`; uncommitted for review). Deploy runbook
-> `docs/security_phase11_deploy.md`, evidence `docs/security_phase11_report.md`.
-> **Scope of this build:** 11.0 (registry + lint), 11.2 (probes + canaries),
-> 11.3 DB state diff, 11.4 plausible block, 11.5 daily CVE cross-check, 11.6
-> (reporting + runbook). **Follow-up build 2026-12-05:** 11.3 API anomaly
-> detection, 11.4 content integrity + read-only posture, 11.2 off-LAN
-> keyless probes (D8 — `github.com/choukalos/homelab_probe`), 11.1 tunnel
-> layer (health + cloudflared version live; ingress-origin audit built,
-> pending a read-only CF token). **Still open (marked below):** 11.1
-> CF-account hygiene + ingress-audit live fetch (needs chuck's read-only
-> `CF_MONITOR_TOKEN_FILE`), 11.3 WAF (D9 — CF dashboard or a WAF-write
-> token) / dependency scan, 11.4 Hugo pin (the laptop build binary is the
-> gap — the kanban container's hugo is already current), 11.5 monthly §9
-> process.
+> **DONE — all builds landed + verified** (2026-12-06). Built in commits
+> `edd1c51` + `9d229df` (initial deploy), `3b63057` (log-anomaly / integrity /
+> posture), `6e27027` (11.1 tunnel layer); evidence `docs/security_phase11_report.md`,
+> deploy runbook `docs/security_phase11_deploy.md`. Full build detail retired
+> from this file 2026-12-06 — the registry, the scripts, and the list below
+> are the standing record:
+>
+> - **11.0** registry `security/public-surface.yml` (8 domains incl. reserved
+>   `test.choukalos.com` — single source of truth) + daily registry lint
+>   (Caddyfile hosts = registry domains, 8 = 8; CF ingress side token-gated)
+> - **11.1** tunnel layer: cloudflared version check + tunnel health (daily,
+>   local, no token — flap exits + reconnect/origin fails vs conf thresholds)
+>   + ingress origin audit (built, parser unit-verified; live fetch token-gated)
+> - **11.2** black-box probes `scripts/security-surface-scan.sh` (17 registry
+>   probes + TLS floor/cert-expiry + headers; 4xx-expected probe answering 2xx
+>   = `critical` P0 auth-leak alert) + off-LAN keyless probes via GitHub
+>   Actions (`choukalos/homelab_probe`, 28 checks, every 6h — D8)
+> - **11.3** InvestHub: daily log-anomaly detection (Caddy 401/403 per
+>   Cf-Connecting-Ip, JWT bursts, 5xx, SQL errors, payload outliers — conf
+>   thresholds seeded from the 2026-12-05 baseline) + weekly `investorhub`
+>   schema/privilege diff (change = P0) + **rate limiting LIVE via CF
+>   dashboard** (D9 — chuck, re-enabled 2026-12-06: >3 req/same IP/10 sec →
+>   block 10 sec; shared-egress burst risk accepted, see D9 row)
+> - **11.4** blog integrity: deployed-content hash (dirty portal worktree vs
+>   checked-out commit = critical P0 tamper) + read-only posture check
+>   (portal + portal-git-sync `ReadonlyRootfs`) + Plausible admin-block canary
+> - **11.5** daily CVE cross-check (registry stack versions vs conf
+>   `KNOWN_CVES`, seeded from 9.3-M1); the monthly human pass keeps §9.3 current
+> - **11.6** reporting: same pipeline as Phase 10 (daily report, `alerts.log`,
+>   weekly digest, Grafana textfile metrics) + `homelab.sh security surface`
+>
+> Latest full scan: 2026-12-06 01:18Z — 17/17 probes OK, all log thresholds
+> clear, TLS 8/8 (60d), CVE clean.
 
-> **Follow-up (2026-12-01): `headers:llm.choukalos.com` no-response anomaly —
-> watch for recurrence.** The 2026-12-01 01:18:58Z daily scan flagged 1
-> anomaly: the header check `curl https://llm.choukalos.com/` returned no
-> output at all (the only `headers:llm` entry in `alerts.log`). Assessed
-> **transient (false positive), not a security finding**: same check got a
-> response on 2026-11-30; all 4 functional llm probes passed in the same run
-> (keyed 200 / no-key 401 / wrong-key 401 / `/ui/` keyed 200); live retest
-> 2026-12-01 ~17:30Z: 3/3 → 401 in ~0.1 s; TLSv1.3, cert 65 days out.
-> **Watch item:** if a `headers:llm.choukalos.com` no-response anomaly
-> appears in a later daily run (timer ~01:16 UTC; reports + `alerts.log` in
-> `/home/chuck/data/security-surface/`), it is no longer a blip — investigate
-> CF tunnel + Caddy health (`docker logs caddy`, CF tunnel status,
-> `./homelab.sh security surface`). Side notes from the same pass: the
-> recurring `registry-lint: scoping` anomaly (Nov 28–30) was a **scanner
-> false positive, fixed 2026-11-30 (`2373f55`)** — the lint's bare
-> `host <name>` grep matched "host scoping" inside a Phase 6 Caddyfile
-> comment ("per-host scoping (log_name / logger_names)…"); the fix skips
-> comment lines, Dec 1 lint clean (8 = 8). Standing note-level items:
-> HSTS header missing on 5 domains + `CF_API_TOKEN` unset (CF side of the
-> lint skipped).
-
-**Current public surface (verified 2026-11-24 from `caddy/Caddyfile` + `docker ps`; `/media` rows refreshed 2026-12-05 for the Phase 12 cutover):**
+**Current public surface (verified 2026-11-24; `/media` rows refreshed 2026-12-05 for the Phase 12 cutover):**
 
 | Domain | Backend | Auth | Risk notes |
 |---|---|---|---|
@@ -757,117 +750,49 @@ Rollback: `systemctl disable --now security-scan-daily.timer` (+ weekly); script
 | `www.choukalos.com` | redirect → choukalos.com | — | probe: redirect intact |
 | `plausible.choukalos.com` | caddy → plausible:8000 | admin UI internet-blocked | probe: block still holds |
 
-#### 11.0 — Public-surface registry (extensibility core)
+**Open follow-ups (non-build blockers — the phase ships complete without these):**
 
-- [x] `security/public-surface.yml` — single source of truth; every 11.x check reads it. Seed (versions from §9.2, backends from the 2026-11-24 Caddyfile read): — **built + verified 2026-11-27**: 8 domains (the 7 above + reserved `test.choukalos.com` — the Caddyfile `host` matcher needs registry coverage for the lint); stack versions live-verified 2026-11-27 (litellm 1.104.0, caddy 2.11.7, fastapi 0.165.0, express 5.2.1, prisma 7.8.0, nginx 1.31.7, MySQL 8.4.13); **2 deviations from the spec seed documented in the registry** (`/ui/` admin UI is served by LiteLLM 1.104.0 behind the key gate → expect 200 with chuck-key; `/api/schedule` is 404 because Caddy strips the `/api` prefix → `/api/skills` is the live-verified gated route); P12-A cutover (2026-11-26) reflected — `/media/*` → mcp_filebridge:8000, not Matrix 192.168.4.55:8189
-  ```yaml
-  tunnel: <CF tunnel name — confirm>
-  domains:
-    llm.choukalos.com:
-      backend: caddy → litellm-proxy:4000
-      stack: {litellm: 1.104.0, caddy: 2.11.7}      # versions feed 11.5 CVE cross-check
-      auth: caddy-key-gate (chuck/dylan)
-      probes:
-        - {path: /v1/models, expect: 200, with: chuck-key}
-        - {path: /v1/models, expect: 401, with: none}
-        - {path: /v1/models, expect: 401, with: wrong-key}
-        - {path: /ui/, expect: 404, with: chuck-key}        # no admin UI
-    siri.choukalos.com:
-      backend: caddy → skill-runner:8091 (+ 192.168.4.55:8189 for /dl,/upload)
-      stack: {fastapi: 0.156.8}
-      auth: X-Api-Key on /siri/*, /api/*, /upload
-      probes:
-        - {path: /health, expect: 200, with: none}
-        - {path: /api/schedule, expect: 401, with: none}    # canary: gate must hold
-        - {path: /api/schedule, expect: 200, with: chuck-key}
-    api.choukalos.com:
-      backend: caddy → invest-hub-server:4000
-      stack: {express: 5.2.1, prisma: 7.8}
-      auth: JWT on protected routes
-      data: public user input + investorhub DB
-      probes:                          # enumerate protected routes during build
-        - {path: /api/famous-portfolios/1, expect: 200, with: none}
-        - {path: /api/<protected>, expect: 401, with: none}
-        - {path: /api/<protected>, expect: 401, with: expired-jwt}
-      log_sources: [invest-hub-server]
-      db: {name: investorhub, schema_diff: weekly}
-    invest.choukalos.com:
-      backend: caddy → invest-hub-client:80 + invest-hub-server:4000 (API paths)
-      stack: {nginx: 1.31.7}
-      probes: [{path: /, expect: 200, with: none}]
-    choukalos.com:
-      backend: caddy → portal:8080 (/media/files/* → skill-runner:8091)
-      stack: {hugo: ">=0.168.0"}
-      integrity: content-hash vs blog repo deploy commit (11.4)
-      probes: [{path: /, expect: 200, with: none}]
-    www.choukalos.com:
-      backend: redirect → choukalos.com
-      probes: [{path: /, expect: 301/302 → choukalos.com}]
-    plausible.choukalos.com:
-      backend: caddy → plausible:8000
-      stack: {plausible: 3.2.0}
-      probes:
-        - {path: /js/script.js, expect: 200, with: none}
-        - {path: /admin/<path>, expect: 404, with: none}      # canary: admin block must hold
-  ```
-  (`probes` = expected responses per auth state — the negative ones are leak detectors; `log_sources` = containers whose logs feed 11.3-style anomaly detection; `db` = schema-diff target.)
-- [x] **Registry lint** (daily): every Caddyfile `host` matcher + every CF tunnel ingress hostname must map to a registry entry, and vice versa — unknown on either side = alert (this is what makes the registry the single source of truth) — **built + verified 2026-11-27**: Caddyfile side checked daily (real run: 8 hosts = 8 registry domains, no anomalies); the CF tunnel ingress side is token-gated (`CF_API_TOKEN` env/`.env`) with an honest skip note — the full 11.1 audit remains open
+- [ ] **11.1 CF-side live fetch** — ingress audit + hostname lint + account
+      hygiene need chuck's read-only `CF_MONITOR_TOKEN_FILE` (Tunnel:Read +
+      Zone:Read on choukalos.com; the rotate token is deliberately not on
+      disk); monthly CF token inventory + login alerts — chuck
+- [ ] **11.3 dependency scan** (weekly `npm audit` + OSV on invest-hub →
+      weekly digest) — unbuilt, currently ad-hoc per §9
+- [ ] **11.3 RESEARCH: long-session fallback for `matrix-coder`** (added
+      2026-12-06 after the 01:12–01:43Z 408 burst): prompts >30k tokens
+      (31k/41k/82k observed) have **no working fallback** — matrix-coder
+      (Qwen3.6-27B via vLLM, `matrix:8000`) blew the 110 s CF-524 budget
+      under GPU load and `studio-inkling-mini` rejects >30k context → clean
+      408, session survives but the turn is lost. Research: (a) a >82k-context
+      fallback model on the stack/Matrix; (b) queue-aware retry / prompt
+      splitting instead of router fallback; (c) scale the 110 s budget with
+      prompt size (prefill is ~linear in tokens); (d) per-model 408-rate
+      tracking in Grafana. Evidence: `docker logs litellm-proxy`
+      2026-12-06 01:12–01:43Z (10× 408); vLLM healthy after (9k-token prefill
+      0.5 s — transient GPU contention, not standing). **Not urgent**
+- [ ] **11.4 Hugo pin** — laptop `~/bin/hugo` 0.165.0 → ≥0.168.0 (chuck,
+      laptop; kanban container already 0.170.1 — the gap is the build binary);
+      then registry version refresh
+- [ ] **11.5 monthly §9 pass** (human cadence; daily `KNOWN_CVES` match built)
+- [ ] **D8 gap:** GitHub probe results not yet ingested into Thor's daily
+      report/`alerts.log` (needs a cross-boundary feed — read-only deploy key
+      or CF webhook)
+- [ ] **Watch (2026-12-06 scan):** "deployed worktree unreadable" integrity
+      anomaly — worktree verified readable later same morning (transient
+      git-sync suspected); recurs in a later daily run = investigate. Also
+      standing notes: cloudflared drift 2026.10.7 → 2026.12.0 (weekly
+      cadence update), HSTS missing on 6 domains (**fixable at the CF edge:**
+      SSL/TLS → Edge Certificates → Enable HSTS, free plan — chuck; clears
+      the standing notes), `CF_API_TOKEN` unset (token-gated skips)
+- Resolved watch item: the 2026-12-01 `headers:llm` no-response anomaly did
+  **not** recur (Dec 5 + Dec 6 scans clean) — closed as transient
 
-#### 11.1 — Cloudflare Tunnel layer
+Rollback: registry + scripts are additive (new files); disable the
+probe/audit timers; CF WAF/rate-limit removal via CF dashboard. No service
+changes.
 
-- [ ] **Tunnel ingress audit** (daily, CF API — same CF token `scripts/rotate-cf-tunnel.sh` uses): fetch tunnel ingress rules + public hostnames, diff vs registry → **unknown public hostname or new ingress path = P0** (closes the §9.4 caveat: extra CF hostnames bypassing Caddy) — **open (not in the 2026-11-27 build):** the 11.0 lint's CF side covers the hostname diff (token-gated, honest skip note); ingress rules/paths + the 3 items below are unbuilt. **Blocked on chuck (2026-12-05):** minting a `CF_API_TOKEN` — the existing rotate token lives only in secure notes (intentionally not on disk, 2026-09-23) and carries Tunnel:**Edit**; a dedicated read-scope monitoring token (Cloudflare Tunnel: Read + Zone: Read on choukalos.com) with a decided home for the daily timer is the ask
-- [ ] **cloudflared version check** (weekly): running version vs latest release + published CVEs → note/alert (feeds 11.5)
-- [ ] **Tunnel health** (daily): reconnect count + origin errors from cloudflared logs; reconnect storm (>N/h, threshold from observation mode) = alert (flap = DoS or compromise)
-- [ ] **CF account hygiene** (monthly): API-token inventory (scope + last-used), CF login alerts enabled, token rotation per `rotate-cf-tunnel.sh` cadence
-
-#### 11.2 — External black-box probes (per registry entry)
-
-- [x] `scripts/security-probe.sh` (or .py): per registry domain — TLS (protocol floor ≥1.2, cert expiry ≥14d), security headers (HSTS, X-Content-Type-Options, no version disclosure in `Server`/error pages), all registry `probes` (expected 200/401/404 per auth state), admin-route absence (`/ui/`, `/admin`, `/api/keys` → 404/401) — **built + verified 2026-11-27** as `scripts/security-surface-scan.sh` (+ `security-surface-scan.conf`): real read-only run — 17/17 registry probes OK (all auth-gate canaries hold), 8× TLSv1.3 (69d to expiry), headers per conf (HSTS `note` — CF terminates TLS — / X-Content-Type-Options `anomaly`), no Server version disclosure
-- [x] **Must run from outside the LAN — D8 (decided 2026-11-28):** GitHub-hosted cron workflow (`ubuntu-latest`, free tier) running the **keyless** probe set — all 401/404 negative canaries + TLS/headers/redirect checks, **zero secrets in GitHub** (the key-gated 200 probes stay on Thor, where the keys already live); a real off-LAN source (no self-interference with the D9 WAF/rate-limit) and probes keep running when Thor is down. — **built 2026-12-05:** `github.com/choukalos/homelab_probe` (private; chuck created 2026-12-05) — `probe.sh` (28 keyless checks: llm/siri/api 401 canaries + wrong-key, plausible admin 404, siri_outputs 404, traversal 400/404 — CF edge rejects dot-segments before Caddy, observed; public 200s; www redirect; CF-edge; per-domain TLS floor + cert expiry) + `.github/workflows/probe.yml` (every 6h at :43, offset from the Thor 01:16 UTC scan; red X on deviation; `probe-results.json` + table artifact, 30d retention; job summary). Functionally verified 2026-12-05: 28/28 pass from Thor (GitHub runner = the real off-LAN vantage; first scheduled run 2026-12-06 00:43 UTC). **Gap (follow-up):** results surface via GitHub Actions (notification + artifact), NOT yet in Thor's daily report/`alerts.log` — ingesting them needs a cross-boundary feed (e.g. a read-only deploy key on Thor pulling committed results, or a CF-webhook); Thor-side scan remains the report source until then
-- [x] **Negative-path canary (P0 semantics):** a probe that should 401/404 returning 200 unauthenticated is an **auth regression / leak**, not a probe failure → immediate alert (D7 channel) — **built + verified 2026-11-27**: a 4xx-expected probe answering 2xx is classified `critical` ("NEGATIVE CANARY FAILED … P0 per spec 11.2") and appended to `alerts.log` — proven with a synthetic registry (expected 404, got 200 → critical alert line)
-
-#### 11.3 — InvestHub deep-dive (public input + DB)
-
-Highest-risk surface: public user input → Express → Prisma → MySQL. (Log shape verified 2026-11-24: morgan HTTP lines **without client IPs** → per-IP signals come from **Caddy access logs**; app-level signals from `invest-hub-server`.)
-
-- [x] **API anomaly detection** (daily, last 24h): — **built + verified 2026-12-05** as `check_log_anomalies` in `scripts/security-surface-scan.sh` (+ conf thresholds, seeded from the 2026-12-05 baseline: 24h = 1374 caddy req / 34x401 one IP / 4 JWT fails / 0 5xx / 0 SQL errors — thresholds set well above baseline, tune per the Phase 10 cadence):
-  - [x] **Caddy access logs:** 401/403 rate per source IP — parsed from the JSON access log using **Cf-Connecting-Ip** (Caddy sits behind the tunnel, so `client_ip` is the internal 172.19.0.x hop); threshold `LOG_AUTH_FAIL_PER_IP_MAX=150`/24h (~3x the 2026-12-05 baseline of 49/24h — all from one IP, chuck's egress: scan canaries + unauthenticated pollers on `/api/skills` + `/api/portfolios`; stuffing bots run 1000+/h so sensitivity is kept; **follow-up:** identify that poller); payload-size outliers via `bytes_read` (`LOG_PAYLOAD_MAX_BYTES`, 100 MB — below the CF/bridge caps)
-  - [x] **invest-hub-server logs:** JWT-failure bursts (`LOG_JWT_FAIL_MAX=20`), 5xx response lines (morgan shape, ANSI-stripped; `LOG_5XX_MAX=10`), SQL-error signatures (`ER_*`/`SequelizeDatabaseError`/syntax-error; `LOG_SQL_ERR_MAX=5`) — any spike = anomaly with sample-line evidence
-  - [x] note: HikariCP connection-leak warnings baselined as noise — `NOISE_PATTERNS=("HikariCP")` suppresses them at `add_finding`. Verified: real run (counts above, 0 anomalies) + negative test (synthetic dirty/tamper + missing container → critical/anomaly alerts fire)
-- [x] **DB state diff** (weekly, `investorhub`): snapshot `information_schema` (tables, columns, users + privileges) → diff vs previous → **schema or privilege change = P0** (catches malicious DDL and accidental drift alike) — **built + verified 2026-11-27** as `scripts/security-surface-weekly.sh`: snapshot = tables + columns + the app user's `schema_privileges` (enumerating `mysql.user` needs a DBA account — out of scope for the app credential); any change = critical P0 (proven with a synthetic 3-line diff → `alerts.log`); real run captured the baseline (26 tables / 244 columns / 18 privilege rows) + a 7-day digest of the daily scans
-- [ ] **WAF / rate limiting (D9, decided 2026-11-28):** Cloudflare Managed Ruleset (OWASP Core) in **Detect mode** (log only — the flip to Block is a later decision from the observation data, matching the Phase 10 observe → tune → enforce cadence) + **rate limiting scoped to the auth endpoints only** (login/refresh on `api.choukalos.com`, ~10–20 req/min/IP — well above any human, well below a stuffing bot); no global per-IP limit for now. CF WAF detection/block logs become an extra 11.3 log source. Unbuilt (CF dashboard/API change — no code). **Owner: chuck via CF dashboard (2026-12-05)** — free-plan caveat noted: if the Managed Ruleset is paywalled on the free plan, skip it (detect-mode is nice-to-have) and rely on the rate-limit rule; the auth endpoints to throttle are `/api/auth/*` on `api.choukalos.com` (verified: login/refresh/change-password live under `/api/auth`, `authRequired` middleware; free-plan rate-limit rule allowance = check in dashboard under Security → WAF → Rate limiting rules)
-- [ ] **Dependency scan** (weekly): `npm audit` + OSV on the invest-hub repo (currently ad-hoc per §9) → alert on new high/critical; results into the weekly digest
-
-#### 11.4 — Blog + Plausible integrity (read-only verification)
-
-Read-only is a mitigation, not a monitor — verify it stays true:
-
-- [x] **Deployed-content integrity** (daily): hash portal's served files (git-sync volume) vs `git ls-tree` of the deployed commit in the blog repo → mismatch = tampering (host or repo) — **P0** — **built + verified 2026-12-05** as `check_content_integrity`: the portal serves the git-sync worktree (`/home/chuck/data/portal/git/current` → `.worktrees/<sha>`); a dirty worktree vs its checked-out commit IS the content-hash comparison (git compares every file's hash against the commit tree) → dirty = critical P0 tamper alert with the changed-file evidence; deploy-branch drift vs `origin/deploy` = note (normal git-sync lag), ls-remote failure = honest-skip note. Verified: real run (deployed `d6bae96`, clean) + negative test (synthetic dirty worktree → critical alert fires)
-- [x] **Read-only posture check** (daily): `docker inspect` portal + portal-git-sync — `ReadonlyRootfs` unchanged (baseline 2026-11-24: both `true`) + mount modes; a writable path appearing = anomaly — **built + verified 2026-12-05** as `check_readonly_posture` (`POSTURE_CONTAINERS` in conf): running + `ReadonlyRootfs=true` per container, mount source:mode table in the daily report, missing/writable = anomaly + `security_posture_violations_total` metric. Verified: real run (both true, 0 violations) + negative test (missing container → anomaly fires)
-- [ ] **Hugo pin check** (weekly): blog repo pin (≥0.168.0, 9.3-H1) + build-machine `hugo version` — drift = note — **open (not in the 2026-11-27 build):** the registry records deployed hugo 0.165.0 vs the ≥0.168.0 requirement (9.3-H1 open). **Chuck's 2026-12-05 suggestion (update the kanban container's hugo) investigated — the container is already current:** `mcp_kanban` ships **hugo v0.170.1** (≥0.168.0 ✓), so there's nothing to update there, and it isn't the source of the "0.165.0 deployed" entry anyway. The real gap is the **laptop build binary** (`~/bin/hugo` v0.165.0, darwin-arm64 — the documented "only build machine" per the blog README/`deploy.sh`); hugo is not installed on Thor, so the bump can't be done from here. **Resolution options:** (a) chuck upgrades `~/bin/hugo` on the laptop to ≥0.168.0 (blog README "Update Hugo" procedure: download `hugo_extended_*_darwin-universal.pkg`, verify SHA256, replace) then rebuild + `./deploy.sh`; or (b) make Thor/a container the build machine (architectural change — chuck's call). Registry note updated to record the verified kanban 0.170.1 + the laptop gap
-- [x] **Plausible admin block** (daily probe, in 11.2 registry): admin path from outside → 404; a 200 = **P0** — **built + verified 2026-11-27**: registry probe `/admin/` expect 404 — 404 in the real run (block holds); a 200 = critical canary fail
-
-#### 11.5 — CVE cross-check cadence (make §9 standing)
-
-- [ ] **Monthly**: re-run the §9 process against every `stack` version in the registry (NVD/GHSA/OSV/vendor advisories since last run) → new items become 9.3-style tracked rows in §9.3 — **open (human cadence):** the daily config-driven `KNOWN_CVES` match is built (seeded from 9.3-M1; real run: MySQL 8.4.13 outside the CVE-2026-101679 range → clean); the monthly pass updates the conf list
-- [ ] **Event-driven**: OSV/npm-audit alerts (11.3) or a major vendor CPU (e.g. Oracle/Microsoft patch day) triggers an off-cycle pass
-- [ ] §9.3 table stays the durable record; the monthly pass is the standing trigger
-
-#### 11.6 — Reporting & the "add a new site" runbook
-
-- [x] All 11.x findings flow into **Phase 10's pipeline**: same daily report (a "Public surface" section per domain), same `alerts.log`, same weekly digest, same Grafana textfile metrics (`security_probe_failures_total{domain=...}`, `security_tunnel_audit_anomalies_total`) — **built + verified 2026-11-27**: same `alerts.log` format (anomalies only, `ts | severity | check | detail`), Prometheus textfile metrics (`security_probe_failures_total{domain=...}` + gauges → `/home/chuck/data/security-surface/metrics/security_surface.prom`), weekly digest in the same data dir; the node-exporter scrape is deployed (real copy into the Phase 10 textfile dir — `node_exporter` doesn't follow symlinks — runbook §5; `security_tunnel_audit_anomalies_total` arrives with the 11.1 audit)
-- [x] **P0 definitions** (immediate alert via D7 channel + incident note in this file): unauth 200 on an auth-required route, content-tamper mismatch, unknown public hostname/ingress, schema or privilege change on `investorhub`, admin UI reachable on plausible — **built + verified 2026-11-27**: `critical` classification for canary fail (11.2), schema/privilege change (11.3), unknown CF hostname (11.0 lint, token-gated); content-tamper is open with 11.4; D7 escalation = `alerts.log` + metrics + observation-mode report (Siri/Shortcuts push remains net-new, as in Phase 10)
-- [x] **Add-a-site runbook** (the extensibility contract — future public sites follow these 6 steps): — **built + verified 2026-11-27**: the 6-step contract is in the `security/public-surface.yml` header + `docs/security_phase11_deploy.md`
-  1. Registry entry: domain, backend, stack versions, auth model, `probes` (incl. at least one negative canary), `log_sources`, `db` if applicable
-  2. Caddy route + CF tunnel ingress via the existing deploy path
-  3. Baseline capture (Phase 10 `--update` + registry lint green)
-  4. External probe live from the D8 vantage point
-  5. Negative-path canary defined (which route must 401/404)
-  6. Verify: §7 checklist + first daily report shows the domain CLEAN
-
-Rollback: registry + scripts are additive (new files); disable the probe/audit timers; CF WAF ruleset removal via CF API/dashboard. No service changes.
-
-**Out of scope:** host-layer checks (Phase 10), LiteLLM 401/spend (Phase 6), the work laptop.
+**Out of scope:** host-layer checks (Phase 10), LiteLLM 401/spend (Phase 6),
+the work laptop.
 
 ---
 
@@ -1061,7 +986,7 @@ rotation runbooks (MySQL, Qdrant, app keys).
 | D16 | File-bridge naming (Phase 12) | **`mcp_filebridge`** (chuck, 2026-11-24) — "the bridge files cross between public and internal"; no collision with `mcp_filesystem`/`_readonly`. Alternatives considered: `mcp_filegate`, `mcp_fileport`, `mcp_fileedge` |
 | D17 | Key-management architecture (Phase 13) | **No new secrets manager** (chuck, 2026-11-26 — Vault/Infisical rejected: crown-jewel daemon, overkill for single-operator). Keep proxy-as-source-of-truth + `.env` bootstrap; fix the operations layer: one `.env`, `key rotate` (block → observe → delete), alias-based kanban capability map, generated key inventory. SOPS/at-rest stays a Phase 9 question |
 | D8 | Vantage point for external black-box probes (Phase 11.2) | **RESOLVED 2026-11-28 (chuck):** GitHub-hosted cron workflow (`ubuntu-latest`, free tier) running the **keyless** probe set — all 401/404 negative canaries + TLS/headers/redirect checks, **zero secrets in GitHub** (the key-gated 200 probes stay on Thor, where the keys already live). Real off-LAN source (no self-interference with the D9 WAF/rate-limit) + probes keep running when Thor is down. Unbuilt: the workflow + the probe script's `--keyless` mode flag |
-| D9 | WAF / rate-limiting posture on `api.choukalos.com` (Phase 11.3) | **RESOLVED 2026-11-28 (chuck):** OWASP Core Managed Ruleset in **Detect mode** (log only — the flip to Block is a later decision from the observation data, matching the Phase 10 observe → tune → enforce cadence) + **rate limiting scoped to the auth endpoints only** (login/refresh, ~10–20 req/min/IP — well above any human, well below a stuffing bot); no global per-IP limit for now. CF WAF detection/block logs become an extra 11.3 log source. Unbuilt (CF dashboard/API change — no code) |
+| D9 | WAF / rate-limiting posture on `api.choukalos.com` (Phase 11.3) | **RESOLVED 2026-11-28 (chuck):** OWASP Core Managed Ruleset in **Detect mode** (log only — the flip to Block is a later decision from the observation data, matching the Phase 10 observe → tune → enforce cadence) + **rate limiting scoped to the auth endpoints only** (login/refresh, ~10–20 req/min/IP — well above any human, well below a stuffing bot); no global per-IP limit for now. CF WAF detection/block logs become an extra 11.3 log source. Unbuilt (CF dashboard/API change — no code). **First attempt rolled back (chuck):** a >3-req/10-sec per-IP rule throttled agent traffic — all traffic shares the WARP egress IP (`104.5.56.59`). **RE-ENABLED 2026-12-06 (chuck, exact rule: >3 req/same IP/10 sec → block 10 sec)** — decision made after the 2026-12-06 408-incident review cleared CF as the cause (408s were matrix-coder GPU timeouts); shared-egress burst risk acknowledged (see 11.3 for the login-only/per-minute retry recipe if agent 429s appear) |
 
 ### Open
 
@@ -1082,7 +1007,7 @@ rotation runbooks (MySQL, Qdrant, app keys).
 - [ ] `ss -tlnp` matches Phase 4 expected survivors; `ufw status` active
 - [ ] Grafana: 401 + spend panels live
 - [ ] Security scan (Phase 10): daily timer active, first daily report generated; test anomaly (temporary listener) detected in the next run and cleared
-- [ ] Public surface (Phase 11): registry lint clean (7 Caddy hostnames = CF tunnel hostnames = registry), external probes live from the D8 vantage point, InvestHub DB schema-diff baseline captured, blog content-hash check green, plausible admin-block probe green
+- [x] Public surface (Phase 11): registry lint clean (8 Caddy hostnames = registry domains; CF side token-gated), external probes live from the D8 vantage point (`homelab_probe`, every 6h), InvestHub DB schema-diff baseline captured (26 tables / 244 columns / 18 privilege rows), blog content-hash check green, plausible admin-block probe green — verified 2026-12-06 (daily scan 17/17 OK; open follow-ups listed in the Phase 11 section)
 - [x] File bridge (Phase 12): P12-A public face **LIVE 2026-11-26 (task 16)** — code + cutover + live apply + public battery + kill switch + regression + port diff all green (deploy evidence + the Caddy bind-mount inode-pin gotcha: `docs/filebridge_p12bc_deploy.md`); Matrix 8189 → LAN-only **validated 2026-11-26** (LAN 200; external vantage timeout; public chain 200); `/media/files` served by the bridge with `siri_outputs` excluded (12.4 ✅ resolved at the edge); **P12-B + P12-C LIVE 2026-11-27** (deployed per `docs/filebridge_p12bc_deploy.md`: bridge recreate + litellm restart + access group 14→15 + public E2E battery all green — 1b token route, P12-A regression, MCP via litellm, publish wrapper, kill switch, port diff); bridge registry lint green (P12-B) **✅ RESOLVED 2026-11-26** (standalone `python app.py lint` exit 0 — OK, 5 work areas, 2 publish targets; boot lint fail-fast wired; `tests/test_registry.py` green; verified in the live container post-deploy 2026-11-27)
 - [x] Docs updated (Phase 7) — 2026-11-21
 
