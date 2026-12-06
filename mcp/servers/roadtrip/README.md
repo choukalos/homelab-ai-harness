@@ -1,11 +1,51 @@
-# mcp_roadtrip — family road-trip planner (Phase 0 scaffold)
+# mcp_roadtrip — family road-trip planner (Phase 1: routing live)
 
 Plan: `mcp_roadtrip_todo.md` · requirements: `mcp_roadtrip_requirements.md`.
 
-Phase 0: `ping` is real; the nine planner tools are registered as
-fail-closed `UNAVAILABLE` stubs so the LiteLLM wiring (`family-mcp-full`)
-can be verified before the Google Maps key exists. EV tools are parked and
-NOT registered.
+Phase 1 (2026-12-06): `get_route` and `distance_matrix` are REAL against
+Google Routes API v2 (computeRoutes + computeRouteMatrix), behind the
+route cache (`cache.py`), the spend ledger + budget guard (`usage.py`),
+and the Prometheus textfile writer (`metrics.py`). `usage_report` is real
+(MySQL ledger). Still UNAVAILABLE stubs: `plan_trip_days` (memory
+integration), the Places surface (`search_hotels`/`search_pois`/
+`place_details`), `render_map`, `apple_maps_links` — Phases 2–3. EV tools
+are parked and NOT registered.
+
+## Live-API findings (2026-12-06)
+
+- chuck's Google project **denies the legacy Directions / Distance Matrix
+  / Geocoding APIs** ("legacy API not enabled — switch to Routes API").
+  Routing therefore uses **Routes API v2** (`routes.googleapis.com`):
+  `directions/v2:computeRoutes` and `distanceMatrix/v2:computeRouteMatrix`.
+- Routes v2 takes lat/lng, not address strings → addresses are geocoded
+  first via **Places API (New)** text search (enabled), each geocode
+  logged as its own ledger row (`google_api=places_geocode`, rate-card
+  Places price). `X-Goog-FieldMask` is sent on every Places (New) call.
+- Legacy **Static Maps still works** (image/png verified) — Phase 3 can
+  use it as-is.
+
+## Paid-call flow
+
+budget guard check → route-cache lookup → (geocode addresses →) API call
+→ ledger row (cost + caller alias) → cache write-through. Cache hits are
+served free (`est_cost_usd 0`, `google_api=cache_hit`) **even when the
+budget is exceeded**; at ≥100% of the cap paid calls are refused with
+`{"status": "BUDGET_EXCEEDED"}`; 80–99% embeds a warning in output.
+Caller identity: sha256-derived alias of the forwarded Authorization
+header (`key-<12 hex>`), never the raw key; `unknown` when absent.
+
+## Metrics
+
+`metrics.py` aggregates the ledger month-to-date and writes
+`roadtrip.prom` atomically (tmp + `os.replace`, mode 0644) into BOTH
+`/home/chuck/data/roadtrip/metrics/` (canonical) and the node-exporter
+scrape dir `/home/chuck/data/security/metrics/` (mounted as
+`/data/security-metrics`). The plan-of-record symlink was tested and does
+NOT work: node-exporter runs as `nobody` and only bind-mounts the scrape
+dir, so it cannot follow a symlink through `/home/chuck` (mode 0750) —
+an identical copy is written instead (compose.monitoring.yml untouched).
+Series: `roadtrip_api_calls_total{google_api}`, `roadtrip_est_cost_usd_month{user}` —
+verified scraping through node-exporter into VictoriaMetrics.
 
 ## Migrations
 
@@ -30,6 +70,8 @@ Backups: the `homelab` schema is already dumped by
 | `GOOGLE_MAPS_API_KEY` | 1–3 | one project/key per person; 4 APIs; billing + budget alert |
 | `AI_DB_USER` / `AI_DB_PASS` / `AI_DB_NAME` | 0+ | reuse existing harness DB creds (homelab DB) |
 | `ROADTRIP_MONTHLY_CAP_USD` | 1+ | default 200 (Google free credit); 80% warn / 100% hard stop |
+| `ROADTRIP_METRICS_DIR` | 1+ | default `/data/roadtrip/metrics` (container path of the host drop dir) |
+| `ROADTRIP_SECURITY_METRICS_DIR` | 1+ | default `/data/security-metrics` (node-exporter scrape dir copy) |
 
 Missing config → server still starts (phase-0 wiring); planner tools return
 a structured `UNAVAILABLE` — never a fallback, never a crash.

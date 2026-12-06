@@ -7,7 +7,8 @@ COPY pyproject.toml .
 RUN pip install --no-cache-dir .
 
 # Copy application code
-COPY config.py server.py ./
+COPY config.py server.py cache.py usage.py metrics.py ./
+COPY google/ ./google/
 
 EXPOSE 8000
 

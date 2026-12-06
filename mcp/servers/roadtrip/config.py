@@ -62,6 +62,16 @@ class Config:
     # --- memory namespace (user prefs via mcp_memory / skill-runner) -----------
     prefs_namespace: str = "roadtrip/preferences"
 
+    # --- metrics (prometheus textfile; node-exporter scrapes the security dir) --
+    # Canonical drop dir + the node-exporter scrape dir, as mounted inside this
+    # container (compose/compose.mcp.yml). See metrics.py for why the writer
+    # drops a copy in both instead of a symlink.
+    metrics_dir: str = field(
+        default_factory=lambda: _env("ROADTRIP_METRICS_DIR", "/data/roadtrip/metrics"))
+    security_metrics_dir: str = field(
+        default_factory=lambda: _env("ROADTRIP_SECURITY_METRICS_DIR", "/data/security-metrics"))
+    metrics_filename: str = "roadtrip.prom"
+
     def google_ready(self) -> bool:
         return bool(self.google_maps_api_key)
 

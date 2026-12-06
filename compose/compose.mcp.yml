@@ -483,6 +483,14 @@ services:
     user: "1000:1000"
     env_file:
       - ../.env
+    volumes:
+      # Prometheus textfile metrics (atomic roadtrip.prom writer; see
+      # mcp/servers/roadtrip/metrics.py). node-exporter scrapes
+      # /home/chuck/data/security/metrics as `nobody` and cannot follow a
+      # symlink through /home/chuck, so the writer drops an identical copy
+      # in the scrape dir too. compose.monitoring.yml untouched.
+      - /home/chuck/data/roadtrip:/data/roadtrip
+      - /home/chuck/data/security/metrics:/data/security-metrics
     restart: unless-stopped
     networks:
       - ai-net

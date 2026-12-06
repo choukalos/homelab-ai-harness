@@ -144,25 +144,49 @@ LiteLLM apply (staged 2026-12-06: `family-mcp-full` updated to 16 servers;
 `litellm/config.proposed.yml` has both new servers).
 
 ### Phase 1 — Routing + memory integration (≈2–3 h)
-- [ ] `get_route`, `distance_matrix` (Directions / Distance Matrix).
-- [ ] Route cache: write-through on every paid call, read-before-call;
-      cache hits recorded as $0 in the ledger.
+- [x] `get_route`, `distance_matrix` — REAL 2026-12-06. NOTE: chuck's
+      project DENIES the legacy Directions/Distance Matrix APIs ("legacy
+      API not enabled") — built on **Routes API v2** instead
+      (`directions/v2:computeRoutes`, `distanceMatrix/v2:computeRouteMatrix`);
+      Routes v2 needs lat/lng, so addresses are geocoded via Places (New)
+      text search first (each geocode = its own ledger row,
+      `places_geocode`). Live-verified: Austin→Denver 911 mi / 13h55m;
+      1×2 matrix OK; identical re-runs → cache hit $0.
+- [x] Route cache: write-through on every paid call, read-before-call;
+      cache hits recorded as $0 in the ledger (verified in DB: `cache_hit`
+      rows, `est_cost_usd 0`, `cache_hit=1`).
 - [ ] `plan_trip_days`: load user prefs from `mcp_memory`
       (`roadtrip/preferences` namespace), apply per-day limits, midpoint
-      overnight-stop selection, derive dates.
-- [ ] Usage ledger (per-user spend + **per-key caller alias**) + budget
-      guard (80% warn / 100% hard stop) + `usage_report`; textfile metrics
-      export wired (counters + month-to-date cost).
+      overnight-stop selection, derive dates. — still a stub (next build step).
+- [x] Usage ledger (per-user spend + **per-key caller alias** — sha256
+      alias of the forwarded Authorization header, never the raw key,
+      `unknown` when absent) + budget guard (80% warn / 100% hard stop —
+      unit-tested at both thresholds; live-tested with a simulated
+      $250 row: paid call refused `BUDGET_EXCEEDED`, cache read +
+      `usage_report` still served; row deleted after the test) +
+      `usage_report`; textfile metrics export wired (`metrics.py`:
+      `roadtrip_api_calls_total{google_api}`, `roadtrip_est_cost_usd_month{user}`;
+      atomic writes into `/home/chuck/data/roadtrip/metrics/` + a copy in
+      the node-exporter scrape dir — the planned symlink does NOT work:
+      node-exporter runs as `nobody`, cannot follow a symlink through
+      `/home/chuck` (0750); verified scraping into VictoriaMetrics).
 - [ ] LiteLLM registration (`extra_headers: [Authorization]`) +
       `family-mcp-full` access-group update + apply window + E2E: chuck key
       plans a real trip end-to-end; dylan key also sees the tools (per
       chuck — `family-mcp-full`); per-key usage rows distinguish callers.
-- [ ] Cost check: real spend for the test trip logged and sane (cents);
-      Grafana counters show it.
+      — registration/access already staged (Phase 0); per-key rows
+      distinguish callers by design (alias from the header); the E2E via
+      chuck's key still pending the approved apply window.
+- [x] Cost check: real spend for the test trip logged and sane (cents);
+      Grafana counters show it. **Live-test spend 2026-12-06: $0.199**
+      (est: 11 geocodes × $0.017 + 1 route $0.005 + 1 matrix $0.007;
+      all rows in `roadtrip_usage`, totals match `usage_report`).
 
 **Exit:** "plan my trip" flow works with real Google data, respects memory
 limits, cache prevents double-payment on replan, budget guard fires in a
 simulated test (fake ledger row near cap), Grafana shows the counters.
+→ routing + cache + ledger + guard + counters ✅; `plan_trip_days`/memory
+prefs still outstanding (tracked above).
 
 ### Phase 2 — Hotels & POIs (≈2 h)
 - [ ] `search_hotels` (rating ≥ 4.0 proxy, per-user min configurable),
@@ -200,15 +224,23 @@ worth building early if pricing is bad.
 
 ## 4. Integration checklist
 
-- [ ] `mcp/servers/roadtrip/` built + tests green
-- [ ] MySQL tables migrated (chosen DB) + grants + backup verified
-- [ ] `.env`: GOOGLE_MAPS_API_KEY (chuck project); AI_DB_* reused
+- [x] `mcp/servers/roadtrip/` built + tests green (Phase 1: 27 tests,
+      in-container pytest green 2026-12-06)
+- [x] MySQL tables migrated (chosen DB) + grants + backup verified
+- [x] `.env`: GOOGLE_MAPS_API_KEY (chuck project); AI_DB_* reused
+      (2026-12-06: legacy Directions/DM/geocode DENIED on the project —
+      server built against Routes API v2 + Places (New) instead; Static
+      Maps legacy still works)
 - [ ] compose service up; LiteLLM entry applied in approved window
 - [x] `family-mcp-full` access-group update (2026-12-06: 16 servers);
       usage rows carrying caller key alias — wiring lands in Phase 1
       (stub surface has no ledger writes yet)
-- [ ] Budget guard tested (simulated 80%/100%); Grafana panels + 80% alert live
-- [ ] usage_report returns month-to-date spend
+- [x] Budget guard tested (simulated 80%/100%): unit tests at both
+      thresholds + live refusal test with a fake $250 ledger row
+      (2026-12-06, row deleted after); Grafana panels + 80% alert live —
+      panels are a follow-up ticket, counters verified in VictoriaMetrics
+- [x] usage_report returns month-to-date spend (live-verified; totals
+      match `roadtrip_usage` rows)
 - [ ] Son increment ticketed (own machine, own Maps project/key, own
       `roadtrip/preferences` in mcp_memory — self-seeded per decisions log;
       his own LiteLLM key keeps his usage separate in the ledger)
