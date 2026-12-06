@@ -183,6 +183,31 @@ prev_snapshot() {
   return 0
 }
 
+# --- Part 1b: dependency scan (11.3, built 2026-12-06) ----------------------
+# Runs scripts/security-dep-scan.sh (npm audit + OSV on the invest-hub
+# lockfiles; new high/critical = alerts.log from the script itself) and
+# captures its markdown for the digest. Non-fatal: a dep-scan failure is
+# reported in the digest, never kills the weekly.
+run_dep_scan() {
+  DEP_VERDICT=""
+  DEP_SECTION=""
+  local dep="$SCRIPT_DIR/security-dep-scan.sh"
+  if [[ ! -x "$dep" ]]; then
+    DEP_VERDICT="scan script missing or not executable — skipped"
+    return 0
+  fi
+  if "$dep" --data-dir "$DATA_DIR" >"$FINDINGS_DIR/dep-scan.out" 2>&1; then
+    DEP_VERDICT="$(grep -m1 -oE 'verdict=.*' "$FINDINGS_DIR/dep-scan.out" | cut -d= -f2- || true)"
+  else
+    DEP_VERDICT="scan failed — see the weekly run log (systemctl status security-surface-weekly)"
+  fi
+  if [[ -f "$REPORTS_DIR/dep-scan-latest.md" ]]; then
+    # strip the file's own top-level title line (the digest adds its own)
+    DEP_SECTION="$(tail -n +2 "$REPORTS_DIR/dep-scan-latest.md")"
+  fi
+  return 0
+}
+
 check_schema_diff() {
   if [[ -z "$DB_USER" || -z "$DB_HOST" ]]; then
     add_finding anomaly db-schema-diff "INVEST_DATABASE_URL missing/unreadable in $ENV_FILE — schema-diff skipped"
@@ -259,6 +284,7 @@ recurring_notes() { # $@ = report files
 
 main() {
   check_schema_diff
+  run_dep_scan
 
   local n_anom n_note
   n_anom="$(wc -l < "$ANOMALIES")"
@@ -304,6 +330,16 @@ main() {
       echo '```'
     fi
     echo
+    if [[ -n "$DEP_SECTION" || -n "$DEP_VERDICT" ]]; then
+      echo "## Dependency scan (invest-hub, weekly)"
+      echo
+      echo "- verdict: ${DEP_VERDICT:-unknown}"
+      echo
+      if [[ -n "$DEP_SECTION" ]]; then
+        printf '%s\n' "$DEP_SECTION"
+      fi
+      echo
+    fi
     echo "## Anomalies ($n_anom)"
     echo
     if [[ $n_anom -eq 0 ]]; then

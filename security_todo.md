@@ -735,6 +735,14 @@ Rollback: `systemctl disable --now security-scan-daily.timer` (+ weekly); script
 > - **11.6** reporting: same pipeline as Phase 10 (daily report, `alerts.log`,
 >   weekly digest, Grafana textfile metrics) + `homelab.sh security surface`
 >
+> **Follow-up builds 2026-12-06** (all verified with real runs): CF monitoring
+> token wired (`cf-monitor-token` file → lint + origin audit; remote-config
+> `/configurations` endpoint fix + pipefail crash fix), dependency scan
+> (`security-dep-scan.sh`, weekly, baseline 112 high/critical ids), D8 probe
+> ingestion into the daily scan (baseline 28/28), monthly CVE-refresh helper
+> (`security-cve-refresh.sh`; first run found 3 hugo 0.165.0 advisories),
+> weak-HSTS floor check + HSTS resolved at the CF edge (max-age 6 mo).
+>
 > Latest full scan: 2026-12-06 01:18Z — 17/17 probes OK, all log thresholds
 > clear, TLS 8/8 (60d), CVE clean.
 
@@ -752,12 +760,24 @@ Rollback: `systemctl disable --now security-scan-daily.timer` (+ weekly); script
 
 **Open follow-ups (non-build blockers — the phase ships complete without these):**
 
-- [ ] **11.1 CF-side live fetch** — ingress audit + hostname lint + account
-      hygiene need chuck's read-only `CF_MONITOR_TOKEN_FILE` (Tunnel:Read +
-      Zone:Read on choukalos.com; the rotate token is deliberately not on
-      disk); monthly CF token inventory + login alerts — chuck
-- [ ] **11.3 dependency scan** (weekly `npm audit` + OSV on invest-hub →
-      weekly digest) — unbuilt, currently ad-hoc per §9
+- [x] **11.1 CF-side live fetch** — DONE 2026-12-06: chuck placed the
+      read-only monitoring token at `/home/chuck/data/security/cf-monitor-token`
+      (mode 600, Tunnel:Read + Zone:Read); the scan reads it for BOTH the
+      hostname lint and the ingress origin audit. First token-enabled run
+      exposed + fixed two latent bugs: remote-config tunnels omit `config`
+      on the plain GET (both checks now use `/cfd_tunnel/<id>/configurations`)
+      and an empty hostname match tripped `set -e` via pipefail (killed the
+      scan). Verified live: audit runs, 8/8 hostnames match the registry, no
+      unknown origins. Remaining chuck item: monthly CF token inventory +
+      login alerts (calendar, no build)
+- [x] **11.3 dependency scan** — BUILT 2026-12-06: `scripts/security-dep-scan.sh`
+      (npm audit + OSV querybatch on the invest-hub server+client lockfiles),
+      invoked by `security-surface-weekly.sh` (results embedded in the weekly
+      digest; new high/critical → `alerts.log`). Contract: first run =
+      baseline, then alert on NEW high/critical only (dedupe across npm/OSV
+      and server/client). Baseline captured 2026-12-06: server 21 high +
+      2 critical (npm audit), 112 unique high/critical advisory ids across
+      both projects — the backlog is real; burn-down is a separate effort
 - [ ] **11.3 RESEARCH: long-session fallback for `matrix-coder`** (added
       2026-12-06 after the 01:12–01:43Z 408 burst): prompts >30k tokens
       (31k/41k/82k observed) have **no working fallback** — matrix-coder
@@ -771,30 +791,46 @@ Rollback: `systemctl disable --now security-scan-daily.timer` (+ weekly); script
       2026-12-06 01:12–01:43Z (10× 408); vLLM healthy after (9k-token prefill
       0.5 s — transient GPU contention, not standing). **Not urgent**
 - [ ] **11.4 Hugo pin** — laptop `~/bin/hugo` 0.165.0 → ≥0.168.0 (chuck,
-      laptop; kanban container already 0.170.1 — the gap is the build binary);
-      then registry version refresh
-- [ ] **11.5 monthly §9 pass** (human cadence; daily `KNOWN_CVES` match built)
-- [ ] **D8 gap:** GitHub probe results not yet ingested into Thor's daily
-      report/`alerts.log` (needs a cross-boundary feed — read-only deploy key
-      or CF webhook)
+      laptop; kanban container already 0.170.1 — the gap is the build
+      binary); then registry version refresh. **Strengthened 2026-12-06:**
+      the CVE-refresh helper found 3 MODERATE advisories against hugo
+      0.165.0 published 2026-11-30/12-01 (GHSA-4whp-jx7j-xvrm stored XSS,
+      GHSA-r48v-r4vw-h9v8 build-host file disclosure, GHSA-r73q-gwx2-fpxm
+      sandbox escape) — report:
+      `/home/chuck/data/security-surface/reports/cve-refresh-2026-12.md`
+- [x] **11.5 monthly §9 pass** — HELPER BUILT 2026-12-06:
+      `scripts/security-cve-refresh.sh` reads the registry stack, queries
+      OSV per component@version, diffs vs the seen-list (new-since-last-pass
+      explicit), writes `reports/cve-refresh-YYYY-MM.md` with proposed
+      `KNOWN_CVES` conf lines + a manual-check list (mysql/nginx — no OSV
+      ecosystem). Human monthly cadence, no timer (§9 is a review step);
+      chuck pastes reviewed lines into the conf. Known gap: plausible HEX
+      mapping 400s (package name to confirm). First real run 2026-12-06:
+      3 hugo matches (see 11.4), everything else clean
+- [x] **D8 gap** — BUILT 2026-12-06: the daily scan ingests the
+      `homelab_probe` workflow artifact (GitHub API, token from `.env` —
+      GITHUB_TOKEN then GITHUB_ACCESS_TOKEN; nothing committed to the probe
+      repo, per its zero-secrets rule). Failing check → anomaly (NEW-prefixed
+      on regressions), run >13h old → stall note, fail→pass → recovery note,
+      missing checks → note. Baseline captured 2026-12-06: **28/28 pass**
+      (first run seeded via workflow_dispatch — GitHub's cron had not fired
+      yet on the new repo; watch the next scheduled run at 06:43 UTC)
 - [ ] **Watch (2026-12-06 scan):** "deployed worktree unreadable" integrity
       anomaly — worktree verified readable later same morning (transient
       git-sync suspected); recurs in a later daily run = investigate. Also
-      standing notes: cloudflared drift 2026.10.7 → 2026.12.0 (weekly
-      cadence update), `CF_API_TOKEN` unset (token-gated skips)
-- [ ] **HSTS — enabled at CF edge but weak (2026-12-06, chuck):** HSTS +
-      includeSubDomains + forced HTTPS + TLS 1.2+ floor now live at the CF
-      edge (verified: header present on all probed domains, http→https 301,
-      TLS 1.1 rejected) — **but served `max-age=0`, which makes browsers
-      EXPIRE their HSTS policy (effectively disabled; the CF Max-age field
-      was left at 0). Fix: SSL/TLS → Edge Certificates → set max-age
-      (15768000 = 6 mo or 31536000 = 1 yr); preload stays OFF.** Scanner
-      hardened same day: `check_headers` now flags HSTS present-but-below
-      `HSTS_MIN_MAX_AGE` (90d floor, conf-tunable) — the note text names the
-      CF fix. Once chuck sets the value, the 6 standing HSTS notes clear on
-      the next daily run
-- Resolved watch item: the 2026-12-01 `headers:llm` no-response anomaly did
-  **not** recur (Dec 5 + Dec 6 scans clean) — closed as transient
+      standing: cloudflared drift 2026.10.7 → 2026.12.0 (weekly cadence
+      update). ~~CF_API_TOKEN unset~~ resolved 2026-12-06 (monitoring token
+      file wired — see 11.1 above)
+- [x] **HSTS — RESOLVED 2026-12-06:** chuck set the CF edge max-age to
+      15552000 (6 mo, CF's recommendation) with includeSubDomains; verified
+      live on probed domains (plus forced HTTPS 301 + TLS 1.2+ floor from
+      the same dashboard pass; preload stays OFF). The scanner's weak-HSTS
+      floor check (`HSTS_MIN_MAX_AGE`, 90d) stays on as the regression guard
+      — the 6 standing notes cleared on the next run
+- Resolved watch items: the 2026-12-01 `headers:llm` no-response anomaly did
+  **not** recur (Dec 5 + Dec 6 scans clean) — closed as transient; the
+  2026-12-06 `headers:siri` no-response blip also did not recur on the
+  same-day re-run — closed as transient
 
 Rollback: registry + scripts are additive (new files); disable the
 probe/audit timers; CF WAF/rate-limit removal via CF dashboard. No service
@@ -1008,14 +1044,14 @@ rotation runbooks (MySQL, Qdrant, app keys).
 ## 7. End-to-end verification (after all phases)
 
 - [ ] **Mac Studio (LAN, Chuck's key):** chat via `llm.choukalos.com` ✅; MCP tool call (e.g. media image gen) ✅; `siri.choukalos.com` ask + skill launch ✅
-- [ ] **Mac Studio (cellular, Chuck's key):** same three ✅ (the trip test)
-- [ ] **Dylan's device (his key):** chat + one MCP tool ✅
-- [ ] **Negative tests (outside LAN):** wrong key → 401; no key → 401; `GET /` on llm domain with a valid key → 404 from LiteLLM (no admin route); `llm.choukalos.com/ui/` with valid key → no admin UI
+- [x] **Mac Studio (cellular, Chuck's key):** same three ✅ — verified by real use: chuck remote M–Th (2026-11-30 → 12-04), everything worked from off-LAN (the trip test, per chuck 2026-12-06)
+- [ ] **Dylan's device (his key):** chat + one MCP tool — Dylan not interested in running the test (2026-12-06, per chuck); alternate validation path TBD (e.g. a second family key exercised from an off-LAN device)
+- [x] **Negative tests (outside LAN):** verified 2026-12-06 — no key → 401, wrong key → 401 (also held off-LAN: D8 probe canaries 28/28). Expected-value updates vs the original seed: `GET /` with a valid key → **200 Swagger UI** (LiteLLM 1.104 serves the API docs at `/`; key-gated, not an admin route — the old "404" expectation is superseded); `/ui/` with valid key → 200 (the documented registry deviation: admin UI behind the key gate, 401 without)
 - [ ] **memory-service key (LAN):** 0 MCP servers, models only
 - [ ] **internal-service key (LAN):** models work, 0 MCP servers; master key no longer present in the 6 internal container envs (Phase 8)
-- [ ] `ss -tlnp` matches Phase 4 expected survivors; `ufw status` active
-- [ ] Grafana: 401 + spend panels live
-- [ ] Security scan (Phase 10): daily timer active, first daily report generated; test anomaly (temporary listener) detected in the next run and cleared
+- [ ] `ss -tlnp` matches Phase 4 expected survivors; `ufw status` active — `ss` side verified 2026-12-06 (only 22/80/443 on all interfaces; everything else LAN-bound `192.168.4.54:*` or loopback); **ufw pending Phase 5** (chuck manual work)
+- [x] Grafana: spend panels live (Phase 10 deploy verification); the "401" expectation is superseded — **anonymous viewer is deliberate** (`GF_AUTH_ANONYMOUS_ENABLED=true`, Org Role Viewer, `compose.monitoring.yml`; LAN-bound only); `/api/user` → 401 confirmed 2026-12-06
+- [x] Security scan (Phase 10): daily timer active, first daily report generated; test anomaly (temporary listener) detected in the next run and cleared — timers re-verified 2026-12-06 (all 4 security timers listed, dailies ran 00:30/01:18 UTC)
 - [x] Public surface (Phase 11): registry lint clean (8 Caddy hostnames = registry domains; CF side token-gated), external probes live from the D8 vantage point (`homelab_probe`, every 6h), InvestHub DB schema-diff baseline captured (26 tables / 244 columns / 18 privilege rows), blog content-hash check green, plausible admin-block probe green — verified 2026-12-06 (daily scan 17/17 OK; open follow-ups listed in the Phase 11 section)
 - [x] File bridge (Phase 12): P12-A public face **LIVE 2026-11-26 (task 16)** — code + cutover + live apply + public battery + kill switch + regression + port diff all green (deploy evidence + the Caddy bind-mount inode-pin gotcha: `docs/filebridge_p12bc_deploy.md`); Matrix 8189 → LAN-only **validated 2026-11-26** (LAN 200; external vantage timeout; public chain 200); `/media/files` served by the bridge with `siri_outputs` excluded (12.4 ✅ resolved at the edge); **P12-B + P12-C LIVE 2026-11-27** (deployed per `docs/filebridge_p12bc_deploy.md`: bridge recreate + litellm restart + access group 14→15 + public E2E battery all green — 1b token route, P12-A regression, MCP via litellm, publish wrapper, kill switch, port diff); bridge registry lint green (P12-B) **✅ RESOLVED 2026-11-26** (standalone `python app.py lint` exit 0 — OK, 5 work areas, 2 publish targets; boot lint fail-fast wired; `tests/test_registry.py` green; verified in the live container post-deploy 2026-11-27)
 - [x] Docs updated (Phase 7) — 2026-11-21
