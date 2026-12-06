@@ -35,12 +35,17 @@ def test_ping_and_stub_shapes(monkeypatch):
         lambda: server_mod.search_pois(35.0, -101.0),
         lambda: server_mod.place_details("abc"),
         lambda: server_mod.render_map([{"lat": 1, "lng": 2}]),
-        lambda: server_mod.apple_maps_links("A", "B"),
         lambda: server_mod.usage_report(user="chuck"),
     ):
         out = call()
         assert out["status"] == "UNAVAILABLE"
         assert out["component"]
+
+    # apple_maps_links is a FREE pure builder (Phase 2) — real even with
+    # no config, no ledger row.
+    links_out = server_mod.apple_maps_links("Austin, TX", "Denver, CO")
+    assert links_out["status"] == "ok"
+    assert links_out["maps"]["route"].startswith("maps://")
 
 
 def test_ev_tools_absent():

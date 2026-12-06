@@ -155,9 +155,8 @@ LiteLLM apply (staged 2026-12-06: `family-mcp-full` updated to 16 servers;
 - [x] Route cache: write-through on every paid call, read-before-call;
       cache hits recorded as $0 in the ledger (verified in DB: `cache_hit`
       rows, `est_cost_usd 0`, `cache_hit=1`).
-- [ ] `plan_trip_days`: load user prefs from `mcp_memory`
-      (`roadtrip/preferences` namespace), apply per-day limits, midpoint
-      overnight-stop selection, derive dates. — still a stub (next build step).
+- [x] `plan_trip_days`: REAL 2026-12-06 — mcp_memory prefs client +
+      day splitting + prompt-wins + degradation note (see Phase 2 notes).
 - [x] Usage ledger (per-user spend + **per-key caller alias** — sha256
       alias of the forwarded Authorization header, never the raw key,
       `unknown` when absent) + budget guard (80% warn / 100% hard stop —
@@ -178,9 +177,12 @@ LiteLLM apply (staged 2026-12-06: `family-mcp-full` updated to 16 servers;
       distinguish callers by design (alias from the header); the E2E via
       chuck's key still pending the approved apply window.
 - [x] Cost check: real spend for the test trip logged and sane (cents);
-      Grafana counters show it. **Live-test spend 2026-12-06: $0.199**
-      (est: 11 geocodes × $0.017 + 1 route $0.005 + 1 matrix $0.007;
-      all rows in `roadtrip_usage`, totals match `usage_report`).
+      Grafana counters show it. **Live-test spend 2026-12-06: $0.199
+      Phase 1 + ~$0.107 Phase 2 (3 geocodes + 1 route for the waypoint
+      plan_trip_days; hotels/POIs/details $0.017 each) — month-to-date
+      $0.306, well under the $1 test budget** (Phase-1 est: 11 geocodes ×
+      $0.017 + 1 route $0.005 + 1 matrix $0.007; all rows in
+      `roadtrip_usage`, totals match `usage_report`).
 
 **Exit:** "plan my trip" flow works with real Google data, respects memory
 limits, cache prevents double-payment on replan, budget guard fires in a
@@ -189,22 +191,50 @@ simulated test (fake ledger row near cap), Grafana shows the counters.
 prefs still outstanding (tracked above).
 
 ### Phase 2 — Hotels & POIs (≈2 h)
-- [ ] `search_hotels` (rating ≥ 4.0 proxy, per-user min configurable),
-      `search_pois`, `place_details`.
-- [ ] Hotels auto-composed from `plan_trip_days` overnight stops + derived
-      dates (requirements §3.1).
-- [ ] **Validation item (requirements §8C):** check rating ≥ 4.0 proxy
-      against real hotel results on the first live run; record findings.
-- [ ] Caps: sensible max_results per tool (proposed: hotels 20, POIs 20,
-      details 1) — audit-friendly, context-friendly.
+- [x] `search_hotels` (rating ≥ 4.0 proxy, per-user min configurable via
+      `min_rating` param; client-side filter — Places (New) text search has
+      no server-side rating filter), `search_pois` (searchNearby by type,
+      `family` → amusement_park/zoo/museum), `place_details` (GET
+      /v1/places/{id}, unprefixed FieldMask; hours/photos/top reviews).
+      All budget-guarded, ledgered (`places` / `places_nearby` /
+      `places_details` rows verified in DB 2026-12-06), FieldMask on every
+      call. Live-verified Amarillo hotels + Denver family POIs.
+- [x] Hotels auto-composed from `plan_trip_days` overnight stops + derived
+      dates (requirements §3.1): `plan_trip_days` is REAL — reads
+      `roadtrip/preferences` from mcp_memory (MCP-over-SSE client;
+      mcp_memory serves SSE at /sse, NOT streamable /mcp — the earlier
+      /mcp assumption corrected), prompt-provided limits win on conflict
+      (live-verified 400 mi override), day splitting honors miles+hours
+      limits (exact-fit + zero-buffer unit-tested), overnight stops carry
+      check_in/check-out dates ready to feed `search_hotels`. Memory-read
+      failure degrades to defaults (500 mi / 8 h) with an in-output
+      `prefs_note` — live-verified with a forced bad memory URL, never
+      crashes. Live run with chuck's stored prefs (600 mi / 10 h / 4.0
+      stars, seeded via memory_remember 2026-12-06) used them.
+- [x] **Validation item (requirements §8C):** rating ≥ 4.0 proxy checked
+      against real hotel results (Amarillo, TX live run 2026-12-06):
+      filter returned 11 hotels, ratings 4.1–4.5, all genuine mid-scale
+      chains (Hyatt Place, Drury Inn, Holiday Inn Express, Country Inn,
+      Cactus Cove) — the proxy reads sane for road-trip lodging; no
+      sub-4.0 leakage. `priceLevel` is frequently absent from live
+      results (Google omits when unknown) — price LEVEL best-effort only.
+- [x] Caps: hotels 20, POIs 20, details 1 — enforced client-side and
+      visible in responses (`cap` field); live POI call hit the 20 cap
+      exactly (Google returned more).
 
-**Exit:** overnight-stop hotel search returns real candidates near the stop;
-proxy validation documented; ledger accurate.
+**Exit:** ✅ overnight-stop hotel search returns real candidates near the
+stop (Amarillo live run); proxy validation documented above; ledger
+accurate (Phase-2 places rows + plan_trip_days route/geocodes match
+usage_report; month-to-date $0.306 < $1 test budget).
 
 ### Phase 3 — Maps output (≈1–2 h)
+- [x] `apple_maps_links`: REAL (built with Phase 2) — pure URL-encoded
+      `maps://` + https deep links, full route + per-stop; round-trip
+      decode unit-tested; free, no ledger row.
 - [ ] `render_map`: Static Maps call, numbered stops; **image delivery per
       Q3 spike outcome** (image content block vs URL-to-disk + publish-file
-      fallback).
+      fallback). NOTE: legacy Static Maps endpoint WORKS on this project
+      (verified 2026-12-06, image/png 200) — unlike legacy Directions/DM.
 - [ ] `apple_maps_links`: deep links for full route + each stop.
 - [ ] E2E: full trip → map image + links → agent presents.
 

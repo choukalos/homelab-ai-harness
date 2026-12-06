@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
-"""MCP Road Trip Planner server — Phase 1: routing live.
+"""MCP Road Trip Planner server — Phases 1–2 live.
 
 Plan: /home/chuck/homelab/mcp_roadtrip_todo.md. Requirements:
 /home/chuck/homelab/mcp_roadtrip_requirements.md.
 
-Phase 1 surface (real): get_route, distance_matrix (Google Routes API v2
+Phase 1 (real): get_route, distance_matrix (Google Routes API v2
 via httpx — no googlemaps SDK; the legacy Directions/Distance Matrix
 APIs are denied on this project, and Routes v2 needs lat/lng, so
 addresses are geocoded through Places API (New) first), usage_report
-(MySQL ledger), ping. Behind them: cache.py (route cache write-through),
-usage.py (spend ledger + budget guard 80% warn / 100% refuse), metrics.py
-(Prometheus textfile writer). Remaining UNAVAILABLE stubs are Phase 2/3
-tool families (hotels/POIs/details, render_map, apple_maps_links) and
-plan_trip_days (memory integration — separate build step). EV tools
-(plan_ev_route / search_chargers) are PARKED and intentionally NOT
+(MySQL ledger), ping. Phase 2 (real): plan_trip_days (mcp_memory
+`roadtrip/preferences` + prompt-wins limits + day splitting),
+search_hotels / search_pois / place_details (Places API New, capped),
+apple_maps_links (pure deep-link builder, free). Behind them: cache.py
+(route cache write-through), usage.py (spend ledger + budget guard 80%
+warn / 100% refuse), metrics.py (Prometheus textfile writer). Remaining
+UNAVAILABLE stub: render_map (Phase 3, Static Maps image delivery). EV
+tools (plan_ev_route / search_chargers) are PARKED and intentionally NOT
 registered (requirements §5 phase 4 skipped).
 
 Paid-call order (locked): budget guard check → cache lookup → API call →
@@ -38,7 +40,10 @@ from mcp.server.fastmcp import Context
 from mcp.server.transport_security import TransportSecuritySettings
 
 import cache
+import links
+import memory_client
 import metrics
+import planner
 import usage
 from config import CONFIG
 from google import GoogleApiError
@@ -106,12 +111,17 @@ def caller_alias_from_auth(auth: str) -> str:
 def _caller_alias(ctx: Context | None) -> str:
     """Caller LiteLLM key alias from the forwarded Authorization header
     (mcp_sessions idiom). Falls back to "unknown" outside an HTTP request."""
+    return caller_alias_from_auth(_caller_auth(ctx))
+
+
+def _caller_auth(ctx: Context | None) -> str:
+    """Raw forwarded Authorization header (forwarded to mcp_memory for
+    per-caller memory scoping; never stored)."""
     try:
         request = ctx.request_context.request
-        auth = request.headers.get("authorization") or ""
+        return request.headers.get("authorization") or ""
     except Exception:  # no request context / not an HTTP request
-        auth = ""
-    return caller_alias_from_auth(auth)
+        return ""
 
 
 def _open_ledger():
@@ -166,6 +176,55 @@ def _geocode_paid(conn, alias: str, tool: str, query: str) -> dict:
     return point
 
 
+class _BudgetExceeded(Exception):
+    """Raised inside _resolve_route on a cache miss when the caller is
+    at/over the monthly cap."""
+
+    def __init__(self, budget: dict):
+        super().__init__("budget exceeded")
+        self.budget = budget
+
+
+def _resolve_route(conn, alias: str, tool: str, origin: str,
+                   destination: str, waypoints: list | None = None,
+                   avoid_tolls: bool = False) -> tuple[dict, str, dict]:
+    """Cache-first route resolution shared by get_route + plan_trip_days.
+
+    Paid-call order: budget guard check → cache lookup → API call →
+    ledger row → cache write-through. Returns (route, source, budget);
+    source is "cache" or "google". Raises _BudgetExceeded on a cache miss
+    when the caller is at/over the cap (cache HITS are still served)."""
+    budget = usage.budget_status(conn, CONFIG.usage_table, alias)
+
+    key = cache.cache_key(alias, origin, destination, waypoints, "")
+    hit = cache.cache_lookup(conn, CONFIG.route_cache_table, key)
+    if hit:
+        # cache read is free — served even when the budget is exceeded
+        usage.log_call(conn, CONFIG.usage_table, alias, tool,
+                       "cache_hit", 0.0, cache_hit=True)
+        route = dict(hit["response"])
+        if hit.get("polyline"):
+            route["overview_polyline"] = hit["polyline"]
+        return route, "cache", budget
+    if budget["status"] == "exceeded":
+        raise _BudgetExceeded(budget)
+
+    # paid path: geocode addresses (Places New) → Routes API v2
+    origin_pt = _geocode_paid(conn, alias, tool, origin)
+    dest_pt = _geocode_paid(conn, alias, tool, destination)
+    wp_pts = [_geocode_paid(conn, alias, tool, wp)
+              for wp in (waypoints or [])]
+    route = directions_client.get_route(
+        origin_pt, dest_pt, intermediates=wp_pts,
+        avoid_tolls=avoid_tolls, api_key=CONFIG.google_maps_api_key)
+    usage.log_call(conn, CONFIG.usage_table, alias, tool,
+                   "routes", CONFIG.cost_directions_usd)
+    cache.cache_store(conn, CONFIG.route_cache_table, key, alias,
+                      origin, destination, waypoints, "", route,
+                      route.get("overview_polyline"))
+    return route, "google", budget
+
+
 @mcp.tool()
 def get_route(origin: str, destination: str, waypoints: list | None = None,
               avoid_tolls: bool = False, user: str = "",
@@ -180,42 +239,16 @@ def get_route(origin: str, destination: str, waypoints: list | None = None,
     if conn is None:
         return _unavailable("mysql-ledger")
     try:
-        budget = usage.budget_status(conn, CONFIG.usage_table, alias)
-
-        key = cache.cache_key(alias, origin, destination, waypoints, "")
-        hit = cache.cache_lookup(conn, CONFIG.route_cache_table, key)
-        if hit:
-            # cache read is free — served even when the budget is exceeded
-            usage.log_call(conn, CONFIG.usage_table, alias, "get_route",
-                           "cache_hit", 0.0, cache_hit=True)
-            result = {"status": "ok", "source": "cache"}
-            result.update(hit["response"])
-            if hit.get("polyline"):
-                result["overview_polyline"] = hit["polyline"]
-            _attach_budget(result, budget, user)
-            metrics.write_prom(conn)
-            return result
-        if budget["status"] == "exceeded":
-            return _budget_exceeded(budget)
-
-        # paid path: geocode addresses (Places New) → Routes API v2
-        origin_pt = _geocode_paid(conn, alias, "get_route", origin)
-        dest_pt = _geocode_paid(conn, alias, "get_route", destination)
-        wp_pts = [_geocode_paid(conn, alias, "get_route", wp)
-                  for wp in (waypoints or [])]
-        route = directions_client.get_route(
-            origin_pt, dest_pt, intermediates=wp_pts,
-            avoid_tolls=avoid_tolls, api_key=CONFIG.google_maps_api_key)
-        usage.log_call(conn, CONFIG.usage_table, alias, "get_route",
-                       "routes", CONFIG.cost_directions_usd)
-        cache.cache_store(conn, CONFIG.route_cache_table, key, alias,
-                          origin, destination, waypoints, "", route,
-                          route.get("overview_polyline"))
-        result = {"status": "ok", "source": "google"}
+        route, source, budget = _resolve_route(
+            conn, alias, "get_route", origin, destination, waypoints,
+            avoid_tolls)
+        result = {"status": "ok", "source": source}
         result.update(route)
         _attach_budget(result, budget, user)
         metrics.write_prom(conn)
         return result
+    except _BudgetExceeded as exc:
+        return _budget_exceeded(exc.budget)
     except GoogleApiError as exc:
         return {"status": "GOOGLE_API_ERROR", "detail": str(exc)}
     except Exception as exc:  # noqa: BLE001 - structured, never a crash
@@ -230,12 +263,66 @@ def get_route(origin: str, destination: str, waypoints: list | None = None,
 
 @mcp.tool()
 def plan_trip_days(origin: str, destination: str, waypoints: list | None = None,
-                   user: str = "") -> dict:
+                   user: str = "", max_miles_per_day: float = 0.0,
+                   max_driving_hours_per_day: float = 0.0,
+                   start_date: str = "", ctx: Context = None) -> dict:
     """Split a trip into daily legs honoring the user's max_miles_per_day /
-    max_driving_hours_per_day (from memory; prompt constraints win on
-    conflict). Returns per-day legs + overnight-stop suggestions with dates
-    for hotel search."""
-    return _unavailable("google-directions")
+    max_driving_hours_per_day (from mcp_memory `roadtrip/preferences`;
+    prompt-provided constraints win on conflict). Returns per-day legs
+    with dates + overnight stops (check-in/check-out) ready for hotel
+    search. On memory-read failure, degrades to default limits with a
+    note in the output — never crashes."""
+    if not CONFIG.google_ready():
+        return _unavailable("google-directions")
+    alias = _caller_alias(ctx)
+    conn = _open_ledger()
+    if conn is None:
+        return _unavailable("mysql-ledger")
+    try:
+        # prefs: memory first; prompt-provided constraints win on conflict
+        mem = memory_client.load_prefs(user=user, auth=_caller_auth(ctx) or None)
+        prefs = mem.get("prefs", {})
+        eff_miles = (max_miles_per_day if max_miles_per_day and max_miles_per_day > 0
+                     else float(prefs.get("max_miles_per_day") or 500))
+        eff_hours = (max_driving_hours_per_day
+                     if max_driving_hours_per_day and max_driving_hours_per_day > 0
+                     else float(prefs.get("max_driving_hours_per_day") or 8))
+
+        route, source, budget = _resolve_route(
+            conn, alias, "plan_trip_days", origin, destination, waypoints)
+        legs = route.get("legs") or []
+        stops = ([origin, *(waypoints or []), destination])
+        if len(legs) != len(stops) - 1:
+            return {"status": "ERROR",
+                    "detail": f"route returned {len(legs)} legs for "
+                              f"{len(stops) - 1} segments — cannot split"}
+        leg_miles = [leg.get("distance_m", 0) / 1609.344 for leg in legs]
+        leg_minutes = [leg.get("duration_s", 0) / 60.0 for leg in legs]
+        stop_points = [{"name": s} for s in stops]
+        plan = planner.split_trip(stop_points, leg_miles, leg_minutes,
+                                  eff_miles, eff_hours, start_date or None)
+        result = {"status": "ok", "source": source,
+                  "prefs_source": mem.get("source"),
+                  "limits": {"max_miles_per_day": eff_miles,
+                             "max_driving_hours_per_day": eff_hours}}
+        if mem.get("note"):
+            result["prefs_note"] = mem["note"]
+        result.update(plan)
+        _attach_budget(result, budget, user)
+        metrics.write_prom(conn)
+        return result
+    except _BudgetExceeded as exc:
+        return _budget_exceeded(exc.budget)
+    except GoogleApiError as exc:
+        return {"status": "GOOGLE_API_ERROR", "detail": str(exc)}
+    except Exception as exc:  # noqa: BLE001 - structured, never a crash
+        logger.exception("plan_trip_days failed")
+        return {"status": "ERROR", "detail": str(exc)}
+    finally:
+        try:
+            conn.close()
+        except Exception:  # noqa: BLE001
+            pass
 
 
 @mcp.tool()
@@ -300,29 +387,135 @@ def distance_matrix(origins: list, destinations: list, user: str = "",
             pass
 
 
+def _places_guarded_call(conn, alias: str, tool: str, google_api: str,
+                         est_cost: float, call) -> dict:
+    """Budget-guarded paid Places call + ledger row + metrics refresh.
+    Returns the call's result dict; raises _BudgetExceeded when the
+    caller is at/over the cap (no cache for Places — routing only)."""
+    budget = usage.budget_status(conn, CONFIG.usage_table, alias)
+    if budget["status"] == "exceeded":
+        raise _BudgetExceeded(budget)
+    result = call()
+    usage.log_call(conn, CONFIG.usage_table, alias, tool, google_api, est_cost)
+    _attach_budget(result, budget, "")
+    metrics.write_prom(conn)
+    return result
+
+
 @mcp.tool()
 def search_hotels(location: str = "", lat: float = 0.0, lng: float = 0.0,
                   check_in: str = "", check_out: str = "",
-                  min_rating: float = 4.0, max_price_usd: float = 0.0,
-                  user: str = "") -> dict:
+                  min_rating: float = 0.0, max_price_usd: float = 0.0,
+                  user: str = "", ctx: Context = None) -> dict:
     """Hotels near an overnight stop. min_rating defaults to 4.0 (the
     '3-star or better' proxy — configurable per user). Price LEVEL only;
-    live pricing is out of scope."""
-    return _unavailable("google-places")
+    live pricing is out of scope. Capped at 20 results."""
+    if not CONFIG.google_ready():
+        return _unavailable("google-places")
+    alias = _caller_alias(ctx)
+    conn = _open_ledger()
+    if conn is None:
+        return _unavailable("mysql-ledger")
+    try:
+        area = location or (f"{lat},{lng}" if (lat or lng) else "")
+        if not area:
+            return {"status": "ERROR",
+                    "detail": "location (or lat/lng) required"}
+        result = _places_guarded_call(
+            conn, alias, "search_hotels", "places",
+            CONFIG.cost_places_text_usd,
+            lambda: places_client.search_hotels(
+                area,
+                min_rating=min_rating if min_rating and min_rating > 0
+                else places_client.DEFAULT_MIN_HOTEL_RATING,
+                api_key=CONFIG.google_maps_api_key))
+        result["status"] = "ok"
+        result["user"] = user
+        if check_in:
+            result["check_in"] = check_in
+        if check_out:
+            result["check_out"] = check_out
+        return result
+    except _BudgetExceeded as exc:
+        return _budget_exceeded(exc.budget)
+    except GoogleApiError as exc:
+        return {"status": "GOOGLE_API_ERROR", "detail": str(exc)}
+    except Exception as exc:  # noqa: BLE001 - structured, never a crash
+        logger.exception("search_hotels failed")
+        return {"status": "ERROR", "detail": str(exc)}
+    finally:
+        try:
+            conn.close()
+        except Exception:  # noqa: BLE001
+            pass
 
 
 @mcp.tool()
 def search_pois(lat: float, lng: float, category: str = "attraction",
-                radius_km: float = 10.0, user: str = "") -> dict:
+                radius_km: float = 10.0, user: str = "",
+                ctx: Context = None) -> dict:
     """Family-relevant points of interest near a point
-    (attraction/restaurant/park/family)."""
-    return _unavailable("google-places")
+    (attraction/restaurant/park/family). Capped at 20 results."""
+    if not CONFIG.google_ready():
+        return _unavailable("google-places")
+    alias = _caller_alias(ctx)
+    conn = _open_ledger()
+    if conn is None:
+        return _unavailable("mysql-ledger")
+    try:
+        result = _places_guarded_call(
+            conn, alias, "search_pois", "places_nearby",
+            CONFIG.cost_places_text_usd,
+            lambda: places_client.search_pois(
+                lat, lng, category=category, radius_km=radius_km,
+                api_key=CONFIG.google_maps_api_key))
+        result["status"] = "ok"
+        result["user"] = user
+        return result
+    except _BudgetExceeded as exc:
+        return _budget_exceeded(exc.budget)
+    except GoogleApiError as exc:
+        return {"status": "GOOGLE_API_ERROR", "detail": str(exc)}
+    except Exception as exc:  # noqa: BLE001 - structured, never a crash
+        logger.exception("search_pois failed")
+        return {"status": "ERROR", "detail": str(exc)}
+    finally:
+        try:
+            conn.close()
+        except Exception:  # noqa: BLE001
+            pass
 
 
 @mcp.tool()
-def place_details(place_id: str) -> dict:
-    """Hours, photos, top reviews for one place_id."""
-    return _unavailable("google-places")
+def place_details(place_id: str, ctx: Context = None) -> dict:
+    """Hours, photos, top reviews for one place_id (cap: 1 place per
+    call)."""
+    if not CONFIG.google_ready():
+        return _unavailable("google-places")
+    alias = _caller_alias(ctx)
+    conn = _open_ledger()
+    if conn is None:
+        return _unavailable("mysql-ledger")
+    try:
+        result = _places_guarded_call(
+            conn, alias, "place_details", "places_details",
+            CONFIG.cost_places_text_usd,
+            lambda: places_client.place_details(place_id,
+                                                api_key=CONFIG.google_maps_api_key))
+        result["status"] = "ok"
+        return result
+    except _BudgetExceeded as exc:
+        return _budget_exceeded(exc.budget)
+    except GoogleApiError as exc:
+        return {"status": "GOOGLE_API_ERROR", "detail": str(exc)}
+    except Exception as exc:  # noqa: BLE001 - structured, never a crash
+        logger.exception("place_details failed")
+        return {"status": "ERROR", "detail": str(exc)}
+    finally:
+        try:
+            conn.close()
+        except Exception:  # noqa: BLE001
+            pass
 
 
 @mcp.tool()
@@ -335,8 +528,8 @@ def render_map(stops: list, polyline: str = "") -> dict:
 @mcp.tool()
 def apple_maps_links(origin: str, destination: str, waypoints: list | None = None) -> dict:
     """Apple Maps deep links (maps://): full route + per-stop, for the phone
-    to open turn-by-turn. No API needed — pure link generation (phase 3)."""
-    return _unavailable("apple-maps-links")
+    to open turn-by-turn. Pure link generation — free, no ledger row."""
+    return links.build_apple_maps_links(origin, destination, waypoints)
 
 
 @mcp.tool()
