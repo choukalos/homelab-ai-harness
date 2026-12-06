@@ -93,7 +93,7 @@ domains:
   choukalos.com:
     backend: "caddy → portal:8080 (Hugo static); /media/files/* → mcp_filebridge:8000 (P12-A); /media/files/siri_outputs/* → 404 (12.4)"
     stack: {hugo: "0.165.0"}
-    notes: "hugo 0.165.0 deployed (build-time, §9.2); requirement >=0.168.0 (9.3-H1 open)"
+    notes: "hugo 0.165.0 = the deployed build (laptop ~/bin/hugo, §9.2) — requirement >=0.168.0, 9.3-H1 open. Verified 2026-12-05: the mcp_kanban container (the blog-writing container) ships hugo v0.170.1 (current, >=0.168.0) — so the container is NOT the gap; the laptop build binary is. Bump = upgrade ~/bin/hugo on the laptop to >=0.168.0 and redeploy (blog README 'Update Hugo' procedure)"
     integrity: "content-hash vs blog repo deploy commit (11.4 — separate check)"
     probes: [{path: /, expect: 200, with: none}]
   www.choukalos.com:

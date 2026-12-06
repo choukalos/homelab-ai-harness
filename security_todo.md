@@ -715,10 +715,14 @@ Rollback: `systemctl disable --now security-scan-daily.timer` (+ weekly); script
 > 11.3 DB state diff, 11.4 plausible block, 11.5 daily CVE cross-check, 11.6
 > (reporting + runbook). **Follow-up build 2026-12-05:** 11.3 API anomaly
 > detection, 11.4 content integrity + read-only posture, 11.2 off-LAN
-> keyless probes (D8 — `github.com/choukalos/homelab_probe`). **Still open
-> (marked below):** 11.1 tunnel layer (needs `CF_API_TOKEN`), 11.3 WAF
-> (D9 — CF dashboard) / dependency scan, 11.4 Hugo pin (build machine is
-> the laptop), 11.5 monthly §9 process.
+> keyless probes (D8 — `github.com/choukalos/homelab_probe`), 11.1 tunnel
+> layer (health + cloudflared version live; ingress-origin audit built,
+> pending a read-only CF token). **Still open (marked below):** 11.1
+> CF-account hygiene + ingress-audit live fetch (needs chuck's read-only
+> `CF_MONITOR_TOKEN_FILE`), 11.3 WAF (D9 — CF dashboard or a WAF-write
+> token) / dependency scan, 11.4 Hugo pin (the laptop build binary is the
+> gap — the kanban container's hugo is already current), 11.5 monthly §9
+> process.
 
 > **Follow-up (2026-12-01): `headers:llm.choukalos.com` no-response anomaly —
 > watch for recurrence.** The 2026-12-01 01:18:58Z daily scan flagged 1
@@ -840,7 +844,7 @@ Read-only is a mitigation, not a monitor — verify it stays true:
 
 - [x] **Deployed-content integrity** (daily): hash portal's served files (git-sync volume) vs `git ls-tree` of the deployed commit in the blog repo → mismatch = tampering (host or repo) — **P0** — **built + verified 2026-12-05** as `check_content_integrity`: the portal serves the git-sync worktree (`/home/chuck/data/portal/git/current` → `.worktrees/<sha>`); a dirty worktree vs its checked-out commit IS the content-hash comparison (git compares every file's hash against the commit tree) → dirty = critical P0 tamper alert with the changed-file evidence; deploy-branch drift vs `origin/deploy` = note (normal git-sync lag), ls-remote failure = honest-skip note. Verified: real run (deployed `d6bae96`, clean) + negative test (synthetic dirty worktree → critical alert fires)
 - [x] **Read-only posture check** (daily): `docker inspect` portal + portal-git-sync — `ReadonlyRootfs` unchanged (baseline 2026-11-24: both `true`) + mount modes; a writable path appearing = anomaly — **built + verified 2026-12-05** as `check_readonly_posture` (`POSTURE_CONTAINERS` in conf): running + `ReadonlyRootfs=true` per container, mount source:mode table in the daily report, missing/writable = anomaly + `security_posture_violations_total` metric. Verified: real run (both true, 0 violations) + negative test (missing container → anomaly fires)
-- [ ] **Hugo pin check** (weekly): blog repo pin (≥0.168.0, 9.3-H1) + build-machine `hugo version` — drift = note — **open (not in the 2026-11-27 build):** the registry records deployed hugo 0.165.0 vs the ≥0.168.0 requirement (9.3-H1 open). **Bump approved by chuck 2026-12-05 but needs the laptop:** the blog's build machine is the laptop (`deploy.sh`: "The laptop is the only build machine" — hugo is not installed on Thor); the bump = upgrade hugo on the laptop (≥0.168.0) → push source to main + `./deploy.sh` (the blog's publish gate) → registry stack note updated
+- [ ] **Hugo pin check** (weekly): blog repo pin (≥0.168.0, 9.3-H1) + build-machine `hugo version` — drift = note — **open (not in the 2026-11-27 build):** the registry records deployed hugo 0.165.0 vs the ≥0.168.0 requirement (9.3-H1 open). **Chuck's 2026-12-05 suggestion (update the kanban container's hugo) investigated — the container is already current:** `mcp_kanban` ships **hugo v0.170.1** (≥0.168.0 ✓), so there's nothing to update there, and it isn't the source of the "0.165.0 deployed" entry anyway. The real gap is the **laptop build binary** (`~/bin/hugo` v0.165.0, darwin-arm64 — the documented "only build machine" per the blog README/`deploy.sh`); hugo is not installed on Thor, so the bump can't be done from here. **Resolution options:** (a) chuck upgrades `~/bin/hugo` on the laptop to ≥0.168.0 (blog README "Update Hugo" procedure: download `hugo_extended_*_darwin-universal.pkg`, verify SHA256, replace) then rebuild + `./deploy.sh`; or (b) make Thor/a container the build machine (architectural change — chuck's call). Registry note updated to record the verified kanban 0.170.1 + the laptop gap
 - [x] **Plausible admin block** (daily probe, in 11.2 registry): admin path from outside → 404; a 200 = **P0** — **built + verified 2026-11-27**: registry probe `/admin/` expect 404 — 404 in the real run (block holds); a 200 = critical canary fail
 
 #### 11.5 — CVE cross-check cadence (make §9 standing)

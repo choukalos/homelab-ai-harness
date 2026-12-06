@@ -73,6 +73,16 @@ LOG_5XX_MAX=10
 LOG_SQL_ERR_MAX=5
 INTEGRITY_GIT_DIR="/home/chuck/data/portal/git/.git"
 INTEGRITY_WORKTREE="/home/chuck/data/portal/git/current"
+CF_MONITOR_TOKEN_FILE="/home/chuck/data/security/cf-monitor-token"
+CF_EXPECTED_ORIGINS=("http://caddy:80" "http://caddy:443")
+CF_TUNNEL_EXIT_MAX=2
+CF_TUNNEL_RECONNECT_MAX=10
+CF_RUNNING_VERSION=""
+CF_LATEST_VERSION=""
+CF_TUNNEL_EXITS=0
+CF_TUNNEL_RECONNECT_FAILS=0
+CF_CLOUDFLARED_RESTARTS="?"
+CF_INGRESS_AUDITED=0
 if [[ -f "$CONF" ]]; then
   # shellcheck source=/dev/null
   . "$CONF"
@@ -662,6 +672,141 @@ check_readonly_posture() {
   return 0
 }
 
+# --- 11.1 Cloudflare Tunnel layer ------------------------------------------
+# load_cf_token: dedicated monitoring-token file first, then env, then
+# .env (same contract as the 11.0 lint CF side / rotate-cf-tunnel.sh).
+# Sets CF_TOKEN (empty if none available). Never printed.
+load_cf_token() {
+  CF_TOKEN="${CF_API_TOKEN:-}"
+  if [[ -z "$CF_TOKEN" && -r "$CF_MONITOR_TOKEN_FILE" ]]; then
+    CF_TOKEN="$(head -n1 "$CF_MONITOR_TOKEN_FILE" 2>/dev/null | tr -d '[:space:]')"
+  fi
+  if [[ -z "$CF_TOKEN" && -r "$ENV_FILE" ]]; then
+    local line
+    line="$(grep -m1 -E '^CF_API_TOKEN=' "$ENV_FILE" 2>/dev/null || true)"
+    [[ -n "$line" ]] && CF_TOKEN="${line#CF_API_TOKEN=}"
+  fi
+  # Explicit return 0: the [[ ]] && assignment above yields 1 when no
+  # token exists (the current state), and under set -e that would abort
+  # the whole scan. Same guard env_val uses.
+  return 0
+}
+
+# Tunnel health (local — no CF token needed). Parses cloudflared logs for
+# flap + reconnect/origin failures; benign client disconnects are noise.
+check_cf_tunnel_health() {
+  command -v docker >/dev/null 2>&1 || {
+    add_finding note cf-tunnel "docker unavailable — tunnel health check skipped"
+    return 0
+  }
+  local window="${LOG_WINDOW_HOURS:-24}" logs exits reconfails restarts
+  logs="$(docker logs cloudflared --since "${window}h" 2>&1 || true)"
+  # Flap: cloudflared lost all edge connections and exited.
+  exits="$(printf '%s\n' "$logs" | grep -c 'no more connections active and exiting' || true)"
+  CF_TUNNEL_EXITS="$exits"
+  if (( exits > CF_TUNNEL_EXIT_MAX )); then
+    add_finding anomaly cf-tunnel "tunnel flap: cloudflared exited ('no more connections active') $exits times in ${window}h (> $CF_TUNNEL_EXIT_MAX) — flap = DoS or compromise signal" "docker logs cloudflared --since ${window}h"
+  fi
+  # Reconnect / origin failures, excluding benign client disconnects.
+  reconfails="$(printf '%s\n' "$logs" | grep -iE 'reconnect|registration|unable to reach|connection.*reset|refused|no more connections' | grep -civE 'context canceled|failed to serve incoming request' || true)"
+  CF_TUNNEL_RECONNECT_FAILS="$reconfails"
+  if (( reconfails > CF_TUNNEL_RECONNECT_MAX )); then
+    add_finding anomaly cf-tunnel "tunnel reconnect/origin failures: $reconfails in ${window}h (> $CF_TUNNEL_RECONNECT_MAX)" "docker logs cloudflared --since ${window}h"
+  fi
+  restarts="$(docker inspect -f '{{.RestartCount}}' cloudflared 2>/dev/null || echo '?')"
+  CF_CLOUDFLARED_RESTARTS="$restarts"
+  return 0
+}
+
+# cloudflared version vs latest release (feeds the 11.5 CVE cross-check).
+# Local version needs no token; the latest-release lookup is best-effort.
+check_cloudflared_version() {
+  command -v docker >/dev/null 2>&1 || {
+    add_finding note cf-version "docker unavailable — cloudflared version check skipped"
+    return 0
+  }
+  local ver
+  ver="$(docker exec cloudflared cloudflared --version 2>/dev/null | grep -oE '[0-9]{4}\.[0-9]+\.[0-9]+' | head -1 || true)"
+  if [[ -z "$ver" ]]; then
+    add_finding note cf-version "cloudflared version unreadable (docker exec failed)"
+    return 0
+  fi
+  CF_RUNNING_VERSION="$ver"
+  local latest
+  latest="$(curl -sS --max-time "$PROBE_TIMEOUT" https://api.github.com/repos/cloudflare/cloudflared/releases/latest 2>/dev/null | grep -oE '"tag_name": *"[^"]+"' | sed -E 's/.*"([^"]+)"$/\1/' || true)"
+  latest="${latest#v}"
+  CF_LATEST_VERSION="$latest"
+  if [[ -z "$latest" ]]; then
+    add_finding note cf-version "cloudflared $ver running; latest-release compare skipped (GitHub API unreachable)"
+    return 0
+  fi
+  if [[ "$ver" != "$latest" ]]; then
+    add_finding note cf-version "cloudflared drift: running $ver, latest $latest — update at the weekly cadence (image is the mutable :latest tag; feeds 11.5)" "running=$ver latest=$latest"
+  fi
+  return 0
+}
+
+# Ingress service/origin audit (CF API — needs a token). The 11.0 lint
+# already diffs ingress HOSTNAMES vs the registry; this adds the part the
+# lint does not cover: the ingress SERVICE origins. An origin outside
+# CF_EXPECTED_ORIGINS = a new public path = P0 (closes the §9.4 caveat).
+check_cf_ingress_audit() {
+  load_cf_token
+  if [[ -z "$CF_TOKEN" ]]; then
+    add_finding note cf-ingress "no CF token (env / .env / $CF_MONITOR_TOKEN_FILE) — ingress origin audit skipped (hostname diff still runs in the 11.0 lint when a token is present)"
+    return 0
+  fi
+  local acct tid
+  acct="$(env_val CF_ACCOUNT_ID)"
+  tid="$(env_val CF_TUNNEL_ID)"
+  if [[ -z "$acct" || -z "$tid" ]]; then
+    add_finding note cf-ingress "CF_ACCOUNT_ID/CF_TUNNEL_ID missing in $ENV_FILE — ingress origin audit skipped"
+    return 0
+  fi
+  local body
+  body="$(curl -sS --max-time "$PROBE_TIMEOUT" -H "Authorization: Bearer $CF_TOKEN" \
+    "https://api.cloudflare.com/client/v4/accounts/$acct/cfd_tunnel/$tid" 2>/dev/null || true)"
+  if [[ "$body" != *'"success":true'* ]]; then
+    add_finding note cf-ingress "CF tunnel fetch failed — ingress origin audit skipped" "CF API response (abridged): ${body:0:200}"
+    return 0
+  fi
+  # An empty expected-origin set can't be diffed against — skipping is
+  # honest, flagging everything would be a false-positive storm.
+  if [[ ${#CF_EXPECTED_ORIGINS[@]} -eq 0 ]]; then
+    add_finding note cf-ingress "CF_EXPECTED_ORIGINS is empty — ingress origin audit skipped (configure the allowed origins in the conf)"
+    return 0
+  fi
+  CF_INGRESS_AUDITED=1
+  # Ingress is a JSON array of {hostname, path, service, ...}. Pull each
+  # service origin and diff vs the expected set. python3 for robust parse.
+  local bad_origins
+  bad_origins="$(printf '%s' "$body" | python3 -c '
+import sys, json
+try:
+    doc = json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+ing = (doc.get("result") or {}).get("config") or {}
+ing = ing.get("ingress") or []
+expected = set(sys.argv[1].split(",")) if len(sys.argv) > 1 and sys.argv[1] else set()
+for rule in ing:
+    svc = rule.get("service") or ""
+    if not svc:
+        continue  # hostname-only rule (no service) — nothing to diff
+    if not svc.startswith(("http://", "https://")):
+        continue  # terminal action (e.g. the http_status:404 catch-all), not a proxy origin
+    if svc not in expected:
+        print("%s\t%s" % (rule.get("hostname") or "?", svc))
+' "$(IFS=,; echo "${CF_EXPECTED_ORIGINS[*]:-}")" || true)"
+  if [[ -n "$bad_origins" ]]; then
+    while IFS=$'\t' read -r host svc; do
+      [[ -n "$svc" ]] || continue
+      add_finding critical cf-ingress "unknown ingress origin on the CF tunnel: $svc (host $host) — not in CF_EXPECTED_ORIGINS = a new public path bypassing the reviewed edge (P0 per §9.4)" "CF tunnel ingress rule: hostname=$host service=$svc"
+    done <<< "$bad_origins"
+  fi
+  return 0
+}
+
 # --- Report rendering ------------------------------------------------------
 render_findings() {
   local file="$1"
@@ -709,6 +854,9 @@ main() {
   check_log_anomalies
   check_content_integrity
   check_readonly_posture
+  check_cf_tunnel_health
+  check_cloudflared_version
+  check_cf_ingress_audit
 
   local n_anom n_note
   n_anom="$(wc -l < "$ANOMALIES")"
@@ -842,6 +990,16 @@ main() {
     echo "|---|---|---|"
     cat "$FINDINGS_DIR/posture-rows" 2>/dev/null || echo "| (skipped) | | |"
     echo
+    echo "## Cloudflare Tunnel layer (11.1)"
+    echo
+    echo "- cloudflared version: ${CF_RUNNING_VERSION:-unreadable}${CF_LATEST_VERSION:+ (latest: $CF_LATEST_VERSION)}"
+    echo "- tunnel health (${LOG_WINDOW_HOURS:-24}h): exits='no more connections' x$CF_TUNNEL_EXITS (max $CF_TUNNEL_EXIT_MAX), reconnect/origin fails x$CF_TUNNEL_RECONNECT_FAILS (max $CF_TUNNEL_RECONNECT_MAX), container restarts: ${CF_CLOUDFLARED_RESTARTS:-?}"
+    if [[ "$CF_INGRESS_AUDITED" == 1 ]]; then
+      echo "- ingress origin audit: ran (origins diffed vs CF_EXPECTED_ORIGINS — see findings for any P0)"
+    else
+      echo "- ingress origin audit: skipped (no CF token — see findings)"
+    fi
+    echo
     if [[ $SUPPRESSED -gt 0 ]]; then
       echo "_suppressed by NOISE_PATTERNS: $SUPPRESSED_"
       echo
@@ -875,6 +1033,10 @@ main() {
     echo "# HELP security_posture_violations_total Read-only posture violations in the latest scan."
     echo "# TYPE security_posture_violations_total gauge"
     echo "security_posture_violations_total $POSTURE_VIOLATIONS"
+    echo "# HELP security_tunnel_signals_total Cloudflare tunnel health signals from the latest scan."
+    echo "# TYPE security_tunnel_signals_total gauge"
+    echo "security_tunnel_signals_total{signal=\"flap_exits\"} $CF_TUNNEL_EXITS"
+    echo "security_tunnel_signals_total{signal=\"reconnect_fails\"} $CF_TUNNEL_RECONNECT_FAILS"
   } > "$METRICS_FILE"
 
   # node_exporter's textfile collector does NOT follow symlinks — keep a
