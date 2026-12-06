@@ -452,6 +452,41 @@ services:
       retries: 3
       start_period: 30s
 
+  # --- Office admin (mcp_office_admin): read-only Google Calendar + Yahoo Mail
+  # (Phase 0 scaffold — plan: mcp_admin_todo.md). State: /data/ai-admin
+  # (host /home/chuck/data/ai-admin — google token cache + audit.jsonl).
+  # Access: chuck-personal LiteLLM group ONLY (never family-mcp-full).
+  mcp_office_admin:
+    build:
+      context: ../mcp/servers/office_admin
+    container_name: mcp_office_admin
+    # Run as chuck (uid/gid 1000): state writes must be chuck-owned.
+    user: "1000:1000"
+    # Compose v5 project dir = compose/ (no .env there) — load the repo .env
+    # explicitly so ${GOOGLE_CLIENT_ID} / ${YAHOO_APP_PASSWORD} interpolate.
+    env_file:
+      - ../.env
+    volumes:
+      - /home/chuck/data/ai-admin:/data/ai-admin
+    restart: unless-stopped
+    networks:
+      - ai-net
+
+  # --- Road trip planner (mcp_roadtrip): routing/hotels/POIs/maps scaffold
+  # (Phase 0 — plan: mcp_roadtrip_todo.md). State: MySQL homelab DB
+  # (roadtrip_route_cache + roadtrip_usage; AI_DB_* reused). Access:
+  # family-mcp-full; per-user via `user` param + per-key ledger attribution.
+  mcp_roadtrip:
+    build:
+      context: ../mcp/servers/roadtrip
+    container_name: mcp_roadtrip
+    user: "1000:1000"
+    env_file:
+      - ../.env
+    restart: unless-stopped
+    networks:
+      - ai-net
+
   # --- Future MCP servers ---------------------------------------------------
   # mcp_presentation:
   #   build:

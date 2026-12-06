@@ -1,0 +1,26 @@
+[project]
+name = "mcp-office-admin"
+version = "0.1.0"
+description = "Read-only MCP server for chuck's Google Calendar + Yahoo Mail (summarize_day digest)"
+requires-python = ">=3.12"
+license = {text = "MIT"}
+
+dependencies = [
+    "mcp>=1.10,<2",
+    # Phase 1 (calendar) — pinned-in, unused until implemented:
+    "google-auth>=2.30",
+    "google-api-python-client>=2.140",
+]
+
+[project.optional-dependencies]
+test = [
+    "pytest>=8.0",
+    "pytest-asyncio>=0.24",
+]
+
+[project.scripts]
+mcp-office-admin = "server:main"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]

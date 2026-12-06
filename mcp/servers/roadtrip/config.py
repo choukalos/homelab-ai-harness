@@ -1,0 +1,82 @@
+"""Roadtrip config — env-driven (homelab .env is the source).
+
+Phase 0 contract (same as office_admin): the server always starts; missing
+config surfaces per-tool as structured UNAVAILABLE — fail-closed, never a
+fallback. Phase 1 adds the Google Maps client + MySQL ledger wiring.
+
+DB (locked decision 2026-12-06): tables live in the existing `homelab`
+MySQL DB (user `ai`, bare-metal Thor) — reuse AI_DB_* env from .env;
+backups already cover the schema (scripts/backup-hosts/thor.json).
+NOTE: connect via MYSQL_DB_HOST IP — thor.local resolves IPv6-only from
+containers (mcp_mysql idiom).
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass, field
+
+
+def _env(name: str, default: str = "") -> str:
+    return os.environ.get(name, default).strip()
+
+
+def _env_int(name: str, default: int) -> int:
+    raw = _env(name)
+    try:
+        return int(raw) if raw else default
+    except ValueError:
+        return default
+
+
+@dataclass(frozen=True)
+class Config:
+    # --- Google Maps Platform (phases 1–3) ----------------------------------
+    google_maps_api_key: str = field(
+        default_factory=lambda: _env("GOOGLE_MAPS_API_KEY"))
+
+    # --- MySQL (route cache + usage ledger; homelab DB) -----------------------
+    mysql_host: str = field(
+        default_factory=lambda: _env("MYSQL_DB_HOST", "192.168.4.54"))
+    mysql_port: int = field(default_factory=lambda: _env_int("MYSQL_DB_PORT", 3306))
+    mysql_user: str = field(default_factory=lambda: _env("AI_DB_USER"))
+    mysql_password: str = field(default_factory=lambda: _env("AI_DB_PASS"))
+    mysql_database: str = field(default_factory=lambda: _env("AI_DB_NAME", "homelab"))
+
+    # --- budget guard (requirements §7) ---------------------------------------
+    monthly_cap_usd: float = field(
+        default_factory=lambda: float(_env("ROADTRIP_MONTHLY_CAP_USD", "200")))
+    warn_threshold: float = 0.8  # 80% -> warn in tool output
+
+    # --- rate card (est_cost_usd per call; requirements §1 — refresh with the
+    # live pricing page when Phase 1 lands) -------------------------------------
+    cost_directions_usd: float = 0.005
+    cost_distance_matrix_usd: float = 0.007
+    cost_places_text_usd: float = 0.017
+    cost_staticmap_usd: float = 0.002
+
+    # --- tables (roadtrip_ prefix, checked-in SQL in migrations/) --------------
+    route_cache_table: str = "roadtrip_route_cache"
+    usage_table: str = "roadtrip_usage"
+
+    # --- memory namespace (user prefs via mcp_memory / skill-runner) -----------
+    prefs_namespace: str = "roadtrip/preferences"
+
+    def google_ready(self) -> bool:
+        return bool(self.google_maps_api_key)
+
+    def mysql_ready(self) -> bool:
+        return bool(self.mysql_user and self.mysql_password and self.mysql_database)
+
+    def missing(self) -> list[str]:
+        out = []
+        if not self.google_maps_api_key:
+            out.append("GOOGLE_MAPS_API_KEY")
+        if not self.mysql_user:
+            out.append("AI_DB_USER")
+        if not self.mysql_password:
+            out.append("AI_DB_PASS")
+        return out
+
+
+CONFIG = Config()

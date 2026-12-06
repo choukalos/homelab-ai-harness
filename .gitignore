@@ -67,3 +67,4 @@ litellm/config.yml.pre-*
 
 # local python venvs (test runs)
 .venv/
+egg-info/
