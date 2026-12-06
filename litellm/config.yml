@@ -320,3 +320,24 @@ mcp_servers:
     extra_headers:
       - Authorization
     timeout: 7200
+
+  # 2026-12-06: Phase-0 scaffolds registered (plans: mcp_admin_todo.md /
+  # mcp_roadtrip_todo.md). Both are streamable-HTTP /mcp stub servers:
+  # office_admin exposes ping + 6 UNAVAILABLE tool stubs (chuck-personal
+  # access group ONLY — NOT in family-mcp-full); roadtrip exposes ping +
+  # 9 UNAVAILABLE stubs (family-mcp-full, per-user via `user` param).
+  # Containers live on ai-net; fail-closed until creds land (phase 1+).
+
+  mcp_office_admin:
+    transport: http
+    url: http://mcp_office_admin:8000/mcp
+    extra_headers:
+      - Authorization
+    timeout: 7200
+
+  mcp_roadtrip:
+    transport: http
+    url: http://mcp_roadtrip:8000/mcp
+    extra_headers:
+      - Authorization
+    timeout: 7200
