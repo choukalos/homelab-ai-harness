@@ -1,10 +1,12 @@
 # MCP Road Trip Planner — Build Plan (mcp_roadtrip_todo.md)
 
 > Source requirements: `mcp_roadtrip_requirements.md` (2026-12-06).
-> Status: **PLANNED — decisions locked 2026-12-06 (chuck).** Remaining
-> prerequisite: chuck's Google Maps manual steps (§8A). No open design
-> questions.
->
+> Status: **Phases 1–3 SHIPPED 2026-12-06** (tests green, container
+> deployed, live spend $0.349 < $1 test budget). Deferred: image-
+> through-LiteLLM live check for chuck (no keys created), Grafana panel
+> JSON, Phase 4 orchestration skill, LiteLLM apply-window E2E.
+> EV phase **skipped** (no EV in family; Iternio has no free tier) —
+> interim design parked in requirements §3.2.
 > New MCP server (`mcp_roadtrip`) on Thor: trip routing + per-user
 > constraints (from `mcp_memory`), hotels/POIs (Google Places), static map +
 > Apple Maps deep links, MySQL-backed route cache + usage ledger with a
@@ -125,11 +127,15 @@ litellm/config.yml          # + mcp_roadtrip entry (streamable http)
       config fail-closed; Dockerfile + compose service; container Up on
       `ai-net` (0.0.0.0 bind fix as office_admin); live smoke: initialize →
       tools/list (10) → tools/call ping + get_route stub.
-- [ ] **render_map spike (30 min, chuck approved): PENDING — needs the
-      LiteLLM apply first** (the proxy must know `mcp_roadtrip` to test an
-      image result end-to-end). Run after the config apply lands; fallback
-      if it fails: server writes the PNG to a mounted dir + returns a path;
-      agent surfaces it via the publish-file pattern.
+- [x] **render_map spike (30 min, chuck approved): DONE 2026-12-06** —
+      FastMCP (mcp 1.30.0) DOES serialize MCP image content blocks
+      (tool returning `[TextContent, ImageContent]` verified in-process);
+      `render_map(include_image_block=True)` exposes that path. Image-
+      through-LiteLLM passthrough is UNVERIFIED (needs a live check;
+      no keys created in this build) → the approved fallback ships as
+      the default: PNG written to the mounted
+      `/home/chuck/data/roadtrip/maps/` dir + path returned. Follow-up:
+      chuck's live image-block check via his LiteLLM key.
 - [x] Migration SQL for `roadtrip_route_cache` + `roadtrip_usage` (incl.
       caller-key-alias column) — `migrations/001_roadtrip_tables.sql`,
       **applied to `homelab` 2026-12-06** (both tables verified; `ai` user
@@ -179,8 +185,9 @@ LiteLLM apply (staged 2026-12-06: `family-mcp-full` updated to 16 servers;
 - [x] Cost check: real spend for the test trip logged and sane (cents);
       Grafana counters show it. **Live-test spend 2026-12-06: $0.199
       Phase 1 + ~$0.107 Phase 2 (3 geocodes + 1 route for the waypoint
-      plan_trip_days; hotels/POIs/details $0.017 each) — month-to-date
-      $0.306, well under the $1 test budget** (Phase-1 est: 11 geocodes ×
+      plan_trip_days; hotels/POIs/details $0.017 each) + $0.043 Phase 3
+      (2 geocodes + 1 route re-run + 2 static maps) — month-to-date
+      $0.349, well under the $1 test budget** (Phase-1 est: 11 geocodes ×
       $0.017 + 1 route $0.005 + 1 matrix $0.007; all rows in
       `roadtrip_usage`, totals match `usage_report`).
 
@@ -231,19 +238,35 @@ usage_report; month-to-date $0.306 < $1 test budget).
 - [x] `apple_maps_links`: REAL (built with Phase 2) — pure URL-encoded
       `maps://` + https deep links, full route + per-stop; round-trip
       decode unit-tested; free, no ledger row.
-- [ ] `render_map`: Static Maps call, numbered stops; **image delivery per
-      Q3 spike outcome** (image content block vs URL-to-disk + publish-file
-      fallback). NOTE: legacy Static Maps endpoint WORKS on this project
-      (verified 2026-12-06, image/png 200) — unlike legacy Directions/DM.
-- [ ] `apple_maps_links`: deep links for full route + each stop.
-- [ ] E2E: full trip → map image + links → agent presents.
+- [x] `render_map`: REAL 2026-12-06 — Google Static Maps (legacy endpoint
+      works on this project), numbered markers 1..n, `path=enc:` polyline
+      overlay with live-discovered caveat: Google 400s on very long
+      request URLs (17 KB Austin→Denver polyline) — `shrink_polyline`
+      decodes/resamples/re-encodes down to ≤ 8000 chars. Delivery per the
+      Phase-0 spike outcome: PNG written atomically to the ALREADY-mounted
+      `/home/chuck/data/roadtrip/maps/` dir (no new compose volume), path
+      + host path returned; `include_image_block=True` returns an MCP
+      image content block (FastMCP-verified; LiteLLM passthrough is the
+      documented follow-up). Ledgered `staticmap` $0.002/call, budget-
+      guarded; "lat,lng" stops + coords resolve free (no geocode rows).
+      Live-verified: Austin→Denver map PNG (1280×1280, valid magic,
+      labeled stops 1–2 + route overlay) over JSON-RPC HTTP.
+- [x] `apple_maps_links`: deep links for full route + each stop (shipped
+      with Phase 2; round-trip tested).
+- [x] E2E: full trip → map image + links at the SERVER level (live
+      JSON-RPC smoke 2026-12-06: get_route → render_map w/ polyline →
+      valid PNG + links). Agent presentation via LiteLLM rides the
+      pending apply-window E2E item (Phase 1) + the image-block follow-up.
 
-**Exit:** chuck sees the map + tappable Apple Maps links on his phone.
+**Exit:** ✅ map PNG + tappable Apple Maps links generated live; chuck's
+phone-side presentation waits on the LiteLLM apply window + his live
+image-block check (documented follow-ups, no keys created here).
 
 ### Phase 4 — Orchestration skill (≈1 h, after Phase 3)
 - [ ] Skill/prompt template implementing requirements §3.5 flow (resolve
       user → plan → hotels/POIs → maps → present; re-run only affected steps
-      on edits). EV branch omitted (parked).
+      on edits). EV branch omitted (parked). **Deferred** — separate
+      follow-up after Phase 3 closeout.
 
 ### Parked — EV charging (requirements §3.2 / §8A)
 No build. Trigger: an EV enters `family_vehicles` in `mcp_knowledge`.
@@ -254,14 +277,16 @@ worth building early if pricing is bad.
 
 ## 4. Integration checklist
 
-- [x] `mcp/servers/roadtrip/` built + tests green (Phase 1: 27 tests,
-      in-container pytest green 2026-12-06)
+- [x] `mcp/servers/roadtrip/` built + tests green (Phase 1: 27 tests;
+      Phase 3 closeout: 62 tests, in-container pytest green 2026-12-06)
 - [x] MySQL tables migrated (chosen DB) + grants + backup verified
 - [x] `.env`: GOOGLE_MAPS_API_KEY (chuck project); AI_DB_* reused
       (2026-12-06: legacy Directions/DM/geocode DENIED on the project —
       server built against Routes API v2 + Places (New) instead; Static
       Maps legacy still works)
-- [ ] compose service up; LiteLLM entry applied in approved window
+- [~] compose service up (2026-12-06, Phase-3 build deployed); LiteLLM
+      entry applied in approved window — STILL PENDING (staged; apply
+      severs sessions)
 - [x] `family-mcp-full` access-group update (2026-12-06: 16 servers);
       usage rows carrying caller key alias — wiring lands in Phase 1
       (stub surface has no ledger writes yet)
@@ -275,7 +300,9 @@ worth building early if pricing is bad.
       `roadtrip/preferences` in mcp_memory — self-seeded per decisions log;
       his own LiteLLM key keeps his usage separate in the ledger)
 - [ ] Future ticket: general MCP tooling & skills Grafana dashboard
-- [ ] Docs: README, requirements status, skill for §3.5 flow, security
+- [~] Docs: README ✅ finalized 2026-12-06 (usage, env, cost model, budget
+      guard, metrics, render_map delivery + maps dir), todo doc ✅; still
+      open: requirements status, skill for §3.5 flow, security
       review pass (secrets, compose interpolation)
 
 ## 5. Test plan (summary)

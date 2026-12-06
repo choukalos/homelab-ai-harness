@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""MCP Road Trip Planner server — Phases 1–2 live.
+"""MCP Road Trip Planner server — Phases 1–3 live.
 
 Plan: /home/chuck/homelab/mcp_roadtrip_todo.md. Requirements:
 /home/chuck/homelab/mcp_roadtrip_requirements.md.
@@ -11,10 +11,16 @@ addresses are geocoded through Places API (New) first), usage_report
 (MySQL ledger), ping. Phase 2 (real): plan_trip_days (mcp_memory
 `roadtrip/preferences` + prompt-wins limits + day splitting),
 search_hotels / search_pois / place_details (Places API New, capped),
-apple_maps_links (pure deep-link builder, free). Behind them: cache.py
+apple_maps_links (pure deep-link builder, free). Phase 3 (real):
+render_map (Google Static Maps, numbered stops 1..n + optional enc:
+polyline overlay; PNG written under the already-mounted
+/data/roadtrip/maps dir and the path returned — image-through-LiteLLM
+live check is a documented follow-up; the approved path+publish
+fallback ships meanwhile). Behind them: cache.py
 (route cache write-through), usage.py (spend ledger + budget guard 80%
-warn / 100% refuse), metrics.py (Prometheus textfile writer). Remaining
-UNAVAILABLE stub: render_map (Phase 3, Static Maps image delivery). EV
+warn / 100% refuse), metrics.py (Prometheus textfile writer). No
+UNAVAILABLE stubs remain except genuinely unconfigured branches (missing
+google key / ledger). EV
 tools (plan_ev_route / search_chargers) are PARKED and intentionally NOT
 registered (requirements §5 phase 4 skipped).
 
@@ -50,6 +56,7 @@ from google import GoogleApiError
 from google import directions as directions_client
 from google import distance_matrix as matrix_client
 from google import places as places_client
+from google import staticmap as staticmap_client
 
 logger = logging.getLogger("mcp_roadtrip")
 
@@ -169,7 +176,12 @@ def ping() -> dict:
 
 def _geocode_paid(conn, alias: str, tool: str, query: str) -> dict:
     """Resolve one address to lat/lng via Places (New) text search and
-    log it as its own paid ledger row (each text search is billable)."""
+    log it as its own paid ledger row (each text search is billable).
+    "lat,lng" passthrough coordinates are FREE (no API call, no ledger
+    row)."""
+    coords = places_client._try_parse_coords(query)
+    if coords:
+        return {**coords, "name": query}
     point = places_client.geocode_text(query, api_key=CONFIG.google_maps_api_key)
     usage.log_call(conn, CONFIG.usage_table, alias, tool,
                    "places_geocode", CONFIG.cost_places_text_usd)
@@ -519,10 +531,132 @@ def place_details(place_id: str, ctx: Context = None) -> dict:
 
 
 @mcp.tool()
-def render_map(stops: list, polyline: str = "") -> dict:
-    """Static map image (Google Static Maps) with numbered stops. Image
-    delivery per the Phase-0 spike verdict (image block vs path+publish)."""
-    return _unavailable("google-static-maps")
+def render_map(stops: list, polyline: str = "", user: str = "",
+               include_image_block: bool = False,
+               ctx: Context = None) -> dict:
+    """Static map image (Google Static Maps) with numbered stops (labels
+    1..n) and an optional enc:-polyline route overlay. Delivery: the PNG
+    is written under /home/chuck/data/roadtrip/maps/ and its path is
+    returned (image-content-block-through-LiteLLM is a documented
+    follow-up; path delivery is the approved fallback). Set
+    include_image_block=True to ALSO get the PNG as an MCP image content
+    block (spike-verified under FastMCP; LiteLLM passthrough unverified).
+    Address-string stops are geocoded first (each geocode a ledger row);
+    "lat,lng" stops and {latitude,longitude} dicts resolve free.
+    Budget-guarded, ledgered (google_api "staticmap")."""
+    if not CONFIG.google_ready():
+        return _unavailable("google-static-maps")
+    if not stops:
+        return {"status": "ERROR", "detail": "at least one stop required"}
+    alias = _caller_alias(ctx)
+    conn = _open_ledger()
+    if conn is None:
+        return _unavailable("mysql-ledger")
+    try:
+        budget = usage.budget_status(conn, CONFIG.usage_table, alias)
+        if budget["status"] == "exceeded":
+            return _budget_exceeded(budget)
+
+        # resolve stops: lat/lng dicts + "lat,lng" strings are free;
+        # address strings geocode via Places (New) — each its own ledger row
+        points = []
+        for index, stop in enumerate(stops, start=1):
+            if isinstance(stop, dict) and stop.get("latitude") is not None:
+                point = {"name": str(stop.get("name") or ""),
+                         "latitude": float(stop["latitude"]),
+                         "longitude": float(stop["longitude"])}
+            else:
+                query = str(stop)
+                # "lat,lng" passthrough is free (no ledger row); address
+                # strings geocode via Places (New) — each its own row
+                point = {"name": query,
+                         **_geocode_paid(conn, alias, "render_map", query)}
+            point["label"] = index
+            points.append(point)
+
+        url = staticmap_client.build_static_map_url(
+            points, polyline=polyline, api_key=CONFIG.google_maps_api_key)
+        png = staticmap_client.fetch_static_map(url)
+        usage.log_call(conn, CONFIG.usage_table, alias, "render_map",
+                       "staticmap", CONFIG.cost_staticmap_usd)
+
+        png_path, host_path = _write_map_png(png)
+        result = {
+            "status": "ok",
+            "source": "google",
+            "delivery": "path",
+            "png_path": png_path,
+            "host_path": host_path,
+            "png_bytes": len(png),
+            "stops": [{"label": p["label"], "name": p["name"] or
+                       f"{p['latitude']},{p['longitude']}"} for p in points],
+            "polyline": bool(polyline),
+            "note": ("PNG written under /home/chuck/data/roadtrip/maps/ "
+                     "(host path in host_path) — surface via the "
+                     "publish-file pattern; image-through-LiteLLM is a "
+                     "documented follow-up"),
+        }
+        _attach_budget(result, budget, user)
+        metrics.write_prom(conn)
+        if include_image_block:
+            import base64
+
+            from mcp.types import ImageContent, TextContent
+            return [
+                TextContent(type="text",
+                            text=f"Trip map ({len(points)} numbered stops; "
+                                 f"host path {host_path})"),
+                ImageContent(type="image",
+                             data=base64.b64encode(png).decode("ascii"),
+                             mimeType="image/png"),
+            ]
+        return result
+    except _BudgetExceeded as exc:
+        return _budget_exceeded(exc.budget)
+    except GoogleApiError as exc:
+        return {"status": "GOOGLE_API_ERROR", "detail": str(exc)}
+    except Exception as exc:  # noqa: BLE001 - structured, never a crash
+        logger.exception("render_map failed")
+        return {"status": "ERROR", "detail": str(exc)}
+    finally:
+        try:
+            conn.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def _write_map_png(png: bytes) -> tuple[str, str]:
+    """Atomically write the rendered PNG under the maps dir (a subdir of
+    the already-mounted /data/roadtrip host volume — no new compose
+    mount). Returns (container_path, host_path)."""
+    import tempfile
+    from datetime import datetime, timezone
+
+    directory = os.environ.get("ROADTRIP_MAPS_DIR", CONFIG.maps_dir)
+    os.makedirs(directory, exist_ok=True)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    name = f"render-map-{stamp}-{hashlib.sha256(png).hexdigest()[:8]}.png"
+    path = os.path.join(directory, name)
+    fd, tmp = tempfile.mkstemp(dir=directory, prefix=".render-map.",
+                               suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(png)
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+    host_dir = os.environ.get("ROADTRIP_HOST_DATA_DIR", CONFIG.host_data_dir)
+    container_root = CONFIG.maps_dir.rsplit("/", 1)[0]  # /data/roadtrip
+    if directory.startswith(container_root):
+        host_path = host_dir + path[len(container_root):]
+    else:
+        host_path = path
+    return path, host_path
 
 
 @mcp.tool()

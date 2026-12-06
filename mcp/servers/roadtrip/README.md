@@ -1,4 +1,4 @@
-# mcp_roadtrip — family road-trip planner (Phases 1–2 live)
+# mcp_roadtrip — family road-trip planner (Phases 1–3 live)
 
 Plan: `mcp_roadtrip_todo.md` · requirements: `mcp_roadtrip_requirements.md`.
 
@@ -17,8 +17,17 @@ failure degrades to 500 mi / 8 h defaults with an in-output note),
 and `apple_maps_links` (pure `maps://` deep-link builder — free, no
 ledger row).
 
-Remaining UNAVAILABLE stub: `render_map` (Phase 3; legacy Static Maps
-verified working on this project). EV tools are parked and NOT registered.
+Phase 3 (2026-12-06): `render_map` is REAL against Google Static Maps
+(legacy endpoint works on this project — unlike legacy Directions/DM):
+numbered stop markers 1..n + an optional `path=enc:` polyline overlay
+(long polylines are decoded/resampled/re-encoded down to ≤ 8000 chars —
+Google 400s on multi-KB request URLs, live finding). The rendered PNG
+is written atomically under `/home/chuck/data/roadtrip/maps/` (a subdir
+of the ALREADY-mounted roadtrip data volume — no new compose mount) and
+the tool returns container + host paths. All Phase 1–3 tools are real;
+UNAVAILABLE responses now only occur for genuinely missing config.
+
+EV tools are parked and NOT registered.
 
 ## Live-API findings (2026-12-06)
 
@@ -31,8 +40,20 @@ verified working on this project). EV tools are parked and NOT registered.
   logged as its own ledger row (`google_api=places_geocode`, rate-card
   Places price). `X-Goog-FieldMask` is sent on every Places (New) call
   (Details GET uses the unprefixed field names).
-- Legacy **Static Maps still works** (image/png verified) — Phase 3 can
-  use it as-is.
+- Legacy **Static Maps still works** (image/png verified) — Phase 3 uses
+  it. Caveat found live: very long `path=enc:` polylines make Google
+  reject the request URL (400) — `google/staticmap.py:shrink_polyline`
+  resamples them down before the call.
+- **render_map delivery spike (Phase 0/3):** FastMCP *does* support MCP
+  image content blocks (tool returning `[TextContent, ImageContent]`
+  serializes correctly — verified in-process on mcp 1.30.0), and
+  `render_map(include_image_block=True)` exposes that path. But
+  image-through-LiteLLM passthrough to chuck's chat client is
+  UNVERIFIED (needs a live check; no keys created in this build), so the
+  approved fallback ships as the default: PNG to the mounted
+  `/home/chuck/data/roadtrip/maps/` dir + path returned (publish-file
+  pattern). Documented follow-up: chuck's live image-block check via his
+  LiteLLM key.
 - **mcp_memory serves MCP over SSE at `/sse`** (POST /mcp is 404) —
   `memory_client.py` speaks MCP-over-SSE with the `mcp` SDK client and
   forwards the caller's Authorization header for per-caller scoping.
@@ -54,6 +75,20 @@ budget is exceeded**; at ≥100% of the cap paid calls are refused with
 `{"status": "BUDGET_EXCEEDED"}`; 80–99% embeds a warning in output.
 Caller identity: sha256-derived alias of the forwarded Authorization
 header (`key-<12 hex>`), never the raw key; `unknown` when absent.
+
+## Cost model (est_cost_usd per call, `config.py` rate card)
+
+| google_api | est. USD | notes |
+|---|---|---|
+| `routes` | 0.005 | Routes API v2 computeRoutes |
+| `distance_matrix` | 0.007 | computeRouteMatrix |
+| `places_geocode` / `places` / `places_nearby` / `places_details` | 0.017 | Places API (New) — incl. address geocoding before Routes v2 |
+| `staticmap` | 0.002 | render_map image |
+| `cache_hit` | 0.000 | free; still ledgered |
+
+"lat,lng" strings pass through geocoding free (no ledger row); address
+strings cost one `places_geocode` row each. Free tools: `apple_maps_links`,
+`usage_report`, `ping`.
 
 ## Metrics
 
@@ -93,6 +128,8 @@ Backups: the `homelab` schema is already dumped by
 | `ROADTRIP_MONTHLY_CAP_USD` | 1+ | default 200 (Google free credit); 80% warn / 100% hard stop |
 | `ROADTRIP_METRICS_DIR` | 1+ | default `/data/roadtrip/metrics` (container path of the host drop dir) |
 | `ROADTRIP_SECURITY_METRICS_DIR` | 1+ | default `/data/security-metrics` (node-exporter scrape dir copy) |
+| `ROADTRIP_MAPS_DIR` | 3 | default `/data/roadtrip/maps` (render_map PNGs; host `/home/chuck/data/roadtrip/maps/` — existing mount, no new volume) |
+| `ROADTRIP_HOST_DATA_DIR` | 3 | default `/home/chuck/data/roadtrip` (host view reported back as `host_path`) |
 
 Missing config → server still starts (phase-0 wiring); planner tools return
 a structured `UNAVAILABLE` — never a fallback, never a crash.

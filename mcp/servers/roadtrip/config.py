@@ -62,6 +62,17 @@ class Config:
     # --- memory namespace (user prefs via mcp_memory / skill-runner) -----------
     prefs_namespace: str = "roadtrip/preferences"
 
+    # --- maps output (Phase 3) --------------------------------------------------
+    # Rendered PNGs land in a subdir of the ALREADY-mounted host dir
+    # /home/chuck/data/roadtrip (compose mounts it at /data/roadtrip) —
+    # no new compose volume. host_data_dir is the host-side view, reported
+    # back in tool output so agents can surface the file.
+    maps_dir: str = field(
+        default_factory=lambda: _env("ROADTRIP_MAPS_DIR", "/data/roadtrip/maps"))
+    host_data_dir: str = field(
+        default_factory=lambda: _env("ROADTRIP_HOST_DATA_DIR",
+                                     "/home/chuck/data/roadtrip"))
+
     # --- metrics (prometheus textfile; node-exporter scrapes the security dir) --
     # Canonical drop dir + the node-exporter scrape dir, as mounted inside this
     # container (compose/compose.mcp.yml). See metrics.py for why the writer
