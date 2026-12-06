@@ -2,15 +2,36 @@
 
 > Phase 4.5 — Define the MCP server architecture for the new platform.
 > Date: 2026-07-03
-> Status: **Implemented** — all 14 servers below are live in LiteLLM (SSE transport,
-> `ai-net`, 71 tools as of 2026-09-20 — 64 + 5 new `mcp_knowledge` digest tools
-> (kb_digest, kb_get_pages, kb_digest_store, kb_digest_get, kb_digest_list) + 2
-> `mcp_memory` tools; `mcp_memory` added 2026-09-02 with the memory project;
-> transport migrated streamable-http → SSE 2026-09-20). This doc is the design
-> baseline; the "Current state" notes reflect the live system.
+> Status: **Implemented** — all 17 servers below are live in LiteLLM
+> (161 tools as of 2026-12-06, verified via `/mcp-rest/tools/list`).
+> This doc is the design baseline; the "Current state" notes reflect the
+> live system.
 
-**Current state (2026-11-27)**
-- 15 servers live: `mcp_search` (3), `mcp_crawl` (1), `mcp_knowledge` (16),
+**Current state (2026-12-06)**
+- 17 servers live: `mcp_search` (3), `mcp_crawl` (1), `mcp_knowledge` (16),
+  `mcp_filesystem_readonly` (3), `mcp_filesystem` (5), `mcp_homelab_status` (4),
+  `mcp_media` (43), `mcp_mysql` (11), `mcp_vision` (5), `mcp_skills` (3),
+  `mcp_memory` (3), `mcp_datahub` (10), `mcp_sessions` (3), `mcp_kanban` (29),
+  `mcp_filebridge` (5), `mcp_office_admin` (7), `mcp_roadtrip` (10)
+  — **161 tools total** (verified live 2026-12-06 via `/mcp-rest/tools/list`).
+  `mcp_office_admin` added 2026-12-06 (read-only personal office assistant —
+  Google Calendar live via paste-the-code OAuth; mail parked: Yahoo app
+  passwords unavailable on chuck's account + basic-auth IMAP discontinued +
+  forwarding needs a paid Yahoo plan; streamable HTTP `POST /mcp`,
+  `extra_headers: [Authorization]`, chuck-personal access group ONLY —
+  never in family-mcp-full; state + token in `/home/chuck/data/ai-admin`
+  0700, backed up by thor.json misc tar; docs:
+  `mcp/servers/office_admin/README.md`). `mcp_roadtrip` added 2026-12-06
+  (family road-trip planner — day-split routing honoring per-user
+  mileage/hour limits from `mcp_memory`, hotels/POIs via Places API (New),
+  static map + Apple Maps deep links; Routes API v2 (legacy Directions
+  denied on the project); MySQL `homelab` DB — `roadtrip_route_cache`
+  write-through + `roadtrip_usage` ledger with per-key caller alias;
+  global budget guard $50/mo hard cap / $35 warn — one shared Google key;
+  prometheus textfile metrics → Grafana "Roadtrip — Maps API Usage &
+  Spend" dashboard; family-mcp-full; skill `roadtrip-planner` registered
+  in the Skill Hub; docs: `mcp/servers/roadtrip/README.md`).
+- **(2026-11-27 state, kept as history)** 15 servers live: `mcp_search` (3), `mcp_crawl` (1), `mcp_knowledge` (16),
   `mcp_filesystem_readonly` (3), `mcp_filesystem` (5), `mcp_homelab_status` (4),
   `mcp_media` (27), `mcp_mysql` (11), `mcp_vision` (5), `mcp_skills` (3),
   `mcp_memory` (3), `mcp_datahub` (10), `mcp_sessions` (3), `mcp_kanban` (29),
@@ -391,6 +412,33 @@ Queue model: **1 concurrent GPU job + 5 queued** (max pending 6); a full queue r
 
 ---
 
+### 9. `mcp_office_admin` (added 2026-12-06)
+
+Read-only personal office assistant — combined Google Calendar + mail for
+**chuck only** (LiteLLM access group `chuck-personal`; never in
+`family-mcp-full`). Calendar live (paste-the-code OAuth, `calendar.readonly`
+— writes impossible at the credential level; 200-event hard cap; audit
+log); mail **parked** (all Yahoo third-party paths dead for chuck's
+account; forwarding requires a paid plan — revisit later). Streamable HTTP
+`POST /mcp`, `extra_headers: [Authorization]`. State dir
+`/home/chuck/data/ai-admin` (0700, in the thor.json weekly misc backup).
+Docs: `mcp/servers/office_admin/README.md` · plan: `mcp_admin_todo.md`.
+
+### 10. `mcp_roadtrip` (added 2026-12-06)
+
+Family road-trip planner (`family-mcp-full`; per-user behavior via the
+`user` param + per-key usage attribution). Day-split routing honoring
+per-user mileage/hour limits from `mcp_memory` (prompt overrides win),
+hotels/POIs via Places API (New), static map + Apple Maps deep links.
+Routes API v2 (legacy Directions/Distance Matrix denied on the project).
+MySQL `homelab` DB: `roadtrip_route_cache` (write-through; cache hits are
+$0) + `roadtrip_usage` ledger (cost + caller key alias, never the raw
+key). **Global budget guard**: $50/mo hard cap / $35 warn (one shared
+Google key; Google-side budget cap set to match, email alert $35).
+Prometheus textfile metrics → Grafana "Roadtrip — Maps API Usage & Spend".
+Orchestration skill: `agents-skills/roadtrip-planner` (Skill Hub
+registered). Docs: `mcp/servers/roadtrip/README.md`.
+
 ## Channel → MCP Exposure Matrix
 
 | MCP Server | CLI | PI | Open WebUI | Siri | n8n | llm.choukalos.com | Portal |
@@ -410,10 +458,10 @@ Queue model: **1 concurrent GPU job + 5 queued** (max pending 6); a full queue r
 
 ## Rules
 
-- **Implemented.** All 15 servers run as containers on `ai-net` (13 on SSE
-  transport, path `/sse`, port 8000; `mcp_kanban` + `mcp_filebridge` are the
-  exceptions — streamable HTTP at `POST /mcp`, ports 3000 / 8000,
-  `transport: http`)
+- **Implemented.** All 17 servers run as containers on `ai-net` (13 on SSE
+  transport, path `/sse`, port 8000; `mcp_kanban`, `mcp_filebridge`,
+  `mcp_office_admin` + `mcp_roadtrip` are the streamable-HTTP exceptions —
+  `POST /mcp`, `transport: http`)
   and are registered in `litellm/config.yml` (`mcp_servers`, `transport: sse`).
   **MCP key access — superseded 2026-11-15 (security Phase 2):** the
   2026-08-25 `allow_all_keys: true` decision (every valid key may call every

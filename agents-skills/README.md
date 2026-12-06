@@ -85,7 +85,13 @@ digest per type stored in the KB via `kb_digest_store` (`attention_transformer`,
   `demo-workflow`, `homelab-report`, `investment-brief`, `marketing-strategy`,
   `memory-conventions`, `media-film`, `morning-brief`, `presentation-build`,
   `presentation-update`, `publish-file`, `research-brief`, `siri-ask`,
-  `siri-chat`.
+  `siri-chat`, `roadtrip-planner`.
+- **`roadtrip-planner`** (2026-12-06) — orchestrates the `mcp_roadtrip`
+  MCP server into one trip plan: resolve user → `plan_trip_days` (stored
+  memory limits; prompt overrides win) → hotels/POIs per overnight stop →
+  static map + Apple Maps links → present; partial re-runs on edits;
+  cost-aware (shared $50/mo Maps cap, warn $35; never retries into
+  `BUDGET_EXCEEDED`). Registered in the LiteLLM Skill Hub.
 - **`media-film`** — multi-shot film orchestration through `mcp_media`
   (keyframes → I2V → audio → assemble → QC → publish), crash-proof via
   on-disk state file + retried MCP calls + timeboxed codemode chunks +

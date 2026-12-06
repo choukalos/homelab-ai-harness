@@ -472,9 +472,9 @@ services:
     networks:
       - ai-net
 
-  # --- Road trip planner (mcp_roadtrip): routing/hotels/POIs/maps scaffold
-  # (Phase 0 — plan: mcp_roadtrip_todo.md). State: MySQL homelab DB
-  # (roadtrip_route_cache + roadtrip_usage; AI_DB_* reused). Access:
+  # --- Road trip planner (mcp_roadtrip): routing/hotels/POIs/maps — Phases
+  # 1–4 shipped (docs: mcp/servers/roadtrip/README.md). State: MySQL homelab
+  # DB (roadtrip_route_cache + roadtrip_usage; AI_DB_* reused). Access:
   # family-mcp-full; per-user via `user` param + per-key ledger attribution.
   mcp_roadtrip:
     build:

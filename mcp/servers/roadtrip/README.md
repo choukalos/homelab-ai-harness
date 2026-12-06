@@ -1,6 +1,7 @@
-# mcp_roadtrip — family road-trip planner (Phases 1–3 live)
+# mcp_roadtrip — family road-trip planner (Phases 1–4 shipped)
 
-Plan: `mcp_roadtrip_todo.md` · requirements: `mcp_roadtrip_requirements.md`.
+Docs: this README (usage, env, cost model, budget guard, metrics, future
+work) · requirements: `mcp_roadtrip_requirements.md`.
 
 Phase 1 (2026-12-06): `get_route` and `distance_matrix` are REAL against
 Google Routes API v2 (computeRoutes + computeRouteMatrix), behind the
@@ -148,3 +149,35 @@ later.
 
 Streamable HTTP at `/mcp` (stateless), DNS-rebinding protection on —
 filebridge idiom. LiteLLM-only over `ai-net`; no published ports.
+
+## Budget guard (2026-12-06 final)
+
+One shared Google Cloud key serves the family → the guard is **global
+across callers**: $50/mo hard cap (chuck set the Google-side budget cap to
+$50 with an email alert at $35), warn at 70% ($35), paid calls refused at
+100% with `BUDGET_EXCEEDED` while cache reads + free tools keep serving.
+Per-caller rows stay in the ledger for the accounting view. If a second
+key/project lands (son), revisit per-key scoping.
+
+## Future work (the old `mcp_roadtrip_todo.md`, retired 2026-12-06)
+
+- [ ] **First real family trip through the proxy** — covers the two
+      deferred verifications at once: image-through-LiteLLM for
+      `render_map` (fallback: PNG path + publish-file pattern, already
+      wired) and the LiteLLM E2E with a real family key (per-caller alias
+      rows in the ledger + Grafana `user=` labels populate).
+- [ ] **Son's increment** — own machine, own Maps project/key (his own
+      credit), own `roadtrip/preferences` in mcp_memory (self-seeded per
+      decisions log), own LiteLLM key so his usage is separate in the
+      ledger. Then revisit per-key budget scoping.
+- [ ] **General "MCP tooling & skills usage" Grafana dashboard** — the
+      `roadtrip-usage` dashboard is its first instance; keep the
+      `roadtrip_*`-style metric naming pattern when adding servers.
+- [ ] **EV charging (parked)** — trigger: an EV enters `family_vehicles`
+      in mcp_knowledge. Iternio Planning API has no free tier (email
+      contact@iternio.com for pricing); interim free design: checkpoint
+      `search_chargers` every ~150 mi. `plan_ev_route`/`search_chargers`
+      are unregistered — a test asserts their absence.
+- [x] Orchestration skill — shipped as `agents-skills/roadtrip-planner`
+      (requirements §3.5 flow), registered in the LiteLLM Skill Hub
+      2026-12-06.

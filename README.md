@@ -462,9 +462,9 @@ and `scripts/litellm-config-rollback.sh` to restore a backup.
 
 ## MCP Servers
 
-MCP (Model Context Protocol) servers are **standalone containers**, each with its own isolated Python environment. They run on the `ai-net` Docker network and communicate with the Skill Runner (and LiteLLM) over **SSE** transport (`GET /sse`).
+MCP (Model Context Protocol) servers are **standalone containers**, each with its own isolated Python environment. They run on the `ai-net` Docker network and communicate with the Skill Runner (and LiteLLM) over **SSE** transport (`GET /sse`) — with four streamable-HTTP exceptions (`mcp_kanban`, `mcp_filebridge`, `mcp_office_admin`, `mcp_roadtrip`: `POST /mcp`).
 
-**Fourteen MCP servers are currently deployed** via `compose.mcp.yml` (110 tools total, verified 2026-11-21 — `mcp_media` 25 → 27 with `media_kill_job` + `media_queue_status`, M1–M5 client layer; `mcp_kanban` +16 with the LLM task queue).
+**Seventeen MCP servers are currently deployed** via `compose.mcp.yml` (**161 tools total**, verified 2026-12-06 via LiteLLM `/mcp-rest/tools/list` — `mcp_office_admin` +7 and `mcp_roadtrip` +10 added 2026-12-06; `mcp_media` has since grown to 43 and `mcp_kanban` to 29).
 
 | Server | Backend | Status | Deployed |
 |---|---|---|---|
@@ -481,7 +481,10 @@ MCP (Model Context Protocol) servers are **standalone containers**, each with it
 | `mcp_memory` | Long-term memory (mem0/Qdrant, hybrid BM25+dense search since 2026-11-14) — memory_search, memory_list, memory_remember | ✅ Implemented | ✅ Container on `ai-net` |
 | `mcp_datahub` | Data-Hub ingest/ETL API (health, ingest_file, load_log, category review loop, dataset registry) — 10 tools | ✅ Implemented | ✅ Container on `ai-net` |
 | `mcp_sessions` | Skill-runner scoped session endpoints — `sessions_ingest` (verbatim transcript, server-side ≤2 MiB split), `sessions_list`, `sessions_get` (owner-only read-back + citation) — 3 tools | ✅ Implemented | ✅ Container on `ai-net` |
-| `mcp_kanban` | LLM task queue + grooming + execution (stateful; Fastify board UI LAN-only at `thor.local:3000`; streamable-HTTP MCP at `POST /mcp` — the only non-SSE entry; MySQL `ai_kanban` on Thor; per-key tool scoping chuck=admin / dylan=control) — 16 tools | ✅ Implemented | ✅ Container on `ai-net` |
+| `mcp_kanban` | LLM task queue + grooming + execution (stateful; Fastify board UI LAN-only at `thor.local:3000`; streamable-HTTP MCP at `POST /mcp`; MySQL `ai_kanban` on Thor; per-key tool scoping chuck=admin / dylan=control) — 29 tools | ✅ Implemented | ✅ Container on `ai-net` |
+| `mcp_filebridge` | Homelab's single public file edge (pull/push/publish, work-area registry, TTL'd download tokens) — streamable HTTP `POST /mcp` — 5 tools | ✅ Implemented | ✅ Container on `ai-net` |
+| `mcp_office_admin` | Read-only personal office assistant — Google Calendar (live) + mail (parked: Yahoo app passwords unavailable, forwarding needs paid plan); **chuck-personal access group only — never in family-mcp-full**; state + OAuth token in `/home/chuck/data/ai-admin` (0700, backed up); docs: `mcp/servers/office_admin/README.md` — 7 tools | 🚧 Phase 1 (calendar code done; OAuth consent parked) | ✅ Container on `ai-net` (fail-closed stubs) |
+| `mcp_roadtrip` | Family road-trip planner — day-split routing honoring per-user mileage/hour limits (mcp_memory), hotels/POIs (Places API New), static map + Apple Maps links; route cache + spend ledger + $50/mo shared-key budget guard (warn $35); MySQL `homelab` DB; Grafana "Roadtrip — Maps API Usage & Spend" dashboard; skill: `agents-skills/roadtrip-planner`; docs: `mcp/servers/roadtrip/README.md` — 10 tools | ✅ Implemented (Phases 1–4) | ✅ Container on `ai-net` |
 | `mcp_stocks` | External APIs | 📋 Planned (README stub) | 🔲 Not yet |
 | `mcp_home` | Homebridge (Lego) | 📋 Planned (README stub) | 🔲 Not yet |
 
@@ -614,7 +617,7 @@ Connected to LiteLLM.
 | Service | Purpose | Status |
 |---|---|---|
 | LiteLLM | Model gateway + MCP gateway | ✅ Running |
-| MCP servers | Reusable tool providers (standalone containers) | ✅ 14 deployed (110 tools) |
+| MCP servers | Reusable tool providers (standalone containers) | ✅ 17 deployed (161 tools) |
 | Skill runner | Agentic workflow orchestration + chat gateway + scheduler | ✅ Running (:8091) |
 | AI Harness (legacy) | Siri/CarPlay gateway, Celery workers | ✅ Decommissioned 2026-08-25 (replaced by skill runner) |
 | Open Web UI | Family/local AI chat interface | ✅ Removed 2026-11-15 (unused; data backed up) |

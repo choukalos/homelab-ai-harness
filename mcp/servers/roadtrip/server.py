@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""MCP Road Trip Planner server — Phases 1–3 live.
+"""MCP Road Trip Planner server — Phases 1–4 shipped.
 
-Plan: /home/chuck/homelab/mcp_roadtrip_todo.md. Requirements:
+Docs: /home/chuck/homelab/mcp/servers/roadtrip/README.md (usage, env,
+cost model, budget guard, metrics, future work). Requirements:
 /home/chuck/homelab/mcp_roadtrip_requirements.md.
 
 Phase 1 (real): get_route, distance_matrix (Google Routes API v2
