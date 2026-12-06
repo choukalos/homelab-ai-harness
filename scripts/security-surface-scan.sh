@@ -104,6 +104,10 @@ DB_SNAPSHOT_RETENTION_WEEKS="${DB_SNAPSHOT_RETENTION_WEEKS:-52}"
 if [[ ${#EXPECT_HEADERS[@]} -eq 0 ]]; then
   EXPECT_HEADERS=("Strict-Transport-Security:note" "X-Content-Type-Options:anomaly")
 fi
+# HSTS max-age floor: below this the policy is treated as disabled/weak
+# (max-age=0 observed live 2026-12-06 after the CF edge HSTS toggle went on
+# with max-age left at 0). 90 days = 7776000.
+HSTS_MIN_MAX_AGE="${HSTS_MIN_MAX_AGE:-7776000}"
 if [[ ${#KNOWN_CVES[@]} -eq 0 ]]; then
   KNOWN_CVES=()
 fi
@@ -368,6 +372,17 @@ check_headers() {
     name="${spec%%:*}"; sev="${spec##*:}"
     if ! printf '%s\n' "$hdrtext" | grep -qi "^${name}:"; then
       add_finding "$sev" "headers:$domain" "response header $name missing on / (expected per conf)" "checked: $name (absent)"
+    elif [[ "$name" == "Strict-Transport-Security" ]]; then
+      # Presence is not enough: max-age=0 makes browsers EXPIRE their HSTS
+      # policy (observed 2026-12-06 — CF edge HSTS toggle left at max-age=0).
+      # Below-floor max-age = HSTS effectively disabled → note at the header's
+      # configured severity (default note; CF-edge fix, no code).
+      local maxage
+      maxage="$(printf '%s\n' "$hdrtext" | grep -i '^Strict-Transport-Security:' \
+        | grep -oiE 'max-age=[0-9]+' | head -1 | cut -d= -f2)"
+      if [[ -n "$maxage" ]] && (( maxage < HSTS_MIN_MAX_AGE )); then
+        add_finding "$sev" "headers:$domain" "HSTS max-age=$maxage below floor ${HSTS_MIN_MAX_AGE}s — browsers expire the policy immediately (max-age=0 = HSTS disabled); fix at CF edge (SSL/TLS → Edge Certificates → max-age)" "checked: $name (present, weak value)"
+      fi
     fi
   done
   # No version disclosure in the Server header.

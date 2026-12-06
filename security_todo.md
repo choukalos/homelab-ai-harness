@@ -781,9 +781,18 @@ Rollback: `systemctl disable --now security-scan-daily.timer` (+ weekly); script
       anomaly — worktree verified readable later same morning (transient
       git-sync suspected); recurs in a later daily run = investigate. Also
       standing notes: cloudflared drift 2026.10.7 → 2026.12.0 (weekly
-      cadence update), HSTS missing on 6 domains (**fixable at the CF edge:**
-      SSL/TLS → Edge Certificates → Enable HSTS, free plan — chuck; clears
-      the standing notes), `CF_API_TOKEN` unset (token-gated skips)
+      cadence update), `CF_API_TOKEN` unset (token-gated skips)
+- [ ] **HSTS — enabled at CF edge but weak (2026-12-06, chuck):** HSTS +
+      includeSubDomains + forced HTTPS + TLS 1.2+ floor now live at the CF
+      edge (verified: header present on all probed domains, http→https 301,
+      TLS 1.1 rejected) — **but served `max-age=0`, which makes browsers
+      EXPIRE their HSTS policy (effectively disabled; the CF Max-age field
+      was left at 0). Fix: SSL/TLS → Edge Certificates → set max-age
+      (15768000 = 6 mo or 31536000 = 1 yr); preload stays OFF.** Scanner
+      hardened same day: `check_headers` now flags HSTS present-but-below
+      `HSTS_MIN_MAX_AGE` (90d floor, conf-tunable) — the note text names the
+      CF fix. Once chuck sets the value, the 6 standing HSTS notes clear on
+      the next daily run
 - Resolved watch item: the 2026-12-01 `headers:llm` no-response anomaly did
   **not** recur (Dec 5 + Dec 6 scans clean) — closed as transient
 
