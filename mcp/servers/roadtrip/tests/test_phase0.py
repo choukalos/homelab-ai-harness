@@ -10,7 +10,7 @@ def test_config_defaults(monkeypatch):
     c = Config()
     assert not c.google_ready()
     assert "GOOGLE_MAPS_API_KEY" in c.missing()
-    assert c.monthly_cap_usd == 200.0
+    assert c.monthly_cap_usd == 50.0
     assert c.route_cache_table == "roadtrip_route_cache"
     assert c.usage_table == "roadtrip_usage"
     assert c.prefs_namespace == "roadtrip/preferences"

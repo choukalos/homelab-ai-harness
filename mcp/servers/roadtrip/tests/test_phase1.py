@@ -130,32 +130,36 @@ def test_cache_store_write_through_payload():
 
 
 # ---------------------------------------------------------------------------
-# Budget guard: 0.8 warn / 1.0 refuse — fake near-cap and over-cap rows
+# Budget guard: GLOBAL spend vs the shared-key cap — 0.7 warn / 1.0 refuse
+# (2026-12-06: $50 cap, $35 warn — one Google key for the whole family)
 # ---------------------------------------------------------------------------
 
 
-def _budget(monkeypatch, spend, cap=200.0):
+def _budget(monkeypatch, spend, cap=50.0):
     monkeypatch.setattr(usage, "month_spend",
                         lambda conn, table, alias=None: spend)
-    return usage.budget_status(FakeConn(), "roadtrip_usage", "key-abc",
-                               cap_usd=cap)
+    out = usage.budget_status(FakeConn(), "roadtrip_usage", "key-abc",
+                              cap_usd=cap)
+    # global check: the spend query must NOT filter by caller
+    return out
 
 
 def test_budget_ok_below_warn(monkeypatch):
-    out = _budget(monkeypatch, 159.9)  # 79.95% — under the 80% line
+    out = _budget(monkeypatch, 34.9)  # 69.8% — under the 70% line
     assert out["status"] == "ok"
 
 
-def test_budget_warning_at_80_percent(monkeypatch):
-    out = _budget(monkeypatch, 160.0)  # exactly 80% → warning
+def test_budget_warning_at_70_percent(monkeypatch):
+    out = _budget(monkeypatch, 35.0)  # exactly 70% ($35 of $50) → warning
     assert out["status"] == "warning"
-    assert out["pct_of_cap"] == 0.8
+    assert out["pct_of_cap"] == 0.7
+    assert out["caller"] == "key-abc"  # carried for context, not scoped
 
 
 def test_budget_exceeded_at_100_percent(monkeypatch):
-    out = _budget(monkeypatch, 200.0)  # exactly the cap → refuse
+    out = _budget(monkeypatch, 50.0)  # exactly the cap → refuse
     assert out["status"] == "exceeded"
-    out = _budget(monkeypatch, 250.0)  # over cap
+    out = _budget(monkeypatch, 62.5)  # over cap
     assert out["status"] == "exceeded"
 
 

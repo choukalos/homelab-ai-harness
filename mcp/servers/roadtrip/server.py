@@ -66,8 +66,9 @@ mcp = FastMCP(
         "Family road-trip planner: multi-day drive routing honoring each "
         "user's daily mileage/hour limits (from memory), hotel + POI search "
         "near overnight stops, static map rendering and Apple Maps deep "
-        "links. Paid Google Maps calls are budget-guarded (monthly cap per "
-        "user; cache-first). EV charging tools are parked (no family EV yet)."
+        "links. Paid Google Maps calls are budget-guarded against the "
+        "shared monthly key cap (cache-first). EV charging tools are parked "
+        "(no family EV yet)."
     ),
     transport_security=TransportSecuritySettings(
         enable_dns_rebinding_protection=True,

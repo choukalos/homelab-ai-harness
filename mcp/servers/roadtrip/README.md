@@ -72,7 +72,10 @@ budget guard check → route-cache lookup → (geocode addresses →) API call
 → ledger row (cost + caller alias) → cache write-through. Cache hits are
 served free (`est_cost_usd 0`, `google_api=cache_hit`) **even when the
 budget is exceeded**; at ≥100% of the cap paid calls are refused with
-`{"status": "BUDGET_EXCEEDED"}`; 80–99% embeds a warning in output.
+`{"status": "BUDGET_EXCEEDED"}`; 70–99% embeds a warning in output. The
+guard is **global across callers** (2026-12-06: one shared Google key —
+$50/mo hard cap, $35 warn, matching chuck's Google Cloud budget + email
+alert).
 Caller identity: sha256-derived alias of the forwarded Authorization
 header (`key-<12 hex>`), never the raw key; `unknown` when absent.
 
@@ -125,7 +128,7 @@ Backups: the `homelab` schema is already dumped by
 |---|---|---|
 | `GOOGLE_MAPS_API_KEY` | 1–3 | one project/key per person; 4 APIs; billing + budget alert |
 | `AI_DB_USER` / `AI_DB_PASS` / `AI_DB_NAME` | 0+ | reuse existing harness DB creds (homelab DB) |
-| `ROADTRIP_MONTHLY_CAP_USD` | 1+ | default 200 (Google free credit); 80% warn / 100% hard stop |
+| `ROADTRIP_MONTHLY_CAP_USD` | 1+ | default 50 (shared-key hard budget, chuck 2026-12-06); 70% ($35) warn / 100% hard stop |
 | `ROADTRIP_METRICS_DIR` | 1+ | default `/data/roadtrip/metrics` (container path of the host drop dir) |
 | `ROADTRIP_SECURITY_METRICS_DIR` | 1+ | default `/data/security-metrics` (node-exporter scrape dir copy) |
 | `ROADTRIP_MAPS_DIR` | 3 | default `/data/roadtrip/maps` (render_map PNGs; host `/home/chuck/data/roadtrip/maps/` — existing mount, no new volume) |

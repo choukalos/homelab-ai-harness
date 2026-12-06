@@ -69,10 +69,14 @@ def month_spend(conn, table: str, user_key_alias: str | None = None) -> float:
 def budget_status(conn, table: str, user_key_alias: str,
                   cap_usd: float | None = None,
                   warn_threshold: float | None = None) -> dict:
-    """Guard verdict for one caller: ok / warning (≥80%) / exceeded (≥100%)."""
+    """Guard verdict — GLOBAL spend check (2026-12-06: one Google key serves
+    the whole family, so the cap applies to month-to-date spend across ALL
+    callers, not per-caller): ok / warning (≥70% = $35 of $50) /
+    exceeded (≥100%). user_key_alias is carried for context in the output
+    and the BUDGET_EXCEEDED message, but does not scope the spend."""
     cap = CONFIG.monthly_cap_usd if cap_usd is None else cap_usd
     warn = CONFIG.warn_threshold if warn_threshold is None else warn_threshold
-    spend = month_spend(conn, table, user_key_alias)
+    spend = month_spend(conn, table, "")  # "" = all callers
     pct = (spend / cap) if cap > 0 else 0.0
     if pct >= 1.0:
         status = "exceeded"
@@ -82,6 +86,7 @@ def budget_status(conn, table: str, user_key_alias: str,
         status = "ok"
     return {
         "status": status,
+        "caller": user_key_alias,
         "spend_usd": round(spend, 6),
         "cap_usd": cap,
         "warn_threshold": warn,

@@ -1,18 +1,28 @@
 {
   "uid": "roadtrip-usage-dashboard",
-  "title": "Roadtrip — Maps API Usage & Spend",
-  "tags": ["roadtrip", "mcp", "spend"],
+  "title": "Roadtrip \u2014 Maps API Usage & Spend",
+  "tags": [
+    "roadtrip",
+    "mcp",
+    "spend"
+  ],
   "timezone": "browser",
   "schemaVersion": 39,
   "refresh": "5m",
-  "time": { "from": "now-30d", "to": "now" },
+  "time": {
+    "from": "now-30d",
+    "to": "now"
+  },
   "templating": {
     "list": [
       {
         "name": "DS_PROMETHEUS",
         "type": "datasource",
         "query": "prometheus",
-        "current": { "text": "Prometheus", "value": "default" },
+        "current": {
+          "text": "Prometheus",
+          "value": "default"
+        },
         "hide": 0,
         "refresh": 1,
         "includeAll": false,
@@ -25,34 +35,67 @@
       "id": 100,
       "title": "Month-to-date",
       "type": "row",
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 },
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
       "collapsed": false,
       "panels": []
     },
     {
       "id": 1,
-      "title": "MTD spend (all users)",
+      "title": "MTD spend (shared cap)",
       "type": "stat",
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "gridPos": { "h": 5, "w": 6, "x": 0, "y": 1 },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 0,
+        "y": 1
+      },
       "fieldConfig": {
         "defaults": {
           "unit": "currencyUSD",
           "thresholds": {
             "mode": "absolute",
             "steps": [
-              { "color": "green", "value": null },
-              { "color": "yellow", "value": 160 },
-              { "color": "red", "value": 200 }
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 35
+              },
+              {
+                "color": "red",
+                "value": 50
+              }
             ]
           }
         },
         "overrides": []
       },
-      "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
       "targets": [
         {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "expr": "sum(roadtrip_est_cost_usd_month)",
           "refId": "A",
           "instant": true
@@ -61,22 +104,39 @@
     },
     {
       "id": 2,
-      "title": "MTD spend vs $200/user cap",
+      "title": "MTD spend vs $50/mo cap (shared key)",
       "type": "bargauge",
-      "description": "Per-caller (LiteLLM key alias) month-to-date spend against the $200/user monthly cap. Server hard-stops paid calls at 100% and warns at 80% ($160).",
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "gridPos": { "h": 5, "w": 8, "x": 6, "y": 1 },
+      "description": "Month-to-date spend across ALL callers against the shared $50/mo Google Cloud budget cap (one key serves the family; email alert at $35). Server warns at 70% ($35) and hard-stops paid calls at 100% ($50).",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 8,
+        "x": 6,
+        "y": 1
+      },
       "fieldConfig": {
         "defaults": {
           "unit": "currencyUSD",
           "min": 0,
-          "max": 200,
+          "max": 50,
           "thresholds": {
             "mode": "absolute",
             "steps": [
-              { "color": "green", "value": null },
-              { "color": "yellow", "value": 160 },
-              { "color": "red", "value": 200 }
+              {
+                "color": "green",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 35
+              },
+              {
+                "color": "red",
+                "value": 50
+              }
             ]
           }
         },
@@ -84,12 +144,19 @@
       },
       "options": {
         "displayMode": "gradient",
-        "reduceOptions": { "calcs": ["lastNotNull"] },
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
         "orientation": "horizontal"
       },
       "targets": [
         {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "expr": "roadtrip_est_cost_usd_month",
           "legendFormat": "{{user}}",
           "refId": "A",
@@ -101,17 +168,57 @@
       "id": 3,
       "title": "Cache hit rate (MTD)",
       "description": "Share of served route lookups answered from roadtrip_route_cache at $0 instead of a paid Google call.",
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "gridPos": { "h": 5, "w": 5, "x": 14, "y": 1 },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 5,
+        "x": 14,
+        "y": 1
+      },
       "fieldConfig": {
-        "defaults": { "unit": "percentunit", "min": 0, "max": 1, "decimals": 1,
-          "thresholds": { "mode": "absolute", "steps": [ { "color": "red", "value": null }, { "color": "yellow", "value": 0.3 }, { "color": "green", "value": 0.5 } ] } },
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "max": 1,
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "yellow",
+                "value": 0.3
+              },
+              {
+                "color": "green",
+                "value": 0.5
+              }
+            ]
+          }
+        },
         "overrides": []
       },
-      "options": { "colorMode": "value", "graphMode": "area", "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
       "targets": [
         {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "expr": "sum(roadtrip_api_calls_total{google_api=\"cache_hit\"}) / clamp_min(sum(roadtrip_api_calls_total), 1)",
           "refId": "A",
           "instant": true
@@ -122,13 +229,37 @@
       "id": 4,
       "title": "MTD calls (all endpoints)",
       "type": "stat",
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "gridPos": { "h": 5, "w": 5, "x": 19, "y": 1 },
-      "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
-      "options": { "colorMode": "value", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 5,
+        "x": 19,
+        "y": 1
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
       "targets": [
         {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "expr": "sum(roadtrip_api_calls_total)",
           "refId": "A",
           "instant": true
@@ -139,7 +270,12 @@
       "id": 101,
       "title": "Usage over time",
       "type": "row",
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 6 },
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 6
+      },
       "collapsed": false,
       "panels": []
     },
@@ -147,13 +283,45 @@
       "id": 5,
       "title": "API calls by endpoint",
       "description": "Month-to-date call counters (reset each month with the ledger window). cache_hit = served from local cache at $0.",
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 7 },
-      "fieldConfig": { "defaults": { "unit": "short", "custom": { "drawStyle": "line", "fillOpacity": 10, "showPoints": "auto" } }, "overrides": [] },
-      "options": { "legend": { "displayMode": "table", "placement": "right", "calcs": ["lastNotNull"] }, "tooltip": { "mode": "multi" } },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "showPoints": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "right",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
       "targets": [
         {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "expr": "sum by (google_api) (roadtrip_api_calls_total)",
           "legendFormat": "{{google_api}}",
           "refId": "A"
@@ -164,13 +332,45 @@
       "id": 6,
       "title": "Calls by caller (LiteLLM key alias)",
       "description": "Attribution reconciles the `user` param with who actually called through the proxy.",
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 7 },
-      "fieldConfig": { "defaults": { "unit": "short", "custom": { "drawStyle": "line", "fillOpacity": 10, "showPoints": "auto" } }, "overrides": [] },
-      "options": { "legend": { "displayMode": "table", "placement": "bottom", "calcs": ["lastNotNull"] }, "tooltip": { "mode": "multi" } },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 7
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 10,
+            "showPoints": "auto"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
       "targets": [
         {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "expr": "sum by (user) (roadtrip_api_calls_total)",
           "legendFormat": "{{user}}",
           "refId": "A"
@@ -181,12 +381,34 @@
       "id": 7,
       "title": "Spend by endpoint (MTD)",
       "type": "piechart",
-      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
-      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 15 },
-      "options": { "legend": { "displayMode": "list", "placement": "right" }, "pieType": "donut", "reduceOptions": { "calcs": ["lastNotNull"] } },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${DS_PROMETHEUS}"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 15
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "right"
+        },
+        "pieType": "donut",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ]
+        }
+      },
       "targets": [
         {
-          "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${DS_PROMETHEUS}"
+          },
           "expr": "sum by (google_api) (roadtrip_est_spend_usd_month)",
           "legendFormat": "{{google_api}}",
           "refId": "A"
@@ -197,7 +419,12 @@
       "id": 102,
       "title": "Notes",
       "type": "row",
-      "gridPos": { "h": 1, "w": 24, "x": 0, "y": 23 },
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 23
+      },
       "collapsed": false,
       "panels": []
     },
@@ -205,10 +432,15 @@
       "id": 8,
       "title": "About",
       "type": "text",
-      "gridPos": { "h": 4, "w": 24, "x": 0, "y": 24 },
+      "gridPos": {
+        "h": 4,
+        "w": 24,
+        "x": 0,
+        "y": 24
+      },
       "options": {
         "mode": "markdown",
-        "content": "### Roadtrip Maps API usage — mcp_roadtrip\n\nCounters come from the spend ledger (`roadtrip_usage` in the `homelab` MySQL DB) via the server's textfile exporter (`roadtrip.prom` → node-exporter textfile collector). **Counters are month-to-date and reset at the start of each month.**\n\n- **Cap model:** $200/user/month free credit; the server **warns at 80%** (panels turn yellow at $160) and **hard-stops paid calls at 100%** — cache reads, `apple_maps_links` and `usage_report` keep working.\n- **Caller attribution:** `user` = the LiteLLM key alias from the proxy's forwarded Authorization header (never the raw key); the `user` tool-param can disagree — this dashboard is the reconciliation view.\n- **First instance of the planned general \"MCP tooling & skills usage\" dashboard** — keep the `roadtrip_*` metric naming pattern when adding servers.\n"
+        "content": "### Roadtrip Maps API usage \u2014 mcp_roadtrip\n\nCounters come from the spend ledger (`roadtrip_usage` in the `homelab` MySQL DB) via the server's textfile exporter (`roadtrip.prom` \u2192 node-exporter textfile collector). **Counters are month-to-date and reset at the start of each month.**\n\n- **Cap model:** ONE shared Google Cloud key \u2014 hard budget **$50/mo** (chuck set 2026-12-06; email alert at $35). The server guard is global across callers: **warns at 70%** (yellow at $35) and **hard-stops paid calls at 100%** ($50) \u2014 cache reads, `apple_maps_links` and `usage_report` keep working. If a second key lands (son), revisit per-key scoping.\n- **Caller attribution:** `user` = the LiteLLM key alias from the proxy's forwarded Authorization header (never the raw key); the `user` tool-param can disagree \u2014 this dashboard is the reconciliation view.\n- **First instance of the planned general \"MCP tooling & skills usage\" dashboard** \u2014 keep the `roadtrip_*` metric naming pattern when adding servers.\n"
       }
     }
   ]

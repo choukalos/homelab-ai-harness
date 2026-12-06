@@ -290,10 +290,13 @@ worth building early if pricing is bad.
 - [x] `family-mcp-full` access-group update (2026-12-06: 16 servers);
       usage rows carrying caller key alias — wiring lands in Phase 1
       (stub surface has no ledger writes yet)
-- [x] Budget guard tested (simulated 80%/100%): unit tests at both
-      thresholds + live refusal test with a fake $250 ledger row
-      (2026-12-06, row deleted after); Grafana panels + 80% alert live —
-      panels are a follow-up ticket, counters verified in VictoriaMetrics
+- [x] Budget guard tested (simulated near-cap/over-cap): unit tests at both
+      thresholds + live refusal test with a fake ledger row
+      (2026-12-06, row deleted after). **Cap reset 2026-12-06 (chuck):**
+      Google Cloud budget lowered to **$50/mo hard cap** with email alert at
+      **$35**; guard is now GLOBAL across callers (one shared key), warn at
+      70%. Grafana "Roadtrip — Maps API Usage & Spend" dashboard live
+      (grafana/dashboards/roadtrip-usage.json, thresholds $35/$50);
 - [x] usage_report returns month-to-date spend (live-verified; totals
       match `roadtrip_usage` rows)
 - [ ] Son increment ticketed (own machine, own Maps project/key, own

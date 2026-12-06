@@ -43,10 +43,15 @@ class Config:
     mysql_password: str = field(default_factory=lambda: _env("AI_DB_PASS"))
     mysql_database: str = field(default_factory=lambda: _env("AI_DB_NAME", "homelab"))
 
-    # --- budget guard (requirements §7) ---------------------------------------
+    # --- budget guard (requirements §7; cap reset 2026-12-06 by chuck) -------
+    # ONE Google Cloud key serves the whole family, so the guard is GLOBAL
+    # (month-to-date spend across all callers) vs the key's hard budget cap.
+    # Chuck set the Google Cloud budget to $50/mo with an email alert at $35;
+    # warn_threshold 0.7 mirrors that ($35). If a second key/project ever
+    # lands (son), revisit per-key scoping.
     monthly_cap_usd: float = field(
-        default_factory=lambda: float(_env("ROADTRIP_MONTHLY_CAP_USD", "200")))
-    warn_threshold: float = 0.8  # 80% -> warn in tool output
+        default_factory=lambda: float(_env("ROADTRIP_MONTHLY_CAP_USD", "50")))
+    warn_threshold: float = 0.7  # 70% ($35) -> warn in tool output
 
     # --- rate card (est_cost_usd per call; requirements §1 — refresh with the
     # live pricing page when Phase 1 lands) -------------------------------------
