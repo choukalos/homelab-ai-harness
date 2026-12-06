@@ -334,3 +334,13 @@ now. Calendar (phase 1) ships standalone; the mail phase resumes when we
 revisit (options then: paid Yahoo forwarding, another mailbox as the
 digest source, or drop mail from the tool surface). Reminder captured here
 per chuck's request — no build action.
+
+**Google OAuth consent — PARKED 2026-12-06 (chuck: bailing for now).
+Error 400 persists after branding + test-user fixes (choukalos@gmail.com
+added as test user).** Resume path: regenerate with
+`docker exec mcp_office_admin python auth_google.py url > tmp/google-auth-url.txt`
+inside the container, chuck opens it, sends the code back. Debug next time
+with the EXACT address-bar URL + error text at the 400 (that pinpoints it:
+redirect_uri_mismatch vs invalid_scope vs consent-screen issue). Server
+code is done, deployed, tested (10/10); only the one-time browser consent
+is outstanding.
