@@ -1,9 +1,12 @@
 # MCP Office Admin — Build Plan (mcp_admin_todo.md)
 
 > Source requirements: `mcp_office_admin_requirements.md` (2026-12-06).
-> Status: **PLANNED — decisions locked 2026-12-06 (chuck).** Remaining
-> prerequisite: chuck's manual credential steps (§8A). No open design
-> questions.
+> Status: **Phase 0 + Phase 1 code DONE 2026-12-06** (deployed, 10/10
+> tests, LiteLLM `chuck-personal` gate verified). Blocked: Google OAuth
+> consent returns Error 400 (parked — resume with the address-bar URL +
+> error text; see §8A). **Mail parked (chuck): Yahoo app passwords not
+> available on his account; forwarding needs a paid plan** — talk later
+> (§8A). Phases 2–4 start once those unblock.
 >
 > One combined read-only email + calendar MCP server (`mcp_office_admin`)
 > hosted on Thor, chuck-only via the LiteLLM per-tool permission layer,
@@ -133,18 +136,26 @@ State dir on host: `/home/chuck/data/ai-admin/` —
 > zero) happens at/after the apply.
 
 ### Phase 1 — Google Calendar read (≈1 h)
-- [ ] Paste-the-code OAuth: one-shot `auth google` entry (runs on Thor via
-      `docker exec`), prints URL once, takes pasted code at a prompt,
-      caches token 0600 in the state dir, auto-refresh after.
-- [ ] `calendar.list_events` + `calendar.search` (only `events.list` /
-      `events.query` — scope `calendar.readonly` makes writes impossible).
-- [ ] 200-event cap + audit lines.
-- [ ] Manual: fetch next 7 days; search a known event.
+- [x] Paste-the-code OAuth: `auth_google.py url|code|status` (docker exec
+      on Thor; PKCE verifier persisted between steps; token cached 0600 at
+      `/data/ai-admin/google-token.json`; auto-refresh persisted back).
+- [x] `calendar_list_events` + `calendar_search` implemented against
+      `events.list` (Calendar API has no search endpoint — search =
+      windowed fetch + client-side filter; scope `calendar.readonly` makes
+      writes impossible at the credential level).
+- [x] 200-event cap + audit lines.
+- [ ] **BLOCKED on Google consent: Error 400** (persists after branding +
+      test-user fixes — see §8A parked note). Manual fetch/search test
+      deferred to the resume session.
 
-**Exit:** both tools return real data, caps + audit enforced, refuses
-without a valid token (fail-closed `UNAVAILABLE`).
+**Exit:** code complete + deployed + 10/10 tests; blocked only on the
+one-time browser consent.
 
-### Phase 2 — Yahoo Mail read (≈1–2 h)
+### Phase 2 — Mail read (≈1–2 h) — **PARKED, see §8A**
+Backend TBD (Yahoo paths all dead for chuck's account: no app password,
+basic-auth IMAP discontinued, no individual OAuth mail-API; Gmail forward
+needs a paid Yahoo plan). Tool contract below stays as written; the
+backend module swaps when a mail source is chosen.
 - [ ] IMAP connect (`imap.mail.yahoo.com:993` SSL, app password), list
       folder, headers, full body; HTML → plain-text stripping.
 - [ ] `mail.list_recent`, `mail.search`, `mail.read_message` with caps

@@ -1,10 +1,15 @@
 # MCP Road Trip Planner — Build Plan (mcp_roadtrip_todo.md)
 
 > Source requirements: `mcp_roadtrip_requirements.md` (2026-12-06).
-> Status: **Phases 1–3 SHIPPED 2026-12-06** (tests green, container
-> deployed, live spend $0.349 < $1 test budget). Deferred: image-
-> through-LiteLLM live check for chuck (no keys created), Grafana panel
-> JSON, Phase 4 orchestration skill, LiteLLM apply-window E2E.
+> Status: **SHIPPED 2026-12-06 — Phases 1–4 complete.** Tests green
+> (62), container deployed, live-test spend $0.349 (< $1 budget). Phase 4
+> orchestration skill `roadtrip-planner` written + Skill Hub-registered.
+> Grafana "Roadtrip — Maps API Usage & Spend" dashboard live.
+> **Budget (chuck, 2026-12-06): $50/mo hard cap on the Google side** (with
+> email alert at $35) — mirrored in the server guard (global across
+> callers, warn at 70%). Still open: image-through-LiteLLM live check
+> (chuck's first real trip through the proxy covers it) and the
+> LiteLLM-apply E2E with a real family key (same event).
 > EV phase **skipped** (no EV in family; Iternio has no free tier) —
 > interim design parked in requirements §3.2.
 > New MCP server (`mcp_roadtrip`) on Thor: trip routing + per-user
@@ -175,13 +180,12 @@ LiteLLM apply (staged 2026-12-06: `family-mcp-full` updated to 16 servers;
       the node-exporter scrape dir — the planned symlink does NOT work:
       node-exporter runs as `nobody`, cannot follow a symlink through
       `/home/chuck` (0750); verified scraping into VictoriaMetrics).
-- [ ] LiteLLM registration (`extra_headers: [Authorization]`) +
-      `family-mcp-full` access-group update + apply window + E2E: chuck key
-      plans a real trip end-to-end; dylan key also sees the tools (per
-      chuck — `family-mcp-full`); per-key usage rows distinguish callers.
-      — registration/access already staged (Phase 0); per-key rows
-      distinguish callers by design (alias from the header); the E2E via
-      chuck's key still pending the approved apply window.
+- [x] LiteLLM registration (`extra_headers: [Authorization]`) +
+      `family-mcp-full` access-group update — **done at the 2026-12-06
+      14:08 UTC apply** (config committed; gate verified: chuck + dylan
+      keys see the 10 tools). Per-key rows distinguish callers by design
+      (alias from the header). Remaining: E2E with a real family key —
+      folds into chuck's first real trip through the proxy.
 - [x] Cost check: real spend for the test trip logged and sane (cents);
       Grafana counters show it. **Live-test spend 2026-12-06: $0.199
       Phase 1 + ~$0.107 Phase 2 (3 geocodes + 1 route for the waypoint
@@ -263,10 +267,12 @@ phone-side presentation waits on the LiteLLM apply window + his live
 image-block check (documented follow-ups, no keys created here).
 
 ### Phase 4 — Orchestration skill (≈1 h, after Phase 3)
-- [ ] Skill/prompt template implementing requirements §3.5 flow (resolve
-      user → plan → hotels/POIs → maps → present; re-run only affected steps
-      on edits). EV branch omitted (parked). **Deferred** — separate
-      follow-up after Phase 3 closeout.
+- [x] Skill written 2026-12-06: `agents-skills/roadtrip-planner/SKILL.md`
+      (requirements §3.5 flow — resolve user → plan → hotels/POIs →
+      maps+links → present; partial re-runs on edits; cost sense incl.
+      the $50/$35 cap; EV branch omitted — parked). Frontmatter guard
+      7/7 OK; **registered + enabled in the LiteLLM Skill Hub**
+      (`skill-hub-register.sh`: 1 added, 0 failed).
 
 ### Parked — EV charging (requirements §3.2 / §8A)
 No build. Trigger: an EV enters `family_vehicles` in `mcp_knowledge`.
@@ -362,25 +368,20 @@ before roadtrip Phase 1's live test.
   plus the Grafana counters section (§1). Guard = block at the cap; the
   dashboard exists so we understand usage *before* the block matters.
 
-## 8A. Manual prerequisite steps (chuck) — needed before Phase 1 live test
+## 8A. Manual prerequisite steps (chuck) — DONE 2026-12-06
 
-**Google Maps Platform (one project + one key):**
-1. https://console.cloud.google.com → create a project, e.g.
-   `homelab-roadtrip` (billing account attached — billing is required even
-   though the $200/mo free credit covers normal use; set a **budget alert**
-   at, say, $50 as a belt-and-braces under the in-server guard).
-2. APIs & Services → Library → enable **four APIs**: Directions API,
-   Distance Matrix API, Places API (New), Static Maps API.
-3. Credentials → Create Credentials → **API key**. Copy it.
-4. Restrict the key (same screen): **API restrictions** → select only those
-   4 APIs; application restrictions — for a server-side key with no other
-   secret, leaving it unrestricted-but-API-limited is acceptable for a
-   single-user home setup (IP restriction is impractical — Thor's egress is
-   the shared WARP/CF path; noted as accepted risk).
-5. Supply the key for the homelab `.env` as `GOOGLE_MAPS_API_KEY` (I'll
-   wire the entries; never commit values).
-6. Optional sanity check: the key works with a one-line curl to the
-   Directions API before we build on it.
+**Google Maps Platform (one project + one key) — complete:**
+1. Project created with billing attached. **Budget cap set to $50/mo
+   (hard) with email alert at $35** (chuck, 2026-12-06) — stricter than
+   the $200/mo free credit; the server guard mirrors it ($50 cap, 70%
+   warn, global across callers).
+2. APIs enabled — note: legacy Directions/Distance Matrix were **denied on
+   the project**, so the server uses **Routes API v2** + Places API (New)
+   + Static Maps (worker adaptation, documented in the README).
+3. API key created → 4. restricted → 5. supplied as `GOOGLE_MAPS_API_KEY`
+   in `.env` (never committed).
+6. Sanity check happened implicitly: Phase 1 live tests ran on the real
+   key (total live spend $0.349).
 
 That's the only dashboard work. (Son, when he arrives, repeats 1–5 in his
 own project — his own $200/mo credit; the server takes his key via his own
