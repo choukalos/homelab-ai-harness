@@ -13,7 +13,8 @@ import pytest
 # --- config -----------------------------------------------------------------
 
 def test_config_defaults(monkeypatch):
-    for var in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "YAHOO_APP_PASSWORD"):
+    for var in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET",
+                "YAHOO_USERNAME", "YAHOO_APP_PASSWORD"):
         monkeypatch.delenv(var, raising=False)
     from config import Config
     c = Config()
@@ -23,7 +24,7 @@ def test_config_defaults(monkeypatch):
     assert c.rate_global_per_min == 60
     assert c.rate_read_message_per_min == 20
     assert set(c.missing()) == {"GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET",
-                                "YAHOO_APP_PASSWORD"}
+                                "YAHOO_USERNAME", "YAHOO_APP_PASSWORD"}
     assert not c.google_ready() and not c.yahoo_ready()
 
 

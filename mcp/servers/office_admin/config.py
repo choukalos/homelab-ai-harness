@@ -40,6 +40,8 @@ class Config:
     )
 
     # --- Yahoo Mail (phase 2) ---------------------------------------------
+    yahoo_username: str = field(
+        default_factory=lambda: _env("YAHOO_USERNAME"))  # the Yahoo EMAIL address (IMAP login user)
     yahoo_app_password: str = field(default_factory=lambda: _env("YAHOO_APP_PASSWORD"))
     yahoo_imap_host: str = field(
         default_factory=lambda: _env("YAHOO_IMAP_HOST", "imap.mail.yahoo.com")
@@ -99,7 +101,7 @@ class Config:
         return os.path.exists(self.google_token_path)
 
     def yahoo_ready(self) -> bool:
-        return bool(self.yahoo_app_password)
+        return bool(self.yahoo_username and self.yahoo_app_password)
 
     def missing(self) -> list[str]:
         """Config keys that are empty — for the startup log + UNAVAILABLE msgs."""
@@ -108,6 +110,8 @@ class Config:
             out.append("GOOGLE_CLIENT_ID")
         if not self.google_client_secret:
             out.append("GOOGLE_CLIENT_SECRET")
+        if not self.yahoo_username:
+            out.append("YAHOO_USERNAME")
         if not self.yahoo_app_password:
             out.append("YAHOO_APP_PASSWORD")
         return out

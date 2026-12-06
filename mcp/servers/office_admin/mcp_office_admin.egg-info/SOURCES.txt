@@ -1,0 +1,12 @@
+README.md
+pyproject.toml
+guards/__init__.py
+guards/audit.py
+guards/limits.py
+mcp_office_admin.egg-info/PKG-INFO
+mcp_office_admin.egg-info/SOURCES.txt
+mcp_office_admin.egg-info/dependency_links.txt
+mcp_office_admin.egg-info/entry_points.txt
+mcp_office_admin.egg-info/requires.txt
+mcp_office_admin.egg-info/top_level.txt
+tests/test_phase0.py

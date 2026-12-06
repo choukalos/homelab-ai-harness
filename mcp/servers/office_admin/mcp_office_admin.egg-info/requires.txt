@@ -1,0 +1,7 @@
+mcp<2,>=1.10
+google-auth>=2.30
+google-api-python-client>=2.140
+
+[test]
+pytest>=8.0
+pytest-asyncio>=0.24

@@ -288,13 +288,21 @@ prints the URL, you open it in your laptop browser, Allow, and paste the
 short code back at the prompt (paste-the-code — no callback port).
 
 **Yahoo (app password for IMAP):**
-1. Yahoo account → **Account Info → Account security**.
-2. Confirm **2-step verification is ON** (required — Yahoo only issues app
-   passwords with 2FA).
-3. App passwords → **Generate** → label `homelab-ai-admin` → copy the
-   generated password (shown once).
-4. It lands in the homelab `.env` as `YAHOO_APP_PASSWORD` (paste it to me
-   or drop it in the file yourself — your preference).
+1. Sign in at https://account.yahoo.com (the Yahoo **account** page — not
+   the mail-app settings).
+2. Left panel → **Account security** (a.k.a. "Sign-in & security").
+   Confirm **2-step verification is ON** — required; Yahoo only issues app
+   passwords with 2FA. (If off: turn it on first — phone-based.)
+3. Still under Account security → **App passwords** (may sit under
+   "Third-party apps with account access" / "Manage app passwords").
+   **Not** "Passkeys" — passkeys are device login credentials, a different
+   feature; ignore that section.
+4. Generate app password → label `homelab-ai-admin` → copy the generated
+   code (shown once).
+5. Supply **both** values: your Yahoo email address → `YAHOO_USERNAME`
+   (the IMAP login user) and the code → `YAHOO_APP_PASSWORD` (paste to me
+   or drop in `.env` yourself — your preference). The account password is
+   NEVER used or stored.
 
 That's all the dashboard work. The passcode-style flows you mentioned map
 exactly: Yahoo = app password (a passcode), Google = paste-the-code OAuth
