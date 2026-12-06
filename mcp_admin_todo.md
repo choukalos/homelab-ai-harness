@@ -307,3 +307,23 @@ short code back at the prompt (paste-the-code — no callback port).
 That's all the dashboard work. The passcode-style flows you mentioned map
 exactly: Yahoo = app password (a passcode), Google = paste-the-code OAuth
 (also a one-time code paste).
+
+**Yahoo — RESEARCHED 2026-12-06, app password NOT AVAILABLE on chuck's
+account (decision pending: B vs C):**
+- Yahoo help SLN15241 (current): the option is "Create app password" under
+  **"External connections"** on the Account Security page — and "app
+  passwords aren't available for all accounts; if you don't see it, it is
+  not available for your account" (server-side gating; 2SV-on doesn't
+  guarantee it). Chuck: 2SV confirmed ON, section absent → not offered.
+- Basic-auth IMAP discontinued (SLN36636); developer.yahoo.com no longer
+  offers individual mail-API/OAuth registration (mail docs 404 / redirect
+  to the bulk-sender portal) → XOAUTH2-via-own-app is not a viable route.
+- **B (recommended): Yahoo → Gmail auto-forward + Gmail API** (`gmail.readonly`
+  on the SAME OAuth client as calendar — one more scope + one re-approve).
+  Limitation: forwarding covers mail arriving after setup, not history.
+  All phase-2 guards (caps/audit/limits/read-only) unchanged; only the
+  backend module changes (yahoo/imap.py → google/gmail.py).
+- **C: defer mail (phase 2), ship calendar (phase 1)** — phases independent.
+- 30-second hail-Mary (Yahoo-documented): the button can render only in a
+  browser signed into Yahoo for several days, never incognito — tried
+  2026-12-06 in the everyday browser, section still absent (chuck).
