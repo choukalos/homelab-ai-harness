@@ -58,6 +58,13 @@ escalated, for the first 2 weeks.
 - Optional: `CF_API_TOKEN` (+ `CF_ACCOUNT_ID`, `CF_TUNNEL_ID` in `.env`) —
   enables the CF tunnel ingress side of the registry lint (11.1). Without
   it that side is honestly skipped with a note.
+  **UPDATE 2026-12-06:** the read-only monitoring token now lives at
+  `/home/chuck/data/security/cf-monitor-token` (mode 600, Tunnel:Read +
+  Zone:Read) and the scan reads it as a fallback for BOTH the 11.1 lint and
+  the ingress origin audit — `CF_API_TOKEN` in `.env` is no longer needed
+  for the daily scan (keep the rotate token off disk, as designed). Note:
+  the tunnel is remote-config managed, so both checks use the
+  `/cfd_tunnel/<id>/configurations` endpoint (the plain GET omits `config`).
 
 ## Steps
 
@@ -125,6 +132,8 @@ age (`STALE` after 8 days = a full missed weekly cycle).
 
 ```bash
 # CF tunnel ingress side of the registry lint (11.1 hostname diff):
+# 2026-12-06: DONE via the monitoring token file (see env section above) —
+# no CF_API_TOKEN export needed. Kept here for the original recipe:
 export CF_API_TOKEN=...        # or add CF_API_TOKEN=... to /home/chuck/homelab/.env
 
 # Surface metrics into the Phase 10 node-exporter textfile collector:

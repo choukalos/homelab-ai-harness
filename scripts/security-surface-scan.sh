@@ -445,13 +445,18 @@ check_registry_lint() {
     add_finding anomaly registry-lint "registry domain not in Caddyfile: $d" "registry: $d"
   done < <(comm -13 <(printf '%s\n' "$caddy_hosts") <(printf '%s\n' "$reg_domains"))
 
-  # CF tunnel ingress side (optional — needs CF_API_TOKEN, same contract
-  # as scripts/rotate-cf-tunnel.sh: env first, .env fallback).
+  # CF tunnel ingress side (optional — CF_API_TOKEN env/.env first, then the
+  # read-only monitoring token file (2026-12-06: chuck minted
+  # /home/chuck/data/security/cf-monitor-token, Tunnel:Read + Zone:Read — the
+  # hostname lint only needs Read scope).
   local token="${CF_API_TOKEN:-}"
   if [[ -z "$token" && -r "$ENV_FILE" ]]; then
     local line
     line="$(grep -m1 -E '^CF_API_TOKEN=' "$ENV_FILE" 2>/dev/null || true)"
     [[ -n "$line" ]] && token="${line#CF_API_TOKEN=}"
+  fi
+  if [[ -z "$token" && -r "$CF_MONITOR_TOKEN_FILE" ]]; then
+    token="$(head -n1 "$CF_MONITOR_TOKEN_FILE" 2>/dev/null | tr -d '[:space:]')"
   fi
   if [[ -z "$token" ]]; then
     add_finding note cf-ingress-lint "CF_API_TOKEN not set (env or $ENV_FILE) — CF ingress side of the lint skipped (Caddyfile side checked)"
@@ -465,14 +470,22 @@ check_registry_lint() {
     return 0
   fi
   body="$(curl -sS --max-time "$PROBE_TIMEOUT" -H "Authorization: Bearer $token" \
-    "https://api.cloudflare.com/client/v4/accounts/$acct/cfd_tunnel/$tid" 2>/dev/null || true)"
+    "https://api.cloudflare.com/client/v4/accounts/$acct/cfd_tunnel/$tid/configurations" 2>/dev/null || true)"
   if [[ "$body" != *'"success":true'* ]]; then
-    add_finding note cf-ingress-lint "CF tunnel fetch failed — ingress side of the lint skipped" "CF API response (abridged): ${body:0:200}"
+    add_finding note cf-ingress-lint "CF tunnel configurations fetch failed — ingress side of the lint skipped" "CF API response (abridged): ${body:0:200}"
     return 0
   fi
-  # Ingress hostnames carry a trailing /* path; strip it for the diff.
+  # Remote-config tunnels (config_src=cloudflare — this tunnel) omit
+  # result.config on the plain cfd_tunnel GET; the /configurations endpoint
+  # carries result.config.ingress[] (verified live 2026-12-06). `|| true`
+  # guards the pipeline: grep/jq/sed non-zero must not trip set -e (an empty
+  # hostname match killed the scan on the first token-enabled run).
   local cf_hosts
-  cf_hosts="$(printf '%s' "$body" | grep -oE '"hostname": *"[^"]+"' | sed -E 's/"hostname": *"//; s/"$//; s#/\*$##' | sort -u)"
+  cf_hosts="$(printf '%s' "$body" | jq -r '.result.config.ingress[]?.hostname // empty' 2>/dev/null | sed -E 's#/\*$##' | sort -u || true)"
+  if [[ -z "$cf_hosts" ]]; then
+    add_finding note cf-ingress-lint "tunnel configurations response carried no ingress hostnames — CF side of the lint skipped" "version: $(printf '%s' "$body" | jq -r '.result.version // "?"' 2>/dev/null || echo '?')"
+    return 0
+  fi
   LINT_CF="$cf_hosts"
   while IFS= read -r h; do
     [[ -n "$h" ]] || continue
@@ -779,10 +792,21 @@ check_cf_ingress_audit() {
     return 0
   fi
   local body
+  # /configurations endpoint: remote-config tunnels (this one) omit
+  # result.config on the plain cfd_tunnel GET (verified 2026-12-06 — the old
+  # endpoint parsed an empty ingress and silently "ran" over zero rules).
   body="$(curl -sS --max-time "$PROBE_TIMEOUT" -H "Authorization: Bearer $CF_TOKEN" \
-    "https://api.cloudflare.com/client/v4/accounts/$acct/cfd_tunnel/$tid" 2>/dev/null || true)"
+    "https://api.cloudflare.com/client/v4/accounts/$acct/cfd_tunnel/$tid/configurations" 2>/dev/null || true)"
   if [[ "$body" != *'"success":true'* ]]; then
     add_finding note cf-ingress "CF tunnel fetch failed — ingress origin audit skipped" "CF API response (abridged): ${body:0:200}"
+    return 0
+  fi
+  # Empty ingress = parse problem or remote misconfig; an audit over zero
+  # rules proves nothing — flag it instead of reporting a hollow pass.
+  local n_ingress
+  n_ingress="$(printf '%s' "$body" | jq -r '.result.config.ingress | length' 2>/dev/null || echo 0)"
+  if [[ "$n_ingress" == "0" || "$n_ingress" == "null" || -z "$n_ingress" ]]; then
+    add_finding note cf-ingress "tunnel configurations response carried no ingress rules — origin audit skipped (hollow-pass guard)" "version: $(printf '%s' "$body" | jq -r '.result.version // "?"' 2>/dev/null || echo '?')"
     return 0
   fi
   # An empty expected-origin set can't be diffed against — skipping is
@@ -819,6 +843,117 @@ for rule in ing:
       add_finding critical cf-ingress "unknown ingress origin on the CF tunnel: $svc (host $host) — not in CF_EXPECTED_ORIGINS = a new public path bypassing the reviewed edge (P0 per §9.4)" "CF tunnel ingress rule: hostname=$host service=$svc"
     done <<< "$bad_origins"
   fi
+  return 0
+}
+
+# --- D8 external-probe ingestion (GitHub Actions, SEC Phase 11 §11.2) ------
+# Built 2026-12-06. The homelab_probe repo runs the keyless off-LAN probes
+# every 6h and uploads probe-results.json as a workflow artifact (nothing
+# is committed to the repo — zero-secrets rule). This check pulls the
+# latest run's artifact through the GitHub API (token from .env: GITHUB_TOKEN,
+# then GITHUB_ACCESS_TOKEN) and folds the results into the daily report:
+#   - any failing check      -> anomaly (NEW-prefix when it passed last run)
+#   - run older than stale   -> note (GitHub cron stalled)
+#   - fail -> pass recovery  -> note
+#   - first run              -> baseline note
+#   - checks missing vs prev -> note (probe.sh shrank)
+# Best-effort: API/parse failures are notes, never a crash. Snapshot:
+# $DATA_DIR/probe-last.json. First live run 2026-12-06: 28/28 pass.
+check_d8_probes() {
+  [[ "${PROBE_INGEST:-1}" == 1 ]] || return 0
+  local token="" v
+  for v in GITHUB_TOKEN GITHUB_ACCESS_TOKEN; do
+    token="$(env_val "$v" 2>/dev/null || true)"
+    [[ -n "$token" ]] && break
+  done
+  if [[ -z "$token" ]]; then
+    add_finding note d8-probes "no GitHub token (GITHUB_TOKEN / GITHUB_ACCESS_TOKEN in $ENV_FILE) — external probe ingestion skipped"
+    return 0
+  fi
+  local repo="${GITHUB_PROBE_REPO:-choukalos/homelab_probe}"
+  local runs_json run_id created conclusion age_s
+  runs_json="$(curl -sS --max-time "$PROBE_TIMEOUT" -H "Authorization: Bearer $token" \
+    "https://api.github.com/repos/$repo/actions/runs?per_page=1" 2>/dev/null || true)"
+  run_id="$(printf '%s' "$runs_json" | jq -r '.workflow_runs[0].id // empty' 2>/dev/null || true)"
+  if [[ -z "$run_id" ]]; then
+    add_finding note d8-probes "could not list workflow runs for $repo — external probe ingestion skipped" "abridged: ${runs_json:0:150}"
+    return 0
+  fi
+  created="$(printf '%s' "$runs_json" | jq -r '.workflow_runs[0].created_at // ""' 2>/dev/null || true)"
+  conclusion="$(printf '%s' "$runs_json" | jq -r '.workflow_runs[0].conclusion // empty' 2>/dev/null || true)"
+  local stale_hours="${PROBE_INGEST_STALE_HOURS:-13}"
+  age_s=$(( $(date -u +%s) - $(date -u -d "$created" +%s 2>/dev/null || echo 0) ))
+  if (( age_s > stale_hours * 3600 )); then
+    add_finding note d8-probes "latest probe run is $((age_s / 3600))h old (>${stale_hours}h) — GitHub cron appears stalled (last: $created, conclusion: ${conclusion:-none})"
+  fi
+  local arts aid
+  arts="$(curl -sS --max-time "$PROBE_TIMEOUT" -H "Authorization: Bearer $token" \
+    "https://api.github.com/repos/$repo/actions/runs/$run_id/artifacts" 2>/dev/null || true)"
+  aid="$(printf '%s' "$arts" | jq -r '.artifacts[0].id // empty' 2>/dev/null || true)"
+  if [[ -z "$aid" ]]; then
+    add_finding note d8-probes "no artifact on latest run $run_id — ingestion skipped"
+    return 0
+  fi
+  if ! curl -sSL --max-time "$PROBE_TIMEOUT" -H "Authorization: Bearer $token" \
+      "https://api.github.com/repos/$repo/actions/artifacts/$aid/zip" \
+      -o "$FINDINGS_DIR/probe.zip" 2>/dev/null; then
+    add_finding note d8-probes "artifact download failed (run $run_id) — ingestion skipped"
+    return 0
+  fi
+  local out
+  out="$(python3 - "$FINDINGS_DIR/probe.zip" "$DATA_DIR/probe-last.json" "$run_id" <<'PYEOF' 2>/dev/null || true
+import json, os, sys, zipfile
+
+zpath, snap_path, run_id = sys.argv[1], sys.argv[2], sys.argv[3]
+try:
+    with zipfile.ZipFile(zpath) as z:
+        cur = json.loads(z.read("probe-results.json"))
+except Exception as e:
+    print("note\td8-probes\tartifact parse failed: %s" % e)
+    sys.exit(0)
+
+checks = cur.get("checks") or []
+by_name = {c.get("check"): c for c in checks if isinstance(c, dict)}
+fails = [c for c in checks if isinstance(c, dict) and c.get("status") != "pass"]
+
+first = not os.path.exists(snap_path)
+prev = {}
+if not first:
+    try:
+        prev = {c.get("check"): c for c in (json.load(open(snap_path)).get("checks") or []) if isinstance(c, dict)}
+    except Exception:
+        prev, first = {}, True
+
+run_ts = cur.get("run") or run_id
+for c in fails:
+    was = (prev.get(c.get("check")) or {}).get("status")
+    tag = "NEW " if (first or was == "pass") else ""
+    print("anomaly\td8-probes\t%sexternal probe FAILED: %s (expected %s, got %s)" % (tag, c.get("check"), c.get("expected"), c.get("actual")))
+if not first:
+    for name, c in by_name.items():
+        p = prev.get(name)
+        if p and p.get("status") != "pass" and c.get("status") == "pass":
+            print("note\td8-probes\texternal probe recovered: %s (was %s, now %s)" % (name, p.get("actual"), c.get("actual")))
+    missing = sorted(set(prev) - set(by_name))
+    if missing:
+        print("note\td8-probes\tprobe checks missing from latest run: %s" % ", ".join(missing))
+if first:
+    print("note\td8-probes\tD8 probe baseline captured: %s/%s checks pass (run %s)" % (cur.get("pass"), (cur.get("pass") or 0) + (cur.get("fail") or 0), run_ts))
+
+os.makedirs(os.path.dirname(snap_path) or ".", exist_ok=True)
+with open(snap_path, "w") as f:
+    json.dump(cur, f, indent=1)
+PYEOF
+)"
+  if [[ -z "$out" ]]; then
+    add_finding note d8-probes "probe artifact parse produced no output (zip/python failure?) — ingestion skipped" "run $run_id"
+    return 0
+  fi
+  local sev2 name2 detail2
+  while IFS=$'\t' read -r sev2 name2 detail2; do
+    [[ -n "$sev2" ]] || continue
+    add_finding "$sev2" "$name2" "$detail2"
+  done <<<"$out"
   return 0
 }
 
@@ -872,6 +1007,7 @@ main() {
   check_cf_tunnel_health
   check_cloudflared_version
   check_cf_ingress_audit
+  check_d8_probes
 
   local n_anom n_note
   n_anom="$(wc -l < "$ANOMALIES")"
