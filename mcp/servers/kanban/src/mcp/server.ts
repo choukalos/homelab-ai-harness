@@ -633,9 +633,10 @@ export function registerMcpTools(
     "discard_idea",
     {
       description:
-        "Discard an idea (state idea/grooming → discarded, soft-deleted — an " +
-        "audit trail is kept). Icebox items cannot be discarded (they have a " +
-        "finalized spec; move them to the backlog instead).",
+        "Discard an idea (state idea/grooming/icebox → discarded, soft-deleted " +
+        "— an audit trail is kept). Icebox items can be discarded only when no " +
+        "task is linked (once moved to the backlog the task carries the " +
+        "finalized spec — resolve the task instead, 409).",
       inputSchema: { idea_id: z.number().int().positive() },
     },
     ({ idea_id }) => run(async () => ok(await services.discardIdea(idea_id))),

@@ -15,7 +15,7 @@ import { eq } from "drizzle-orm";
 import type { BetterSQLite3Database } from "drizzle-orm/better-sqlite3";
 import type { KanbanConfig } from "../config.js";
 import { initDb } from "../db/index.js";
-import { ideas, usage, type IdeaSpec } from "../db/schema.js";
+import { ideas, tasks, usage, type IdeaSpec } from "../db/schema.js";
 import { createKanbanServices, ServiceError } from "../services/index.js";
 import {
   buildFinalizePrompt,
@@ -525,12 +525,30 @@ test("discard: soft-deletes the idea and discards the chat", async () => {
   assert.equal(r2.state, "discarded");
   assert.ok(!existsSync(file), "session file deleted");
 
-  // Guards: discarded/icebox ideas cannot be discarded again or groomed.
+  // Guards: discarded ideas cannot be discarded again or groomed.
   await expectServiceError(h.manager.discardIdea(r1.id), 409, /discarded/);
   await expectServiceError(h.manager.startGrooming(r1.id), 409);
+  // Icebox WITHOUT a linked task: discardable (soft-deleted like the rest).
   const iceboxed = await h.services.addIdea(h.projectId, "Iceboxed");
   await toIcebox(h.q, iceboxed.id);
-  await expectServiceError(h.manager.discardIdea(iceboxed.id), 409, /icebox/);
+  const r3 = await h.manager.discardIdea(iceboxed.id);
+  assert.equal(r3.state, "discarded");
+  // Icebox WITH a linked task: rejected (the task carries the finalized spec).
+  // (The normal move_to_backlog flow flips the idea to `moved`, so the
+  // state guard fires there; this guard covers the defensive case — a task
+  // linked while the idea is still icebox, e.g. a partially failed move.)
+  const withTask = await h.services.addIdea(h.projectId, "Iceboxed but task-linked");
+  await toIcebox(h.q, withTask.id);
+  await h.q.insert(tasks).values({
+    ideaId: withTask.id,
+    projectId: withTask.projectId,
+    spec: { goal: "g", steps: ["s"], acceptance: ["a"], kind: "code" },
+    state: "backlog",
+    stateChangedAt: Date.now(),
+    owner: "",
+    createdAt: Date.now(),
+  });
+  await expectServiceError(h.manager.discardIdea(withTask.id), 409, /linked task/);
   await h.manager.dispose();
 });
 

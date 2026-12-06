@@ -178,7 +178,8 @@ export interface KanbanServices {
   groomCancel(ideaId: number): Promise<IdeaRow>;
   /** Re-groom: fresh session, re-seeded with the idea (awaited re-seed). */
   groomReGroom(ideaId: number): Promise<IdeaRow>;
-  /** Discard: soft-delete (state `discarded`); idea/grooming only. */
+  /** Discard: soft-delete (state `discarded`); idea/grooming/icebox (icebox
+   *  only when no task is linked — a moved idea's task carries the spec). */
   discardIdea(ideaId: number): Promise<IdeaRow>;
   /** Grooming transcript (empty for non-grooming states). */
   groomTranscript(ideaId: number): Promise<GroomMessage[]>;

@@ -174,7 +174,7 @@ uses for its status views):
 
 | Group | Tools |
 |---|---|
-| Ideas | `list_ideas`, `add_idea`, `edit_idea` (state `idea` only), `discard_idea` (soft delete) |
+| Ideas | `list_ideas`, `add_idea`, `edit_idea` (state `idea` only), `discard_idea` (soft delete; idea/grooming/icebox — icebox only when no task is linked) |
 | Grooming (interactive) | `start_grooming` (seed turn: the LLM researches, states assumptions, asks questions), `groom_message` (one blocking turn), `groom_status` (poll: state, turn-in-flight, transcript tail, spec), `groom_accept` (background finalize → icebox), `groom_cancel`, `groom_re_groom` (fresh session) |
 | Icebox | `move_to_backlog` (one or more; tasks inherit the idea's owner; spec-path preflight) |
 | File intake | `stage_file` (push a small input file ≤ ~100 MB base64 into the project's durable store; returns the container path to cite in specs), `stage_ref` (register an external media reference — URL or NAS path — metadata-only, reachability validated at registration) |
@@ -191,7 +191,8 @@ stamped at creation; tasks inherit the idea's owner.
 works only in state `idea`; once grooming finalizes a spec (state `icebox`),
 there is no MCP path to fix it (e.g., a stale URL discovered after grooming).
 Options: (a) discard + re-add + re-groom (regenerates the spec from the idea
-text — loses the groomed detail), or (b) owner-level direct DB update of the
+text — loses the groomed detail; since 2026-12-06 icebox items can be
+discarded directly when no task is linked), or (b) owner-level direct DB update of the
 `ideas.spec` JSON (bypasses the MCP-only mutation rule; used 2026-11-24 for
 the PWV2 blog-reorg publish paths — surgical field-level edits, verified by
 diff, with a changelog note appended to `spec.notes`). Candidate fix: an

@@ -31,7 +31,7 @@ import type { AssistantMessage, UserMessage } from "@earendil-works/pi-ai";
 import type { KanbanConfig } from "../config.js";
 import type { ThinkingLevel } from "../config.js";
 import { TASK_KINDS, type IdeaRow, type IdeaSpec, type IdeaState } from "../db/schema.js";
-import { ideas, projects } from "../db/tables.js";
+import { ideas, projects, tasks } from "../db/tables.js";
 import { ServiceError, type Db } from "../services/common.js";
 import { recordUsage } from "../services/usage.js";
 import type { AgentRuntime, AgentSessionHandle, UsageSample } from "./sessions.js";
@@ -500,11 +500,29 @@ export class GroomingManager {
   }
 
   /**
-   * Discard (idea/grooming → discarded): soft-deleted (the `discarded` state
-   * keeps an audit trail; the idea disappears from every view).
+   * Discard (idea/grooming/icebox → discarded): soft-deleted (the
+   * `discarded` state keeps an audit trail; the idea disappears from every
+   * view). Icebox items may only be discarded when NO task is linked to
+   * them — once moved to the backlog the task carries the finalized spec
+   * (move_to_backlog), and discarding the idea would orphan the task.
    */
   async discardIdea(ideaId: number): Promise<IdeaRow> {
-    await this.requireIdea(ideaId, ["idea", "grooming"]);
+    const idea = await this.requireIdea(ideaId, ["idea", "grooming", "icebox"]);
+    if (idea.state === "icebox") {
+      const [linked] = await this.db
+        .select({ id: tasks.id, state: tasks.state })
+        .from(tasks)
+        .where(eq(tasks.ideaId, ideaId))
+        .limit(1);
+      if (linked) {
+        throw new ServiceError(
+          409,
+          `idea ${ideaId} is in the "icebox" state and has a linked task ` +
+            `(task ${linked.id}, state "${linked.state}") — the task carries the finalized spec; ` +
+            `resolve the task instead (stop/complete). Icebox items are discards only when no task exists.`,
+        );
+      }
+    }
     await this.teardownSession(ideaId);
     await this.setIdeaState(ideaId, "discarded");
     return await this.getIdea(ideaId);
