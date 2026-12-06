@@ -97,6 +97,12 @@ def _audit(tool: str, args: dict, started: float, result) -> dict:
     return result
 
 
+def _load_google_credentials():
+    """Token-cache load + auto-refresh (auth_google.load_credentials)."""
+    import auth_google
+    return auth_google.load_credentials()
+
+
 # ---------------------------------------------------------------------------
 # Tools — Phase 0: ping real; the six read tools are UNAVAILABLE stubs.
 # Signatures mirror the requirements' tool contracts so the LLM-facing
@@ -129,14 +135,25 @@ def calendar_list_events(start: str = "", end: str = "", max_results: int = 50) 
     if not (CONFIG.google_ready() and CONFIG.google_token_present()):
         return _audit("calendar.list_events", args, time.monotonic(),
                       _unavailable("google-calendar"))
-    # Phase 1 implements: events.list over calendar.readonly.
-    return _audit("calendar.list_events", args, time.monotonic(),
-                  _unavailable("google-calendar"))
+    started = time.monotonic()
+    try:
+        from gcal.calendar import list_events
+
+        creds = _load_google_credentials()
+        if creds is None:
+            return _audit("calendar.list_events", args, started,
+                          _unavailable("google-calendar-token"))
+        result = list_events(creds, start=start, end=end,
+                             max_results=max_results)
+    except Exception as e:  # fail closed with a structured error
+        result = {"status": "ERROR", "detail": f"calendar API failure: {e}"}
+    return _audit("calendar.list_events", args, started, result)
 
 
 @mcp.tool()
 def calendar_search(query: str, start: str = "", end: str = "", max_results: int = 50) -> dict:
-    """Free-text search across chuck's calendars (hard cap 200 events)."""
+    """Free-text search across chuck's calendars (windowed fetch + filter;
+    default window 30 days; hard cap 200 events)."""
     args = {"query": query, "start": start, "end": end, "max_results": max_results}
     err = _guard("calendar.search", args)
     if err:
@@ -144,9 +161,19 @@ def calendar_search(query: str, start: str = "", end: str = "", max_results: int
     if not (CONFIG.google_ready() and CONFIG.google_token_present()):
         return _audit("calendar.search", args, time.monotonic(),
                       _unavailable("google-calendar"))
-    # Phase 1 implements: events.query (search) over calendar.readonly.
-    return _audit("calendar.search", args, time.monotonic(),
-                  _unavailable("google-calendar"))
+    started = time.monotonic()
+    try:
+        from gcal.calendar import search_events
+
+        creds = _load_google_credentials()
+        if creds is None:
+            return _audit("calendar.search", args, started,
+                          _unavailable("google-calendar-token"))
+        result = search_events(creds, query, start=start, end=end,
+                               max_results=max_results)
+    except Exception as e:  # fail closed with a structured error
+        result = {"status": "ERROR", "detail": f"calendar API failure: {e}"}
+    return _audit("calendar.search", args, started, result)
 
 
 @mcp.tool()

@@ -10,6 +10,7 @@ dependencies = [
     # Phase 1 (calendar) — pinned-in, unused until implemented:
     "google-auth>=2.30",
     "google-api-python-client>=2.140",
+    "google-auth-oauthlib>=1.2",
 ]
 
 [project.optional-dependencies]

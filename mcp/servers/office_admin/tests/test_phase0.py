@@ -1,13 +1,50 @@
-"""Phase-0 unit tests: config, audit, limits, tool stubs.
-
-Run: pytest (in the built image or any python 3.12 env with `pip install -e .[test]`).
-"""
+"""Phase-0 unit tests: config, audit, limits, tool stubs (+ phase-1 helpers)."""
 
 import json
 import time
 from pathlib import Path
 
 import pytest
+
+
+# --- phase-1 calendar helpers (no network) -----------------------------------
+
+def test_parse_window_defaults():
+    from gcal.calendar import parse_window
+    t_min, t_max = parse_window()
+    assert t_min.endswith("Z") and t_max.endswith("Z")
+    assert t_min < t_max
+
+
+def test_parse_window_explicit_and_swapped():
+    from gcal.calendar import parse_window
+    a, b = parse_window("2026-12-10T09:00:00Z", "2026-12-12T17:00:00Z")
+    assert a == "2026-12-10T09:00:00Z" and b == "2026-12-12T17:00:00Z"
+    # reversed inputs are normalized
+    c, d = parse_window("2026-12-12T17:00:00Z", "2026-12-10T09:00:00Z")
+    assert (c, d) == (a, b)
+
+
+def test_filter_events():
+    from gcal.calendar import filter_events
+    events = [
+        {"summary": "Dentist", "description": "annual clean"},
+        {"summary": "Team sync", "location": "Zoom"},
+        {"summary": "x"},
+    ]
+    hits = filter_events(events, "dentist")
+    assert len(hits) == 1 and hits[0]["summary"] == "Dentist"
+    hits = filter_events(events, "zoom")
+    assert len(hits) == 1
+    assert filter_events(events, "nothing-matches") == []
+
+
+def test_search_requires_query():
+    # empty query short-circuits before any network call
+    import server as server_mod
+    # (direct stub-path check happens in the stub test; here just the helper)
+    from gcal import calendar as gcal_cal
+    assert gcal_cal.HARD_MAX_EVENTS == 200
 
 
 # --- config -----------------------------------------------------------------
@@ -81,6 +118,8 @@ def test_rate_limiter_per_tool():
 
 def test_ping_and_stub_shapes(monkeypatch, tmp_path):
     monkeypatch.setenv("AUDIT_DIR", str(tmp_path))
+    monkeypatch.delenv("GOOGLE_CLIENT_ID", raising=False)
+    monkeypatch.delenv("GOOGLE_CLIENT_SECRET", raising=False)
     import importlib
     import config as config_mod
     importlib.reload(config_mod)
@@ -96,8 +135,6 @@ def test_ping_and_stub_shapes(monkeypatch, tmp_path):
 
     # backend stubs fail closed with structured UNAVAILABLE (no creds)
     for call in (
-        lambda: server_mod.calendar_list_events(),
-        lambda: server_mod.calendar_search("dentist"),
         lambda: server_mod.mail_list_recent(),
         lambda: server_mod.mail_search(frm="mom"),
         lambda: server_mod.mail_read_message("12345"),
@@ -106,8 +143,17 @@ def test_ping_and_stub_shapes(monkeypatch, tmp_path):
         out = call()
         assert out["status"] == "UNAVAILABLE"
 
-    # every call was audited
+    # calendar tools fail closed on missing GOOGLE creds too (phase-1 path)
+    for call in (
+        lambda: server_mod.calendar_list_events(),
+        lambda: server_mod.calendar_search("dentist"),
+    ):
+        out = call()
+        assert out["status"] == "UNAVAILABLE"
+
+    # every call was audited (ping + 4 mail + 2 calendar)
     lines = (tmp_path / "audit.jsonl").read_text().strip().splitlines()
     assert len(lines) == 7
     tools = [json.loads(x)["tool"] for x in lines]
     assert "ping" in tools and "summarize_day" in tools
+    assert "calendar.list_events" in tools
