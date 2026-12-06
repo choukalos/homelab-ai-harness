@@ -27,6 +27,9 @@ SCOPES = ["https://www.googleapis.com/auth/calendar.readonly"]
 
 TOKEN_PATH = os.environ.get(
     "GOOGLE_TOKEN_PATH", "/data/ai-admin/google-token.json")
+# PKCE code_verifier must survive between the `url` and `code` commands
+# (separate processes) — Google rejects the exchange otherwise.
+VERIFIER_PATH = "/data/ai-admin/.google-auth-verifier"
 
 
 def _client_config() -> dict:
@@ -57,6 +60,11 @@ def cmd_url() -> int:
     url, _state = flow.authorization_url(
         # consent every time (fresh refresh token), offline -> refresh token
         prompt="consent", access_type="offline")
+    # persist the PKCE verifier for the `code` step (0600, short-lived)
+    vp = Path(VERIFIER_PATH)
+    vp.parent.mkdir(parents=True, exist_ok=True)
+    vp.write_text(flow.code_verifier)
+    os.chmod(vp, stat.S_IRUSR | stat.S_IWUSR)
     print(url)
     print(
         "\nOpen the URL above in a browser, click Allow. The browser will then "
@@ -69,6 +77,14 @@ def cmd_url() -> int:
 
 def cmd_code(paste: str) -> int:
     flow = _flow()
+    # restore the PKCE verifier from the `url` step
+    vp = Path(VERIFIER_PATH)
+    if vp.exists():
+        flow.code_verifier = vp.read_text().strip()
+        vp.unlink(missing_ok=True)
+    else:
+        sys.exit("no PKCE verifier found — run `python auth_google.py url` "
+                 "first and use the URL it prints")
     # Accept the full redirect URL or just the code value.
     code = paste.strip()
     if "code=" in code:

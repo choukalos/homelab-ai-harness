@@ -327,3 +327,10 @@ account (decision pending: B vs C):**
 - 30-second hail-Mary (Yahoo-documented): the button can render only in a
   browser signed into Yahoo for several days, never incognito — tried
   2026-12-06 in the everyday browser, section still absent (chuck).
+
+**Yahoo mail — PARKED 2026-12-06 (chuck): talk later.** Auto-forward
+(gateway option B) requires a **paid Yahoo Mail plan** — not accepted for
+now. Calendar (phase 1) ships standalone; the mail phase resumes when we
+revisit (options then: paid Yahoo forwarding, another mailbox as the
+digest source, or drop mail from the tool surface). Reminder captured here
+per chuck's request — no build action.
