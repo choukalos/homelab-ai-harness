@@ -244,7 +244,12 @@ services:
 
   mcp_vision:
     build:
-      context: ../mcp/servers/vision
+      # Context is mcp/ (not servers/vision) so the SHARED egress guard
+      # (mcp/egress_guard.py, Phase 5 helper) can be COPYed into the image
+      # from its single source — server.py fails closed (URL fetching off)
+      # when the guard is not importable. Phase 4 verification 2026-12-10.
+      context: ../mcp
+      dockerfile: servers/vision/Dockerfile
     container_name: mcp_vision
     # Run as chuck (uid/gid 1000): artifacts land in workspace/vision
     # (chuck-owned ephemeral zone).
@@ -261,6 +266,13 @@ services:
       # Ephemeral scratch — lives in the workspace zone (NOT data/).
       - VISION_OUTPUT_ROOT=/workspace/vision
       - VISION_ALLOWED_ROOTS=/data/media,/workspace,/data/ai-kb/raw
+      # Guest-access plan rev 2 items 1-2: guest key(s) whose forwarded
+      # Authorization is refused on local-path AND URL sources (full key
+      # value or >=8-char suffix per entry). Empty = no guest detection
+      # (pre-guest-access behavior). Phase 4 verification 2026-12-10:
+      # this wiring was missing post-recreate — guests fell through as
+      # family. Keep in sync with MEMORY_USER_KEYS' guest entries.
+      - VISION_GUEST_KEYS=${LITELLM_KEY_GUEST_HOLIDAY:-}
     volumes:
       - /home/chuck/workspace/vision:/workspace/vision
       - /home/chuck/data/media:/data/media:ro

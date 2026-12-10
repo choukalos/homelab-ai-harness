@@ -11,6 +11,19 @@ Tools:
 source = local path (under an allowed root) or http(s) URL (any host,
 2 GB cap). YouTube URLs go through yt-dlp (metadata first).
 
+Access policy (guest-access plan 2026-12-10, rev 2 items 1-2):
+  - Guest keys (matched via the forwarded Authorization header against
+    VISION_GUEST_KEYS) are REFUSED on local-path sources AND on ALL URL
+    sources (incl. the yt-dlp/YouTube path, which resolves DNS itself
+    and bypasses the httpx guard). Guests analyze images via inline
+    base64 only (the proxy path).
+  - ALL URL fetching (family included) routes through the shared
+    egress guard (mcp/egress_guard.py): resolve-validate-reject for
+    loopback/RFC1918/link-local (incl. 169.254.169.254), manual
+    redirect hops with per-hop revalidation. If the guard module is
+    missing at runtime, URL fetching FAILS CLOSED (refused) — no code
+    path fetches unguarded.
+
 Pipeline (ported from the owner's video-analyze pi skill):
   probe (ffprobe) -> extract (ffmpeg scene/raw) -> batch (<=5 images)
   -> per-batch vision call (matrix-coder via LiteLLM, thinking OFF)
@@ -40,6 +53,7 @@ from typing import Optional
 
 import httpx
 from mcp.server import FastMCP
+from mcp.server.fastmcp import Context
 
 logger = logging.getLogger("mcp_vision")
 
@@ -74,6 +88,86 @@ VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".webm", ".avi", ".m4v", ".gif", ".ogv"}
 
 YOUTUBE_RE = re.compile(
     r"(youtube\.com/(watch\?v=|shorts/|embed/)|youtu\.be/)", re.I)
+
+# Guest keys (guest-access plan rev 2 items 1-2): comma-separated list of
+# full key values OR trailing key suffixes (>= 8 chars; suffix-keyed
+# convention, same as KANBAN_MCP_KEY_CAPABILITIES). A call whose
+# forwarded Authorization header matches an entry is a GUEST: local-path
+# and URL sources are refused. Absent header (direct pi connection) =
+# family (unchanged behavior, guarded URL fetching).
+VISION_GUEST_KEYS: list[str] = [
+    k.strip() for k in os.environ.get("VISION_GUEST_KEYS", "").split(",")
+    if k.strip()
+]
+
+
+# ---------------------------------------------------------------------------
+# Shared egress guard (guest-access plan rev 2 item 2 / Phase 5 helper)
+# ---------------------------------------------------------------------------
+
+def _load_egress_guard():
+    """Import the shared mcp/egress_guard.py (stdlib-only).
+
+    Search order: (1) importable as top-level ``egress_guard`` (the
+    container image bundles it next to server.py once its Dockerfile
+    copies mcp/egress_guard.py in), (2) the repo checkout layout
+    (mcp/egress_guard.py, two levels up from this file). Returns None
+    when absent — URL fetching then FAILS CLOSED so no code path can
+    fetch unguarded (guest refusal logic is independent of the guard).
+    """
+    import importlib.util
+    try:
+        import egress_guard  # type: ignore
+        return egress_guard
+    except ImportError:
+        pass
+    here = Path(__file__).resolve().parent
+    # Container layout: guard bundled next to server.py. Repo layout:
+    # mcp/egress_guard.py is two levels up from mcp/servers/vision/.
+    for cand in (here / "egress_guard.py",
+                 here.parent.parent / "egress_guard.py"):
+        if cand.exists():
+            spec = importlib.util.spec_from_file_location("egress_guard", cand)
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            return mod
+    return None
+
+
+EGRESS = _load_egress_guard()
+
+
+def _caller_key(ctx: Optional[Context]) -> Optional[str]:
+    """Extract the caller's API key from the forwarded Authorization header.
+
+    Same pattern as mcp/servers/memory/server.py: LiteLLM forwards the
+    caller's key when the request routes through the proxy. NOTE: this
+    requires ``extra_headers: [Authorization]`` on the mcp_vision entry
+    in litellm/config.yml (see config-drift check); without it every
+    proxied call looks like a direct one (family) — Phase 4 §4.7 guest
+    probes are the gate that catches this.
+    """
+    try:
+        request = ctx.request_context.request
+        auth = request.headers.get("authorization")
+        if not auth:
+            return None
+        if auth.lower().startswith("bearer "):
+            return auth[7:].strip()
+        return auth.strip()
+    except Exception:  # no request context / not an HTTP request
+        return None
+
+
+def _is_guest_caller(ctx: Optional[Context]) -> bool:
+    """True when the caller's forwarded key matches VISION_GUEST_KEYS."""
+    key = _caller_key(ctx)
+    if not key or not VISION_GUEST_KEYS:
+        return False
+    for entry in VISION_GUEST_KEYS:
+        if key == entry or (len(entry) >= 8 and key.endswith(entry)):
+            return True
+    return False
 
 
 # ---------------------------------------------------------------------------
@@ -111,28 +205,59 @@ def _validate_local_path(path: str) -> Path:
 
 
 def _download_url(url: str, tmpdir: Path) -> tuple[Path, dict]:
-    """Stream an http(s) file into tmpdir (size-capped). Returns (path, meta)."""
+    """Stream an http(s) file into tmpdir (size-capped). Returns (path, meta).
+
+    Egress-guarded (guest-access plan rev 2 item 2): redirects are NOT
+    followed by httpx — a manual hop loop revalidates EVERY hop via
+    mcp/egress_guard.py (max EGRESS.MAX_REDIRECTS redirects). If the
+    guard module is unavailable, fetching FAILS CLOSED.
+    """
+    if EGRESS is None:
+        raise RuntimeError(
+            "egress guard unavailable (mcp/egress_guard.py not importable) "
+            "— URL fetching is disabled (fail closed). Bundle the guard "
+            "into the mcp_vision image and recreate the container.")
     parsed = urllib.parse.urlparse(url)
     name = os.path.basename(parsed.path) or "download"
     name = re.sub(r"[^A-Za-z0-9._-]+", "_", name)[:120]
     dest = tmpdir / name
     meta: dict = {"url": url}
-    with httpx.stream(
-        "GET", url, follow_redirects=True, timeout=600,
-        headers={"User-Agent": "mcp_vision/0.1"},
-    ) as r:
-        r.raise_for_status()
-        meta["content_type"] = r.headers.get("content-type", "")
-        total = 0
-        with open(dest, "wb") as f:
-            for chunk in r.iter_bytes(chunk_size=1024 * 1024):
-                total += len(chunk)
-                if total > VISION_DOWNLOAD_CAP:
-                    f.close()
-                    dest.unlink(missing_ok=True)
-                    raise ValueError(
-                        f"download exceeds {VISION_DOWNLOAD_CAP // (1024 ** 3)} GB cap")
-                f.write(chunk)
+    current = EGRESS.validate_url(url)
+    client = httpx.Client(
+        timeout=600, follow_redirects=False,
+        headers={"User-Agent": "mcp_vision/0.1"})
+    try:
+        redirects = 0
+        while True:
+            with client.stream("GET", current) as r:
+                if EGRESS.is_redirect_status(r.status_code):
+                    location = r.headers.get("location")
+                    if not location:
+                        r.raise_for_status()
+                    redirects += 1
+                    if redirects > EGRESS.MAX_REDIRECTS:
+                        raise ValueError(
+                            f"too many redirects (> {EGRESS.MAX_REDIRECTS})")
+                    # Per-hop revalidation — raises EgressError on any
+                    # internal/metadata target or non-http(s) scheme.
+                    current = EGRESS.resolve_redirect(current, location)
+                    continue
+                r.raise_for_status()
+                meta["content_type"] = r.headers.get("content-type", "")
+                total = 0
+                with open(dest, "wb") as f:
+                    for chunk in r.iter_bytes(chunk_size=1024 * 1024):
+                        total += len(chunk)
+                        if total > VISION_DOWNLOAD_CAP:
+                            f.close()
+                            dest.unlink(missing_ok=True)
+                            raise ValueError(
+                                f"download exceeds "
+                                f"{VISION_DOWNLOAD_CAP // (1024 ** 3)} GB cap")
+                        f.write(chunk)
+                break
+    finally:
+        client.close()
     meta["bytes"] = total
     return dest, meta
 
@@ -178,18 +303,34 @@ def _download_youtube(url: str, tmpdir: Path) -> tuple[Path, dict]:
     return video, meta
 
 
-def resolve_source(source: str) -> tuple[Path, dict, Optional[Path]]:
+def resolve_source(source: str, is_guest: bool = False) -> tuple[Path, dict, Optional[Path]]:
     """Resolve a tool `source` to a local file.
 
     Returns (local_path, meta, tmpdir-or-None). Caller must clean tmpdir.
+
+    Guest keys (is_guest=True, resolved from the forwarded Authorization
+    header) are REFUSED on both source classes (guest-access plan rev 2
+    items 1-2): local paths are a file-read primitive into personal docs
+    + the KB, and ALL URL sources (incl. YouTube/yt-dlp, which resolves
+    DNS itself and bypasses the httpx guard) are disabled for the window.
     """
     if source.startswith(("http://", "https://")):
+        if is_guest:
+            raise PermissionError(
+                "URL sources are disabled for guest keys (guest-access "
+                "policy, rev 2). Paste the image directly into the chat "
+                "(inline base64) instead.")
         tmpdir = Path(tempfile.mkdtemp(prefix="mcp_vision_"))
         if YOUTUBE_RE.search(source):
             path, meta = _download_youtube(source, tmpdir)
         else:
             path, meta = _download_url(source, tmpdir)
         return path, meta, tmpdir
+    if is_guest:
+        raise PermissionError(
+            "local-path sources are disabled for guest keys (guest-access "
+            "policy, rev 2). Paste the image directly into the chat "
+            "(inline base64) instead.")
     p = _validate_local_path(source)
     if not p.exists():
         raise FileNotFoundError(f"source not found: {source}")
@@ -611,7 +752,11 @@ mcp = FastMCP(
         "ownership regressed (fix on thor: chown -R 1000:1000 "
         "/home/chuck/workspace/vision); workaround: call the LiteLLM proxy "
         "directly — POST /v1/chat/completions, model=matrix-coder, "
-        "image_url content parts (base64 data URLs work)."
+        "image_url content parts (base64 data URLs work). "
+        "Guest keys: local-path and URL sources (incl. YouTube) are "
+        "refused — guests analyze images by pasting them inline (base64 "
+        "via the chat/proxy path); video analysis is family-only. Family "
+        "URL fetches are SSRF-guarded (internal addresses refused)."
     ),
     host=MCPS_HOST,
 )
@@ -636,14 +781,17 @@ async def vision_analyze_image(
     source: str,
     prompt: str = "",
     focus: str = "general",
+    ctx: Context = None,
 ) -> dict:
     if focus not in FOCUS_TEMPLATES:
         return {"status": "error",
                 "error": f"unknown focus '{focus}'; "
                          f"use one of {sorted(FOCUS_TEMPLATES)}"}
+    is_guest = _is_guest_caller(ctx)
     tmpdir = None
     try:
-        path, meta, tmpdir = await asyncio.to_thread(resolve_source, source)
+        path, meta, tmpdir = await asyncio.to_thread(
+            resolve_source, source, is_guest)
         slug = slugify(source)
         out_root = VISION_OUTPUT_ROOT / slug
         out_root.mkdir(parents=True, exist_ok=True)
@@ -712,6 +860,7 @@ async def vision_analyze_video(
     skip_outro: int = 0,
     focus: str = "general",
     max_frames: int = 0,
+    ctx: Context = None,
 ) -> dict:
     if focus not in FOCUS_TEMPLATES:
         return {"status": "error",
@@ -719,9 +868,11 @@ async def vision_analyze_video(
                          f"use one of {sorted(FOCUS_TEMPLATES)}"}
     if mode not in ("scene", "raw"):
         return {"status": "error", "error": "mode must be 'scene' or 'raw'"}
+    is_guest = _is_guest_caller(ctx)
     tmpdir = None
     try:
-        path, meta, tmpdir = await asyncio.to_thread(resolve_source, source)
+        path, meta, tmpdir = await asyncio.to_thread(
+            resolve_source, source, is_guest)
         slug = slugify(source)
         out_root = VISION_OUTPUT_ROOT / slug
         shutil.rmtree(out_root, ignore_errors=True)  # re-run overwrites
@@ -838,10 +989,13 @@ async def vision_extract_frames(
     chunk_secs: int = 120,
     skip_intro: int = 0,
     skip_outro: int = 0,
+    ctx: Context = None,
 ) -> dict:
+    is_guest = _is_guest_caller(ctx)
     tmpdir = None
     try:
-        path, meta, tmpdir = await asyncio.to_thread(resolve_source, source)
+        path, meta, tmpdir = await asyncio.to_thread(
+            resolve_source, source, is_guest)
         slug = slugify(source)
         out_root = VISION_OUTPUT_ROOT / slug
         shutil.rmtree(out_root, ignore_errors=True)
