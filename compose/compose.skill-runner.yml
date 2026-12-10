@@ -126,7 +126,7 @@ services:
       # (household family-rw with guests EXCLUDED, public read-all).
       # Values live in .env (also loaded via env_file above).
       - MEMORY_SPACES_JSON=${MEMORY_SPACES_JSON:-}
-      - MEMORY_GUEST_USER_IDS=${MEMORY_GUEST_USER_IDS:-coworker}
+      - MEMORY_GUEST_USER_IDS=${MEMORY_GUEST_USER_IDS:-}
       - MEMORY_AUDIENCE_ADMIN_USERS=${MEMORY_AUDIENCE_ADMIN_USERS:-chuck}
       - MEMORY_USER_GROUPS=${MEMORY_USER_GROUPS:-}
       # Phase 8: admin key(s) for /api/memory/* (distinct from user keys)

@@ -34,6 +34,14 @@ SDKs, …). Auth: the API key below as a Bearer token.
 
 ### 2. Guest key reference (identifier only — never paste key material here)
 
+- **Naming convention (2026-12-10)**: mint guest keys as `guest-<name>`
+  (e.g. `guest-gordon`) — one key per person. `./homelab.sh key add
+  guest-<name> …` auto-wires all identity surfaces (.env + skill-runner +
+  mcp_vision) and `key delete guest-<name>` fully unwinds (key, env, wiring,
+  private memory), so the guest is identifiable in the key inventory, spend
+  watch, and Grafana (guest-* series are orange), and removal is unambiguous.
+  The `guest-holiday`/`coworker` names below are the historical 2026-12-10
+  test key (deleted); substitute the current guest's name at mint time.
 - **Alias**: `guest-holiday` · **user_id**: `coworker`
 - **Key material location (Chuck, internal)**: `.env` →
   `LITELLM_KEY_GUEST_HOLIDAY` (gitignored). Deliver the key value to the

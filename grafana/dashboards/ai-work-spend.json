@@ -328,6 +328,21 @@
      {
       "matcher": {
        "id": "byRegexp",
+       "options": "/^guest\\-.*/"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "#FF9830"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byRegexp",
        "options": "/^default_user_id( \\/ .+)?$/"
       },
       "properties": [
@@ -751,6 +766,21 @@
      {
       "matcher": {
        "id": "byRegexp",
+       "options": "/^guest\\-.*/"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "#FF9830"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byRegexp",
        "options": "/^default_user_id( \\/ .+)?$/"
       },
       "properties": [
@@ -872,6 +902,21 @@
         "value": {
          "mode": "fixed",
          "fixedColor": "#F2C94C"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byRegexp",
+       "options": "/^guest\\-.*/"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "#FF9830"
         }
        }
       ]
@@ -1077,6 +1122,21 @@
      {
       "matcher": {
        "id": "byRegexp",
+       "options": "/^guest\\-.*/"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "#FF9830"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byRegexp",
        "options": "/^default_user_id( \\/ .+)?$/"
       },
       "properties": [
@@ -1199,6 +1259,21 @@
         "value": {
          "mode": "fixed",
          "fixedColor": "#F2C94C"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byRegexp",
+       "options": "/^guest\\-.*/"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "#FF9830"
         }
        }
       ]
@@ -1442,7 +1517,7 @@
    "targets": [
     {
      "expr": "DCGM_FI_DEV_POWER_USAGE{instance=\"matrix\"}",
-     "legendFormat": "GPU {{gpu}} (W)",
+     "legendFormat": "W",
      "refId": "A"
     }
    ],
@@ -1475,7 +1550,7 @@
      "mode": "multi"
     }
    },
-   "description": "GPU 0 (RTX PRO 5000 72GB, daily LLM) + GPU 1 (RTX PRO 4000 24GB, media/copywriter). Idle \u2248 14 W/card; spikes to ~300 W under diffusion/audio load (GPU 1). Live since the DCGM fix (2026-09-09); per-GPU since 2026-11-14."
+   "description": "Live since the DCGM fix (2026-09-09). Idle \u2248 14 W; spikes to ~300 W under diffusion/audio load."
   },
   {
    "id": 44,
@@ -1494,7 +1569,7 @@
    "targets": [
     {
      "expr": "DCGM_FI_DEV_GPU_UTIL{instance=\"matrix\"}",
-     "legendFormat": "GPU {{gpu}} (%)",
+     "legendFormat": "%",
      "refId": "A"
     }
    ],
@@ -1855,6 +1930,21 @@
      {
       "matcher": {
        "id": "byRegexp",
+       "options": "/^guest\\-.*/"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "#FF9830"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byRegexp",
        "options": "/^default_user_id( \\/ .+)?$/"
       },
       "properties": [
@@ -1981,6 +2071,21 @@
         "value": {
          "mode": "fixed",
          "fixedColor": "#F2C94C"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byRegexp",
+       "options": "/^guest\\-.*/"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "#FF9830"
         }
        }
       ]
@@ -2118,6 +2223,21 @@
         "value": {
          "mode": "fixed",
          "fixedColor": "#F2C94C"
+        }
+       }
+      ]
+     },
+     {
+      "matcher": {
+       "id": "byRegexp",
+       "options": "/^guest\\-.*/"
+      },
+      "properties": [
+       {
+        "id": "color",
+        "value": {
+         "mode": "fixed",
+         "fixedColor": "#FF9830"
         }
        }
       ]

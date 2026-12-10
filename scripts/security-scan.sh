@@ -465,21 +465,25 @@ check_baseline_age() {
 #                       `extra_headers: [Authorization]` opt-in (without it
 #                       guest identity collapses to the server fallback key);
 #                       the key-inventory snapshot shows guest-holiday in the
-#                       'guest' access group with exactly the 3 allowed models.
+#                       'guest' access group and a model restriction.
 #   guest-vision      — vision guest restrictions are wired end to end:
-#                       VISION_GUEST_KEYS passed by compose.mcp.yml, the key
-#                       var it references present in .env (else the wiring
-#                       resolves empty — F-5 class), and BOTH guest refusal
-#                       strings (local-path + URL) present in the vision
-#                       server source.
+#                       VISION_GUEST_KEYS passed by compose.mcp.yml (from
+#                       the LITELLM_GUEST_KEYS aggregate), every provisioned
+#                       guest key value present in that aggregate (else the
+#                       refusal is inert for them — F-5 class), and BOTH
+#                       guest refusal strings (local-path + URL) present in
+#                       the vision server source.
 #   guest-memory-acl  — memory identity wiring: MEMORY_GUEST_USER_IDS passed
-#                       by compose.skill-runner.yml, 'coworker' mapped in
-#                       MEMORY_USER_KEYS, no family user listed in the guest
-#                       audience, and a SET MEMORY_SPACES_JSON never opens
-#                       the household read ACL to '*'.
-#   guest-budget      — containment per the key-inventory snapshot: the guest
-#                       key carries a budget cap (<= $20, rev 2 item 7) and a
-#                       non-null expiry.
+#                       by compose.skill-runner.yml, every provisioned guest
+#                       key var mapped in MEMORY_USER_KEYS, no family user
+#                       listed in the guest audience, and a SET
+#                       MEMORY_SPACES_JSON never opens the household read
+#                       ACL to '*'.
+#   guest-budget      — containment per the key-inventory snapshot: EVERY
+#                       guest-* alias key carries a budget cap (<= $20, rev 2
+#                       item 7) and a non-null expiry. Guests = any non-empty
+#                       LITELLM_KEY_GUEST_* var in .env (guest-<name>
+#                       convention; wired by `homelab.sh key add guest-<name>`).
 # File paths are overridable via GUEST_SCAN_* env vars (documented in
 # security-scan.conf) so the groups can be exercised against fixtures.
 check_guest_surface() {
@@ -493,15 +497,17 @@ check_guest_surface() {
   local snap="${GUEST_SCAN_KEY_SNAPSHOT:-$SEC_DATA_DIR/key-inventory-snapshot.json}"
   local n_before=$(( $(wc -l < "$ANOMALIES") + $(wc -l < "$NOTES") ))
 
-  # Provisioning gate: guest keys come and go with the window. Key-dependent
-  # assertions (inventory-snapshot entry, .env key value, identity-map entry)
-  # only apply WHILE a guest key is provisioned; static wiring checks (F-1
+  # Provisioning: a guest is ANY non-empty LITELLM_KEY_GUEST_* var in .env
+  # (guest-<name> convention; wired automatically by `homelab.sh key add
+  # guest-<name>`). Guests come and go with the window: key-dependent
+  # assertions only apply to provisioned guests; static wiring checks (F-1
   # header opt-in, vision refusal phrases, spaces ACLs) always run.
-  local guest_provisioned=0
-  if grep -qE '^LITELLM_KEY_GUEST_HOLIDAY=.+' "$envf" 2>/dev/null; then
-    guest_provisioned=1
-  else
-    add_finding note guest-allowlist "no guest key provisioned (LITELLM_KEY_GUEST_HOLIDAY unset in .env) — key-dependent guest assertions (allowlist/budget/identity-map) skipped; static wiring checks still active"
+  local guest_vars=() gk gv
+  while IFS= read -r _line; do
+    [[ -n "$_line" ]] && guest_vars+=("${_line%%=*}")
+  done < <(grep -E '^LITELLM_KEY_GUEST_[A-Z0-9_]+=.+' "$envf" 2>/dev/null || true)
+  if (( ${#guest_vars[@]} == 0 )); then
+    add_finding note guest-allowlist "no guest keys provisioned (no LITELLM_KEY_GUEST_* in .env) — key-dependent guest assertions (allowlist/budget/identity-map) skipped; static wiring checks still active"
   fi
 
   # -- guest-allowlist: guest MCP servers exist + F-1 header opt-in.
@@ -519,45 +525,44 @@ check_guest_surface() {
     fi
   done
 
-  # -- guest-allowlist + guest-budget from the key-inventory snapshot.
-  if (( ! guest_provisioned )); then
-    : # key-dependent — covered by the provisioning note above
+  # -- guest-allowlist + guest-budget from the key-inventory snapshot
+  # (every guest-* alias key, per-key — not one fixed key).
+  if (( ${#guest_vars[@]} == 0 )); then
+    : # nothing provisioned — covered by the note above
   elif [[ -r "$snap" ]]; then
-    local snap_lines al="" bud="" exp=""
+    local snap_lines
     snap_lines="$(python3 - "$snap" <<'PYEOF'
 import json, sys, datetime
 entries = json.load(open(sys.argv[1]))
-ent = [k for k in entries if k.get("alias") == "guest-holiday"]
-if not ent:
-    print("ALLOWLIST|guest-holiday key missing from inventory snapshot")
-    print("BUDGET|guest-holiday key missing from inventory snapshot")
+guests = [k for k in entries if str(k.get("alias") or "").startswith("guest-")]
+if not guests:
+    print("ALLOWLIST|no guest-* keys in the inventory snapshot but guest keys are provisioned in .env — mint/wiring mismatch")
     sys.exit(0)
-k = ent[0]
-al, bud = [], []
-if "guest" not in (k.get("access_groups") or []):
-    al.append("not in the 'guest' access group")
-models = sorted(k.get("models") or [])
-if models != sorted(["matrix-coder", "matrix-coder-fast", "studio-inkling-mini"]):
-    al.append(f"models {models} != the 3 allowed guest models")
-mb = k.get("max_budget")
-if mb is None:
-    bud.append("max_budget is null (no budget cap)")
-elif mb > 20:
-    bud.append(f"max_budget {mb} exceeds the $20 cap (rev 2 item 7)")
-exp = k.get("expires")
-if not exp:
-    bud.append("expires is null (no expiry)")
-else:
-    try:
-        when = datetime.datetime.fromisoformat(exp.replace("Z", "+00:00"))
-        if when.tzinfo is None:
-            when = when.replace(tzinfo=datetime.timezone.utc)
-        if when < datetime.datetime.now(datetime.timezone.utc):
-            print(f"EXPIRED|guest-holiday key expired {exp} — revoke cleanup per docs/guest-revoke-runbook-2026-12-10.md")
-    except ValueError:
-        pass
-print("ALLOWLIST|" + "; ".join(al))
-print("BUDGET|" + "; ".join(bud))
+now = datetime.datetime.now(datetime.timezone.utc)
+for k in guests:
+    alias = k.get("alias")
+    if "guest" not in (k.get("access_groups") or []):
+        print(f"ALLOWLIST|{alias}: not in the 'guest' access group")
+    models = sorted(k.get("models") or [])
+    if not models:
+        print(f"ALLOWLIST|{alias}: no model restriction (guest keys must be model-scoped)")
+    mb = k.get("max_budget")
+    if mb is None:
+        print(f"BUDGET|{alias}: max_budget is null (no budget cap)")
+    elif mb > 20:
+        print(f"BUDGET|{alias}: max_budget {mb} exceeds the $20 cap (rev 2 item 7)")
+    exp = k.get("expires")
+    if not exp:
+        print(f"BUDGET|{alias}: expires is null (no expiry)")
+    else:
+        try:
+            when = datetime.datetime.fromisoformat(exp.replace("Z", "+00:00"))
+            if when.tzinfo is None:
+                when = when.replace(tzinfo=datetime.timezone.utc)
+            if when < now:
+                print(f"EXPIRED|{alias} key expired {exp} — revoke cleanup per docs/guest-revoke-runbook-2026-12-10.md")
+        except ValueError:
+            pass
 PYEOF
 )" || snap_lines=""
     while IFS='|' read -r grp detail; do
@@ -571,11 +576,10 @@ PYEOF
     add_finding note guest-allowlist "key-inventory snapshot unreadable ($snap) — guest allowlist/budget state unverifiable (run ./homelab.sh key audit --update-snapshot)"
   fi
 
-  # -- guest-vision: restrictions wired end to end. (The .env key-presence
-  # check IS the provisioning gate above — an unset key is the revoked /
-  # not-yet-minted state, not a regression.)
-  if ! grep -qE '^[[:space:]]*- VISION_GUEST_KEYS=\$\{LITELLM_KEY_GUEST_HOLIDAY' "$cmcp" 2>/dev/null; then
-    add_finding anomaly guest-vision "VISION_GUEST_KEYS wiring missing from compose/compose.mcp.yml — guest vision restrictions would be inert (F-5 class)"
+  # -- guest-vision: restrictions wired end to end. (Per-key .env values are
+  # checked in the identity block below.)
+  if ! grep -qE '^[[:space:]]*- VISION_GUEST_KEYS=\$\{LITELLM_GUEST_KEYS' "$cmcp" 2>/dev/null; then
+    add_finding anomaly guest-vision "VISION_GUEST_KEYS wiring missing from compose/compose.mcp.yml (expected \${LITELLM_GUEST_KEYS}) — guest vision restrictions would be inert (F-5 class)"
   fi
   local phrase
   for phrase in "URL sources are disabled for guest keys" \
@@ -589,11 +593,21 @@ PYEOF
   if ! grep -qE 'MEMORY_GUEST_USER_IDS=' "$cskill" 2>/dev/null; then
     add_finding anomaly guest-memory-acl "MEMORY_GUEST_USER_IDS not wired in compose/compose.skill-runner.yml — guest audience resolution broken"
   fi
-  local muk gui fam msj
+  local muk gui fam msj agg
   muk="$(grep -E '^MEMORY_USER_KEYS=' "$envf" 2>/dev/null | head -1 || true)"
-  if (( guest_provisioned )) && [[ "$muk" != *"coworker="* ]]; then
-    add_finding anomaly guest-memory-acl "guest user 'coworker' not mapped in MEMORY_USER_KEYS (.env) — the guest key would have no memory identity"
-  fi
+  agg="$(grep -E '^LITELLM_GUEST_KEYS=' "$envf" 2>/dev/null | head -1 | cut -d= -f2- || true)"
+  for gk in "${guest_vars[@]-}"; do
+    [[ -n "$gk" ]] || continue
+    gv="$(grep -E "^${gk}=" "$envf" | head -1 | cut -d= -f2- | tr -d '\"')"
+    # Identity map: some entry must point AT this var.
+    if [[ "$muk" != *"=${gk}"* && "$muk" != *",${gk}"* ]]; then
+      add_finding anomaly guest-memory-acl "guest key var ${gk} has no MEMORY_USER_KEYS entry — the guest would have no memory identity"
+    fi
+    # Aggregate list: the key value must be in LITELLM_GUEST_KEYS (vision refusals).
+    if [[ -n "$gv" && ",${agg}," != *",${gv}," ]]; then
+      add_finding anomaly guest-vision "guest key value ${gk} missing from LITELLM_GUEST_KEYS — mcp_vision would not recognize this guest (refusals inert for them)"
+    fi
+  done
   gui="$(grep -E '^MEMORY_GUEST_USER_IDS=' "$envf" 2>/dev/null | head -1 | cut -d= -f2- || true)"
   for fam in chuck dylan; do
     if [[ ",$gui," == *",$fam,"* ]]; then

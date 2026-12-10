@@ -41,24 +41,33 @@ LiteLLM Key Management
         ./homelab.sh key add family         # unlimited, all models
         ./homelab.sh key add guest --duration 30d --budget 5
 
-      Guest / untrusted-key recipe (outside users, e.g. holiday visitors):
+      Guest / untrusted-key recipe (outside users, e.g. guests — one key
+      per person, named guest-<name> so it is unmistakable in the key
+      inventory, spend watch, and Grafana):
         1. MCP scope: create or reuse a LiteLLM access group limiting the
            MCP servers (guest tier = search + vision + memory):
              POST /v1/unified_access_group {"access_group_name":"guest",
              "access_mcp_server_ids":[...]}  (master key; look ids up via
              GET /v1/mcp_server/registry)
-        2. Mint restricted: ./homelab.sh key add <user> --models <2-3 models>
-           --budget N --duration 14d --groups <access-group-id>
+        2. Mint + auto-wire in one command (name MUST start with guest-):
+             ./homelab.sh key add guest-gordon --models matrix-coder,studio-inkling-mini \
+               --budget 20 --duration 14d --groups <access-group-id>
+           The guest- prefix triggers automatic .env wiring (LITELLM_KEY_
+           GUEST_GORDON + MEMORY_USER_KEYS + MEMORY_GUEST_USER_IDS +
+           LITELLM_GUEST_KEYS; .env backed up first) and recreation of
+           skill-runner + mcp_vision. Multiple guests coexist.
            NOTE: rpm_limit is recorded but NOT enforced on LiteLLM
            v1.104.0 — real containment is budget + expiry + model/tool scope;
            max_parallel_requests is unimplementable on the MCP path — don't set it.
-        3. Wire identity (guest memory + vision refusals): add <user>=<key>
-           to MEMORY_USER_KEYS and the key to VISION_GUEST_KEYS in .env,
-           then recreate skill-runner + mcp_vision.
+        3. Remove = one command, full unwind: `./homelab.sh key delete
+           guest-gordon` deletes the key AND removes the env wiring,
+           recreates the consumers, and wipes the guest's private memory
+           (revoke-runbook step 4) — access is gone, end to end.
         4. Verify BEFORE handover: scripts/security-scan.sh (guest-surface
-           assertions) + a live adversarial pass on the real key.
+           assertions cover every provisioned guest-<name> key) + a live
+           adversarial pass on the real key.
         5. Docs: docs/guest-handover-2026-12-10.md (handover package) and
-           docs/guest-revoke-runbook-2026-12-10.md (revoke/cleanup steps).
+           docs/guest-revoke-runbook-2026-12-10.md (manual revoke/cleanup).
 
   ./homelab.sh key add-agent <slug> [options]
       Stand up an agent key end-to-end (Phase 13.5, framework step 6):
@@ -268,6 +277,187 @@ print(json.dumps(k) if k else 'NOT_FOUND')
 " "$hash" 2>/dev/null
 }
 
+# ── guest key wiring (guest-<name> convention) ───────────────────────
+# A key whose alias or user_id matches guest-* gets full identity wiring
+# automatically at `key add` and full unwind at `key delete`, so one guest
+# per name (guest-gordon, guest-jeff, …) shows up cleanly in the LiteLLM
+# inventory, spend watch (alias-labeled), and Grafana (user_id-labeled).
+# Surfaces wired (all in .env, gitignored; .env backed up first):
+#   LITELLM_KEY_GUEST_<NAME>   the key value (same var convention as rotate)
+#   MEMORY_USER_KEYS           guest-<name>=LITELLM_KEY_GUEST_<NAME>
+#   MEMORY_GUEST_USER_IDS      guest-<name>   (audience resolution)
+#   LITELLM_GUEST_KEYS         comma-joined list of ALL guest key values,
+#                              consumed by mcp_vision (VISION_GUEST_KEYS)
+# Consumers recreated after wiring: skill-runner + mcp_vision.
+
+_guest_env_var_for() {  # $1 = guest name (after 'guest-') -> env var name
+  echo "LITELLM_KEY_GUEST_$(echo "$1" | tr '[:lower:]' '[:upper:]' | sed 's/[^A-Z0-9]/_/g')"
+}
+
+# Re-export the guest-related .env vars into the shell env before running
+# compose: homelab.sh sources .env at startup (set -a), and docker compose
+# interpolation prefers the SHELL ENV over --env-file — without this, the
+# containers get the pre-write values (observed 2026-12-10: stale identity
+# maps in recreated containers).
+_guest_rexport_env() {  # $1 = env file
+  local _line _v
+  while IFS= read -r _line; do
+    [[ -n "$_line" ]] || continue
+    _v="${_line%%=*}"
+    export "${_v}=${_line#*=}"
+  done < <(grep -E '^(MEMORY_USER_KEYS|MEMORY_GUEST_USER_IDS|LITELLM_GUEST_KEYS|LITELLM_KEY_GUEST_[A-Z0-9_]+)=' "$1" 2>/dev/null || true)
+}
+
+_guest_wire_add() {  # $1 = user_id (guest-<name>), $2 = key value
+  local user="$1" keyval="$2"
+  local repo_root env_file env_var
+  repo_root=$(cd "$(dirname "${BASH_SOURCE[1]}")/.." && pwd)
+  env_file="${repo_root}/.env"
+  env_var=$(_guest_env_var_for "${user#guest-}")
+
+  # Back up .env first (Phase 0 pattern, same as key rotate).
+  local backup_dir="/home/chuck/data/backups" stamp
+  stamp=$(date +%F-%H%M%S)
+  mkdir -p "${backup_dir}"
+  cp "${env_file}" "${backup_dir}/env-${stamp}.bak" && chmod 600 "${backup_dir}/env-${stamp}.bak"
+
+  ENV_FILE="${env_file}" ENV_VAR="${env_var}" NEW_KEY="${keyval}" GUEST_USER="${user}" python3 - <<'PY'
+import os, tempfile
+path = os.environ["ENV_FILE"]
+env_var, keyval, user = os.environ["ENV_VAR"], os.environ["NEW_KEY"], os.environ["GUEST_USER"]
+lines = open(path).readlines()
+out, touched_var = [], False
+for ln in lines:
+    if ln.startswith(env_var + "="):
+        touched_var = True            # already present — leave as-is
+        out.append(ln)
+    elif ln.startswith("MEMORY_USER_KEYS="):
+        val = ln.split("=", 1)[1].rstrip("\n")
+        parts = [p for p in val.split(",") if p.strip()]   # normalize (no ,,, trailing)
+        if not any(p.split("=", 1)[0].strip() == user for p in parts):
+            parts.append(f"{user}={env_var}")
+        out.append(f"MEMORY_USER_KEYS={','.join(parts)}\n")
+    elif ln.startswith("MEMORY_GUEST_USER_IDS="):
+        val = ln.split("=", 1)[1].rstrip("\n").strip('"')
+        ids = [i.strip() for i in val.split(",") if i.strip()]
+        if user not in ids:
+            ids.append(user)
+        out.append(f'MEMORY_GUEST_USER_IDS={",".join(ids)}\n')
+    elif ln.startswith("LITELLM_GUEST_KEYS="):
+        val = ln.split("=", 1)[1].rstrip("\n")
+        keys = [k.strip() for k in val.split(",") if k.strip()]
+        if keyval not in keys:
+            keys.append(keyval)
+        out.append(f"LITELLM_GUEST_KEYS={','.join(keys)}\n")
+    else:
+        out.append(ln)
+if not touched_var:
+    out.append(f"{env_var}={keyval}\n")
+if not any(l.startswith("MEMORY_GUEST_USER_IDS=") for l in out):
+    out.append(f"MEMORY_GUEST_USER_IDS={user}\n")
+if not any(l.startswith("LITELLM_GUEST_KEYS=") for l in out):
+    out.append(f"LITELLM_GUEST_KEYS={keyval}\n")
+fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".env.")
+with os.fdopen(fd, "w") as f:
+    f.writelines(out)
+os.chmod(tmp, 0o600)
+os.replace(tmp, path)
+PY
+  if [[ $? -ne 0 ]]; then
+    echo "❌ .env wiring failed — key '${keyval:0:12}…' is minted but unwired." >&2
+    return 1
+  fi
+  echo "✅ .env wired: ${env_var} + MEMORY_USER_KEYS + MEMORY_GUEST_USER_IDS + LITELLM_GUEST_KEYS"
+  echo "   (.env backed up → ${backup_dir}/env-${stamp}.bak)"
+
+  # --force-recreate + re-exported env: a plain `up -d` right after the .env
+  # write was observed to hand the container the PREVIOUS env values (the
+  # startup-sourced shell env wins compose interpolation); force-recreate +
+  # _guest_rexport_env makes it deterministic.
+  _guest_rexport_env "${env_file}"
+  local cmds=(
+    "docker compose --env-file .env -f compose/compose.skill-runner.yml up -d --force-recreate skill-runner"
+    "docker compose --env-file .env -f compose/compose.mcp.yml up -d --force-recreate mcp_vision"
+  )
+  local cmd
+  for cmd in "${cmds[@]}"; do
+    echo "   → ${cmd}"
+    (cd "${repo_root}" && eval "${cmd}") >/dev/null || { echo "❌ Restart failed: ${cmd}" >&2; return 1; }
+  done
+  echo "✅ skill-runner + mcp_vision recreated"
+}
+
+_guest_wire_remove() {  # $1 = user_id (guest-<name>)
+  local user="$1"
+  local repo_root env_file env_var
+  repo_root=$(cd "$(dirname "${BASH_SOURCE[1]}")/.." && pwd)
+  env_file="${repo_root}/.env"
+  env_var=$(_guest_env_var_for "${user#guest-}")
+
+  local backup_dir="/home/chuck/data/backups" stamp
+  stamp=$(date +%F-%H%M%S)
+  mkdir -p "${backup_dir}"
+  cp "${env_file}" "${backup_dir}/env-${stamp}.bak" && chmod 600 "${backup_dir}/env-${stamp}.bak"
+
+  ENV_FILE="${env_file}" ENV_VAR="${env_var}" GUEST_USER="${user}" python3 - <<'PY'
+import os, tempfile
+path = os.environ["ENV_FILE"]
+env_var, user = os.environ["ENV_VAR"], os.environ["GUEST_USER"]
+lines = open(path).readlines()
+out, removed = [], []
+for ln in lines:
+    if ln.startswith(env_var + "="):
+        removed.append(env_var); continue                      # drop the key var
+    if ln.startswith("MEMORY_USER_KEYS="):
+        val = ln.split("=", 1)[1].rstrip("\n")
+        parts = [p for p in val.split(",") if p.strip() and p.split("=", 1)[0].strip() != user]
+        if len(parts) != len([p for p in val.split(",") if p.strip()]):
+            removed.append("MEMORY_USER_KEYS:" + user)
+        out.append(f"MEMORY_USER_KEYS={','.join(parts)}\n"); continue
+    if ln.startswith("MEMORY_GUEST_USER_IDS="):
+        val = ln.split("=", 1)[1].rstrip("\n").strip('"')
+        ids = [i.strip() for i in val.split(",") if i.strip() and i.strip() != user]
+        if len(ids) != len([i for i in val.split(",") if i.strip()]):
+            removed.append("MEMORY_GUEST_USER_IDS:" + user)
+        out.append(f'MEMORY_GUEST_USER_IDS={",".join(ids)}\n'); continue
+    if ln.startswith("LITELLM_GUEST_KEYS="):
+        # drop the entry matching the var's current value OR its >=8-char
+        # suffix (tolerates a stale/partial aggregate entry).
+        val = ln.split("=", 1)[1].rstrip("\n")
+        cur = ""
+        for l2 in lines:
+            if l2.startswith(env_var + "="):
+                cur = l2.split("=", 1)[1].strip().rstrip('\n').strip('"')
+        suffix = cur[-8:] if len(cur) >= 8 else None
+        keys = [k.strip() for k in val.split(",") if k.strip()
+                and k.strip() != cur and not (suffix and k.strip().endswith(suffix))]
+        if len(keys) != len([k for k in val.split(",") if k.strip()]):
+            removed.append("LITELLM_GUEST_KEYS")
+        out.append(f"LITELLM_GUEST_KEYS={','.join(keys)}\n"); continue
+    out.append(ln)
+fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".env.")
+with os.fdopen(fd, "w") as f:
+    f.writelines(out)
+os.chmod(tmp, 0o600)
+os.replace(tmp, path)
+print(", ".join(removed) if removed else "nothing")
+PY
+  echo "✅ .env unwired: ${user} removed (${env_var}, MEMORY_USER_KEYS, MEMORY_GUEST_USER_IDS, LITELLM_GUEST_KEYS)"
+  echo "   (.env backed up → ${backup_dir}/env-${stamp}.bak)"
+
+  _guest_rexport_env "${env_file}"
+  local cmds=(
+    "docker compose --env-file .env -f compose/compose.skill-runner.yml up -d --force-recreate skill-runner"
+    "docker compose --env-file .env -f compose/compose.mcp.yml up -d --force-recreate mcp_vision"
+  )
+  local cmd
+  for cmd in "${cmds[@]}"; do
+    echo "   → ${cmd}"
+    (cd "${repo_root}" && eval "${cmd}") >/dev/null || { echo "❌ Restart failed: ${cmd}" >&2; return 1; }
+  done
+  echo "✅ skill-runner + mcp_vision recreated"
+}
+
 # ── key add ──
 
 _key_add() {
@@ -364,6 +554,16 @@ print(json.dumps(d))
   [[ -n "${groups}" ]] && echo "  MCP Groups: ${groups}"
   [[ -n "${duration}" ]] && echo "  Expires:   ${duration} from now"
   echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+
+  # guest-<name> convention: auto-wire identity + audience + vision.
+  local wire_target="${alias}"
+  [[ "${wire_target}" == guest-* ]] || wire_target="${username}"
+  if [[ "${wire_target}" == guest-* ]]; then
+    echo ""
+    echo "── Guest key wiring (${wire_target}) ──"
+    _guest_wire_add "${wire_target}" "${key}" \
+      || echo "⚠️  Wiring incomplete — key '${wire_target}' is minted but NOT wired; fix .env per the error above, then re-run the wiring steps by hand." >&2
+  fi
 }
 
 # ── key list ──
@@ -561,6 +761,19 @@ _key_delete() {
     exit 1
   fi
 
+  # guest-* convention: capture the guest identity BEFORE deletion so the
+  # unwind (env + containers + private-memory wipe) can run after.
+  local guest_user=""
+  local _entry
+  _entry=$(_key_get_by_hash "$(_key_fetch_all)" "${hash}")
+  if [[ "${_entry}" != "NOT_FOUND" ]]; then
+    guest_user=$(echo "${_entry}" | python3 -c "
+import sys, json
+k = json.load(sys.stdin)
+print(next((c for c in (str(k.get('key_alias') or ''), str(k.get('user_id') or '')) if c.startswith('guest-')), ''))
+" 2>/dev/null || true)
+  fi
+
   local payload
   payload=$(python3 -c "import json,sys; print(json.dumps({'keys': [sys.argv[1]]}))" "${hash}")
 
@@ -577,11 +790,41 @@ d = json.load(sys.stdin)
 print('ok' if d.get('deleted_keys') else 'error')
 " 2>/dev/null)
 
-  if [[ "${ok}" == "ok" ]]; then
-    echo "✅ Key deleted for '${identifier}'"
-  else
+  if [[ "${ok}" != "ok" ]]; then
     echo "❌ Failed to delete key. Response: ${resp}" >&2
     exit 1
+  fi
+  echo "✅ Key deleted for '${identifier}'"
+
+  if [[ -n "${guest_user}" ]]; then
+    echo ""
+    echo "── Guest key unwind (${guest_user}) ──"
+    _guest_wire_remove "${guest_user}" \
+      || echo "⚠️  Env/container unwind incomplete — finish per docs/guest-revoke-runbook-2026-12-10.md." >&2
+    # Revoke-runbook step 4: guest private memory is wiped on delete.
+    local admin_key thor_ip wipe_resp
+    admin_key=$(grep -E '^MEMORY_ADMIN_API_KEY=' "$(cd "$(dirname "${BASH_SOURCE[1]}")/.." && pwd)/.env" 2>/dev/null | head -1 | cut -d= -f2- | tr -d '"' || true)
+    thor_ip=$(grep -E '^THOR_IP=' "$(cd "$(dirname "${BASH_SOURCE[1]}")/.." && pwd)/.env" 2>/dev/null | head -1 | cut -d= -f2- | tr -d '"' || true)
+    thor_ip="${thor_ip:-192.168.4.54}"
+    if [[ -n "${admin_key}" ]]; then
+      # The recreate above just bounced skill-runner — wait for it healthy
+      # before calling the wipe (connection-refused otherwise).
+      local _i
+      for _i in $(seq 1 20); do
+        curl -s -m 3 "http://${thor_ip}:8091/api/memory/health" -H "X-API-Key: ${admin_key}" 2>/dev/null | grep -q '"healthy":true' && break
+        sleep 2
+      done
+      wipe_resp=$(curl -s -m 15 -X DELETE "http://${thor_ip}:8091/api/memory/users/${guest_user}" \
+        -H "X-API-Key: ${admin_key}" 2>/dev/null) || wipe_resp=""
+      if [[ -n "${wipe_resp}" ]]; then
+        echo "✅ Guest private memory wiped: ${wipe_resp}"
+      else
+        echo "⚠️  Memory wipe call failed — run manually (runbook step 4):" >&2
+        echo "     curl -X DELETE http://${thor_ip}:8091/api/memory/users/${guest_user} -H 'X-API-Key: \$MEMORY_ADMIN_API_KEY'" >&2
+      fi
+    else
+      echo "⚠️  MEMORY_ADMIN_API_KEY not found — wipe the guest private memory manually (runbook step 4)." >&2
+    fi
   fi
 }
 

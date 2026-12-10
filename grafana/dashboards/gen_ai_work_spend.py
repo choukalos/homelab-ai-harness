@@ -20,11 +20,13 @@ DS = {"type": "prometheus", "uid": "${DS_PROMETHEUS}"}
 SCHEMA = 39
 
 # Per-user colors, fixed across every panel so a user is recognizable
-# anywhere on the dashboard. Add new users here when they appear.
+# anywhere on the dashboard. Add new users here when they appear. A key
+# ending in "*" is a prefix pattern (all matching users get that color).
 USER_COLORS = {
     "chuck": "#73BF69",           # green
     "dylan": "#1F60FC",           # blue
     "memory-service": "#F2C94C",  # yellow
+    "guest-*": "#FF9830",         # orange (any guest key: guest-gordon, ...)
     "default_user_id": "#EA62AF", # pink (master-key traffic)
     "None": "#666666",            # gray (unattributed traffic)
 }
@@ -38,12 +40,21 @@ def user_overrides():
     Options use Grafana's documented /pattern/flags form so the regex is
     used verbatim (plain strings get wrapped in ^...$ by the UI parser).
     """
-    return [{
-        "matcher": {"id": "byRegexp",
-                    "options": "/^" + re.escape(user) + r"( \/ .+)?$/"},
-        "properties": [{"id": "color",
-                        "value": {"mode": "fixed", "fixedColor": color}}],
-    } for user, color in USER_COLORS.items()]
+    # Prefix entries ("guest-*") match any user_id with that prefix
+    # (incl. the ' / stage' legend suffixes); exact entries match the
+    # user and its ' / ...' legend variants.
+    overrides = []
+    for user, color in USER_COLORS.items():
+        if user.endswith("*"):
+            pattern = "^" + re.escape(user[:-1]) + ".*"
+        else:
+            pattern = "^" + re.escape(user) + r"( \/ .+)?$"
+        overrides.append({
+            "matcher": {"id": "byRegexp", "options": "/" + pattern + "/"},
+            "properties": [{"id": "color",
+                            "value": {"mode": "fixed", "fixedColor": color}}],
+        })
+    return overrides
 
 # ---------------------------------------------------------------- helpers
 def stat(pid, title, expr, unit="currencyUSD", w=6, x=0, y=0, legend="A",

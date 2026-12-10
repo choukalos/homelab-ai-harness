@@ -266,13 +266,13 @@ services:
       # Ephemeral scratch — lives in the workspace zone (NOT data/).
       - VISION_OUTPUT_ROOT=/workspace/vision
       - VISION_ALLOWED_ROOTS=/data/media,/workspace,/data/ai-kb/raw
-      # Guest-access plan rev 2 items 1-2: guest key(s) whose forwarded
-      # Authorization is refused on local-path AND URL sources (full key
-      # value or >=8-char suffix per entry). Empty = no guest detection
-      # (pre-guest-access behavior). Phase 4 verification 2026-12-10:
-      # this wiring was missing post-recreate — guests fell through as
-      # family. Keep in sync with MEMORY_USER_KEYS' guest entries.
-      - VISION_GUEST_KEYS=${LITELLM_KEY_GUEST_HOLIDAY:-}
+      # Guest-access plan rev 2 items 1-2, generalized to per-guest names
+      # (guest-<name>): comma-joined list of ALL provisioned guest key values,
+      # maintained by `homelab.sh key add/delete guest-<name>` (LITELLM_GUEST_KEYS
+      # in .env). Guests whose forwarded Authorization matches any entry are
+      # refused on local-path AND URL sources. Empty = no guest detection
+      # (pre-guest-access behavior).
+      - VISION_GUEST_KEYS=${LITELLM_GUEST_KEYS:-}
     volumes:
       - /home/chuck/workspace/vision:/workspace/vision
       - /home/chuck/data/media:/data/media:ro
