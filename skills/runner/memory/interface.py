@@ -16,10 +16,11 @@ Functions:
     is_healthy() -> bool
 
 Search hits are dicts: ``{id, text, score, source, metadata, created_at,
-updated_at, raw_score, rank_score}`` where ``source`` is ``"private"`` or
-``"household"``, ``score`` is the raw cosine similarity, and
-``rank_score`` = raw score x recency boost x importance boost (memory_todo
-3a/3e) — the value hits are ranked by.
+updated_at, raw_score, rank_score}`` where ``source`` is the scope label —
+``"private"`` or a shared-space name (``"household"``, ``"public"``, …;
+Phase 3 spaces), ``score`` is the raw cosine similarity, and
+``rank_score`` = raw score x recency boost x importance boost
+(memory_todo 3a/3e) — the value hits are ranked by.
 """
 from __future__ import annotations
 
@@ -33,6 +34,7 @@ from typing import Any, Dict, List, Optional
 from . import context as _context
 from . import policy as _policy
 from . import metrics as _metrics
+from . import spaces as _spaces
 from .client import MemoryClient, MemoryTimeout
 from .config import MemoryConfig, load_config
 
@@ -41,6 +43,7 @@ logger = logging.getLogger("memory.interface")
 # ── Singleton plumbing ────────────────────────────────────────────────
 _cfg: Optional[MemoryConfig] = None
 _client: Optional[MemoryClient] = None
+_spaces_cache: Optional[Dict[str, _spaces.SpaceSpec]] = None
 _lock = threading.Lock()
 
 # ── Search status side-channel (cold-start / degradation flag) ────────
@@ -79,14 +82,30 @@ def _get_client() -> MemoryClient:
 
 
 def _reset_singleton() -> None:
-    """Test hook: drop the cached config + client."""
-    global _cfg, _client, _first_search_done
+    """Test hook: drop the cached config + client + spaces."""
+    global _cfg, _client, _first_search_done, _spaces_cache
     with _lock:
         if _client is not None:
             _client.reset()
         _cfg = None
         _client = None
         _first_search_done = False
+        _spaces_cache = None
+
+
+def _get_spaces() -> Dict[str, _spaces.SpaceSpec]:
+    """Cached MEMORY_SPACES_JSON parse (Phase 3 spaces).
+
+    Cached like _cfg so a broken/renamed env blob is a startup decision,
+    not a per-search surprise; _reset_singleton (test hook) drops it.
+    """
+    global _spaces_cache
+    if _spaces_cache is None:
+        with _lock:
+            if _spaces_cache is None:
+                _spaces_cache = _spaces.load_spaces(
+                    household_enabled=_get_config().household_enabled)
+    return _spaces_cache
 
 
 def _valid_user(user_id: Optional[str]) -> bool:
@@ -276,27 +295,26 @@ def _merge_rrf(per_query_hits: List[List[dict]], k: int = 60) -> List[dict]:
 def _search_scopes(
     client: MemoryClient,
     cfg: MemoryConfig,
-    user_id: str,
+    scopes: List[tuple],
     queries: List[str],
     k: int,
     threshold: float,
 ) -> tuple:
     """Run all (query, scope) mem0 searches concurrently (memory_todo 3b).
 
-    Each op carries the retrieval timeout (``cfg.timeout_s``); the total
-    wait is capped at 2x that (the client pool has enough workers that
-    wall time is ~one op, not the sum — the pre-3b single-query path also
-    ran 2 ops, sequentially). Returns ``(per_query_hits, degraded,
-    reason)`` where ``per_query_hits[i]`` is the scope-merged, deduped,
-    threshold-gated hit list for ``queries[i]``. ``reason`` is
-    ``"timeout"`` or ``"error"`` when degraded ("" when healthy) so the
-    caller can surface a retry hint. Any op failure degrades (empty list
-    for that query/scope) — never raises into the chat path.
+    ``scopes`` is the caller's resolved scope list (Phase 3 spaces):
+    ``[(scope_label, user_id), ...]`` — private first, then each readable
+    shared space (household/public/...). Each op carries the retrieval
+    timeout (``cfg.timeout_s``); the total wait is capped at 2x that (the
+    client pool has enough workers that wall time is ~one op, not the sum
+    — the pre-3b single-query path also ran 2 ops, sequentially). Returns
+    ``(per_query_hits, degraded, reason)`` where ``per_query_hits[i]`` is
+    the scope-merged, deduped, threshold-gated hit list for ``queries[i]``.
+    ``reason`` is ``"timeout"`` or ``"error"`` when degraded ("" when
+    healthy) so the caller can surface a retry hint. Any op failure
+    degrades (empty list for that query/scope) — never raises into the
+    chat path.
     """
-    scopes = [("private", user_id)]
-    if cfg.household_enabled:
-        scopes.append(("household", cfg.household_user_id))
-
     futures = []
     for qi, q in enumerate(queries):
         for scope_name, uid in scopes:
@@ -427,15 +445,25 @@ def search_memory(
     query: str,
     top_k: Optional[int] = None,
 ) -> List[dict]:
-    """Search the user's private + household memories for ``query``.
+    """Search the caller's private + readable shared spaces for ``query``.
 
-    Returns a list of normalized hits (private + household merged, deduped,
-    ranked by ``rank_score`` desc, truncated to ``top_k``). Hits scoring
-    below ``cfg.score_threshold`` are dropped (conservative relevance gate
-    — an unrelated memory is worse than none). Each hit carries both
+    Phase 3 (guest-access plan): the scope set is the caller's RESOLVED
+    spaces — private (always) + every shared space whose read ACL matches
+    (defaults: household for family, public for everyone; guests get
+    private + public, never household). Shared-space hits are then
+    audience-filtered (design item 6): ``audience: guest`` facts return
+    ONLY to guest/admin identities, ``audience: all`` to everyone; the
+    chuck key resolves to ALL audiences (rev 2 item 6). A caller's own
+    private scope is exempt (own notes are never hidden from their
+    author).
+
+    Returns a list of normalized hits (merged, deduped, ranked by
+    ``rank_score`` desc, truncated to ``top_k``). Hits scoring below
+    ``cfg.score_threshold`` are dropped (conservative relevance gate —
+    an unrelated memory is worse than none). Each hit carries both
     ``score`` (raw cosine) and ``rank_score`` (raw x recency x importance
-    boosts — memory_todo 3a/3e). Returns ``[]`` on error, timeout, or when
-    retrieval is disabled / the user is unknown.
+    boosts — memory_todo 3a/3e). Returns ``[]`` on error, timeout, or
+    when retrieval is disabled / the user is unknown.
 
     Multi-query (memory_todo 3b, ``cfg.multiquery_enabled``): heuristic
     subqueries (quoted phrases / capitalized entities) are searched in
@@ -465,6 +493,17 @@ def search_memory(
     degraded = False
     t0 = time.monotonic()
 
+    # Phase 3 spaces: resolve the caller's scope set (private + readable
+    # shared spaces). household keeps the legacy backing namespace via
+    # space_scope_uid (no data move); other spaces are named scopes.
+    spaces_cfg = _get_spaces()
+    resolved = _spaces.resolve_spaces(user_id, spaces=spaces_cfg)
+    scopes: List[tuple] = [("private", user_id)]
+    scopes += [
+        (name, _spaces.space_scope_uid(name, cfg.household_user_id))
+        for name in resolved.readable
+    ]
+
     # Multi-query (3b): original + up to cfg.multiquery_max - 1 heuristic
     # subqueries. Short / entity-free queries keep the single-query path.
     queries = [query]
@@ -474,9 +513,19 @@ def search_memory(
             queries = [query] + subs
 
     per_query, degraded, reason = _search_scopes(
-        client, cfg, user_id, queries, k, threshold
+        client, cfg, scopes, queries, k, threshold
     )
     hits = per_query[0] if len(queries) == 1 else _merge_rrf(per_query)
+
+    # Audience filter (design item 6): shared-space hits are filtered by
+    # the caller's visible audiences (guest facts only for guest/admin
+    # identities; chuck sees everything). Private hits are exempt.
+    visible = _spaces.visible_audiences(user_id)
+    hits = [
+        h for h in hits
+        if h["source"] == "private"
+        or _spaces.fact_audience(h.get("metadata")) in visible
+    ]
 
     # Status side-channel: surface degradation (esp. cold start) so
     # REST/MCP clients can retry once instead of concluding "no
@@ -516,6 +565,8 @@ def learn_from_turn(
     infer: bool = True,
     prompt: Optional[str] = None,
     household: bool = False,
+    space: Optional[str] = None,
+    audience: Optional[str] = None,
 ) -> List[str]:
     """Extract + store durable facts from a conversation turn.
 
@@ -538,9 +589,15 @@ def learn_from_turn(
 
     ``household=True`` writes to the shared family scope
     (``cfg.household_user_id``) instead of the caller's private scope —
-    family facts visible in every user's reads (merged by
-    search_memory / list_memories). ``user_id`` is still validated as the
-    CALLER (provenance ``written_by``), never as the write scope.
+    legacy Phase 3 spelling of ``space="household"``. ``space=<name>``
+    writes to that named shared space (Phase 3 spaces): the write is
+    REFUSED (``[]`` + log) unless the caller's resolved spaces grant it
+    write access — guests write private only under the defaults.
+
+    ``audience`` (Phase 3 design item 6) tags the fact for search-time
+    filtering: ``family`` (default) | ``guest`` | ``all``. An invalid
+    value REFUSES the write (a mis-tagged guest fact leaking to family
+    sessions is worse than a lost write).
 
     Write-time dedupe/supersede (harness_reflection only): for
     ``source="harness_reflection"`` deterministic single-fact writes
@@ -559,11 +616,31 @@ def learn_from_turn(
         return []
     if not _valid_user(user_id):
         return []
-    # Household scope: family-shared facts. The caller is still validated
-    # above; the write lands in the shared bucket every user's reads merge.
-    write_scope = (
-        cfg.household_user_id if (household and cfg.household_enabled) else user_id
-    )
+    if audience is not None and str(audience).strip().lower() not in _spaces.AUDIENCES:
+        logger.warning(
+            "learn_from_turn refused for %s: invalid audience %r "
+            "(use one of %s)", user_id, audience, list(_spaces.AUDIENCES))
+        return []
+
+    # Phase 3 spaces: resolve the write scope. Private by default; a
+    # shared-space write (``household=True`` legacy spelling or
+    # ``space=<name>``) requires the caller's resolved write ACL — a
+    # refused write returns [] (non-fatal) and NEVER silently falls back
+    # to the private scope (that would mislabel a shared fact as private).
+    target_space = "household" if household else (
+        str(space).strip() if space else None)
+    write_scope = user_id
+    if target_space:
+        spaces_cfg = _get_spaces()
+        spec = spaces_cfg.get(target_space)
+        resolved = _spaces.resolve_spaces(user_id, spaces=spaces_cfg)
+        if spec is None or target_space not in resolved.writable:
+            logger.warning(
+                "learn_from_turn refused for %s: no write access to space "
+                "%r (writable: %s)", user_id, target_space,
+                list(resolved.writable) or "none")
+            return []
+        write_scope = _spaces.space_scope_uid(target_space, cfg.household_user_id)
 
     ok, reason = _policy.should_store(messages)
     if not ok:
@@ -585,9 +662,13 @@ def learn_from_turn(
         metadata["agent"] = agent_id
     if run_id:
         metadata["turn_id"] = run_id
-    if write_scope != user_id:
-        # Provenance: who wrote a household fact (mem0 strips identity keys
-        # from metadata, but free-form keys survive).
+    if audience is not None:
+        metadata["audience"] = str(audience).strip().lower()
+    if target_space:
+        # Provenance: which space a shared fact landed in + who wrote it
+        # (mem0 strips identity keys from metadata, but free-form keys
+        # survive).
+        metadata["space"] = target_space
         metadata["written_by"] = user_id
 
     def _add_op():
@@ -734,7 +815,12 @@ def forget_matching(
 
 
 def list_memories(user_id: str, limit: int = 20) -> List[dict]:
-    """List a user's stored memories (private + household if enabled).
+    """List a user's stored memories (private + readable shared spaces).
+
+    Phase 3 spaces: private + every shared space whose read ACL matches
+    the caller (defaults: household for family, public for everyone).
+    Shared-space hits are audience-filtered like search_memory (the
+    caller's own private scope is exempt).
 
     Returns normalized hits (score omitted/0). Returns ``[]`` on error or
     when the user is unknown.
@@ -746,39 +832,38 @@ def list_memories(user_id: str, limit: int = 20) -> List[dict]:
     hits: List[dict] = []
     seen_ids = set()
 
-    def _get_all_private():
-        return client._ensure_client().get_all(
-            filters={"user_id": user_id}, top_k=limit
-        )
+    # Phase 3 spaces: private + readable shared spaces (same resolution
+    # as search_memory, so list and search never disagree on scope).
+    spaces_cfg = _get_spaces()
+    resolved = _spaces.resolve_spaces(user_id, spaces=spaces_cfg)
+    scopes: List[tuple] = [("private", user_id)]
+    scopes += [
+        (name, _spaces.space_scope_uid(name, cfg.household_user_id))
+        for name in resolved.readable
+    ]
 
-    try:
-        # get_all is a Qdrant scroll: ~2.3s measured cold, so the 1.5s
-        # chat-retrieval budget makes it flaky. List runs in non-blocking
-        # contexts (sweep, admin, MCP introspection) → admin budget.
-        raw = client._with_timeout(_get_all_private, timeout_s=cfg.admin_timeout_s)
-        for h in _as_list(raw):
-            nh = _normalize_hit(h, "private")
-            if nh["id"] not in seen_ids:
-                seen_ids.add(nh["id"])
-                hits.append(nh)
-    except (MemoryTimeout, Exception) as e:  # noqa: BLE001 - degrade
-        logger.warning("list_memories (private) failed for %s: %s", user_id, e)
-
-    if cfg.household_enabled:
-        def _get_all_household():
+    # get_all is a Qdrant scroll: ~2.3s measured cold, so the 1.5s
+    # chat-retrieval budget makes it flaky. List runs in non-blocking
+    # contexts (sweep, admin, MCP introspection) → admin budget.
+    for label, uid in scopes:
+        def _get_all(uid=uid):
             return client._ensure_client().get_all(
-                filters={"user_id": cfg.household_user_id}, top_k=limit
+                filters={"user_id": uid}, top_k=limit
             )
 
         try:
-            raw = client._with_timeout(_get_all_household, timeout_s=cfg.admin_timeout_s)
+            raw = client._with_timeout(_get_all, timeout_s=cfg.admin_timeout_s)
             for h in _as_list(raw):
-                nh = _normalize_hit(h, "household")
-                if nh["id"] not in seen_ids:
-                    seen_ids.add(nh["id"])
-                    hits.append(nh)
+                nh = _normalize_hit(h, label)
+                if nh["id"] in seen_ids:
+                    continue
+                if label != "private" and _spaces.fact_audience(
+                        nh.get("metadata")) not in _spaces.visible_audiences(user_id):
+                    continue
+                seen_ids.add(nh["id"])
+                hits.append(nh)
         except (MemoryTimeout, Exception) as e:  # noqa: BLE001 - degrade
-            logger.warning("list_memories (household) failed: %s", e)
+            logger.warning("list_memories (%s) failed for %s: %s", label, user_id, e)
 
     return hits[:limit]
 

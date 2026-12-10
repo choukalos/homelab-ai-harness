@@ -1110,8 +1110,8 @@ def test_multiquery():
             "chuck", "where did the family go for the Round Rock trip")
         check("multiquery off: below-threshold fact gated out",
               hits_off == [], str(hits_off))
-        check("multiquery off: one query x two scopes",
-              len(fake2._mem.queries) == 2, str(fake2._mem.queries))
+        check("multiquery off: one query x three scopes (private+household+public)",
+              len(fake2._mem.queries) == 3, str(fake2._mem.queries))
     finally:
         for k, v in saved.items():
             if v is None:

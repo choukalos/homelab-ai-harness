@@ -18,6 +18,7 @@ Non-negotiables honored here:
   - Telemetry off (MEM0_TELEMETRY=false, set in client + compose).
 """
 from .config import MemoryConfig, load_config
+from . import spaces  # noqa: F401  (Phase 3 — re-exported for callers)
 from .interface import (
     delete_memory,
     delete_user_memories,
@@ -61,4 +62,6 @@ __all__ = [
     # Phase 8 — admin + observability
     "admin",
     "metrics",
+    # Phase 3 (guest-access plan) — memory spaces / audiences / seeding
+    "spaces",
 ]

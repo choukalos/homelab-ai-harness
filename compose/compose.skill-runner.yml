@@ -35,7 +35,15 @@ services:
       - MCP_SERVER_HOMELAB_STATUS_URL=http://mcp_homelab_status:8000
       - MCP_SERVER_FILESYSTEM_URL=http://mcp_filesystem:8000
       - MCP_SERVER_MEDIA_URL=http://mcp_media:8000
-      - SKILL_RUNNER_API_KEY=${LITELLM_KEY_CHUCK},${LITELLM_KEY_DYLAN}
+      # Allow-list of keys accepted by /api/chat + /api/memory/* (exact
+      # match). Guest-access Wave 2 (2026-12-10-guest-access.md): the
+      # holiday guest key is here so mcp_memory's forwarded X-API-Key and
+      # the guest's own /api/memory/* calls pass transport auth and get
+      # scoped by IdentityResolver (coworker) + space ACLs — the guest
+      # still only ever resolves to its private + public scope. Empty
+      # until the key is minted (Phase 1 runbook); main.py strips empty
+      # entries, so an unset LITELLM_KEY_GUEST_HOLIDAY is harmless.
+      - SKILL_RUNNER_API_KEY=${LITELLM_KEY_CHUCK},${LITELLM_KEY_DYLAN},${LITELLM_KEY_GUEST_HOLIDAY:-}
       # Scheduler persistence (2026-09-04): definitions are git-tracked and
       # mounted read-only (hot-reloaded on change); run state (last_run_at /
       # next_run_at) lives in /home/chuck/data, outside git.
@@ -111,6 +119,16 @@ services:
       # Identity (Phase 3): key -> user_id map (env var NAMES, not values)
       - SIRI_KEY_SERVICE=${SIRI_KEY_SERVICE}
       - MEMORY_USER_KEYS=${MEMORY_USER_KEYS}
+      # ── Guest access Wave 2 (2026-12-10-guest-access.md) ─────────
+      # Spaces/audience config for skills/runner/memory/spaces.py.
+      # Defaults match the plan (guest=coworker, admin=chuck sees ALL
+      # audiences); MEMORY_SPACES_JSON unset/empty = safe defaults
+      # (household family-rw with guests EXCLUDED, public read-all).
+      # Values live in .env (also loaded via env_file above).
+      - MEMORY_SPACES_JSON=${MEMORY_SPACES_JSON:-}
+      - MEMORY_GUEST_USER_IDS=${MEMORY_GUEST_USER_IDS:-coworker}
+      - MEMORY_AUDIENCE_ADMIN_USERS=${MEMORY_AUDIENCE_ADMIN_USERS:-chuck}
+      - MEMORY_USER_GROUPS=${MEMORY_USER_GROUPS:-}
       # Phase 8: admin key(s) for /api/memory/* (distinct from user keys)
       - MEMORY_ADMIN_API_KEY=${MEMORY_ADMIN_API_KEY}
       - MEM0_TELEMETRY=false

@@ -11,11 +11,13 @@ All functions are non-fatal and use the admin timeout budget
 """
 from __future__ import annotations
 
+import datetime
 import logging
 import time
 from typing import Dict, List, Optional
 
 from . import metrics as _metrics
+from . import spaces as _spaces
 from .config import load_config
 from .interface import _as_list, _get_client, _normalize_hit
 
@@ -122,6 +124,101 @@ def delete_user(user_id: str) -> int:
         logger.warning("admin delete_user failed for %s: %s", user_id, e)
         _metrics.get_metrics().record_error("delete_user")
         return 0
+
+
+def seed_space(
+    space: str,
+    facts,
+    audience: str = _spaces.AUDIENCE_ALL,
+    seeded: Optional[str] = None,
+) -> int:
+    """Seed facts into a named shared space (guest plan Phase 3b).
+
+    The public-space admin seeding path: family (Chuck-gated admin key,
+    same authorization boundary as the rest of this module) seeds the
+    ``public`` space with MOTD / model info / tips that guest
+    ``memory_search`` surfaces via the read ACL (``public`` read ``*``).
+    Each fact is stored as a discrete point (individually correctable /
+    deletable) with provenance metadata ``{space, seeded, kind,
+    audience}`` — ``audience`` defaults to ``all`` so family-seeded
+    public content is visible to every audience (family-gated content
+    belongs in household, not here).
+
+    ``facts`` is a list of strings or ``{"text": ..., "kind": ...}``
+    dicts. Returns the number of facts stored (best-effort; 0 on error /
+    disabled / invalid input — non-fatal, admin-budget ops).
+    """
+    cfg = load_config()
+    space = (space or "").strip()
+    if not cfg.enabled or not space:
+        return 0
+    if audience not in _spaces.AUDIENCES:
+        logger.warning(
+            "seed_space: invalid audience %r (use one of %s) — refused",
+            audience, list(_spaces.AUDIENCES))
+        return 0
+    normalized: List[dict] = []
+    for f in facts or []:
+        if isinstance(f, str):
+            normalized.append({"text": f.strip(), "kind": ""})
+        elif isinstance(f, dict) and str(f.get("text") or "").strip():
+            normalized.append({"text": str(f["text"]).strip(),
+                               "kind": str(f.get("kind") or "").strip()})
+    if not normalized:
+        return 0
+    seeded = seeded or datetime.date.today().isoformat()
+    scope_uid = _spaces.space_scope_uid(space, cfg.household_user_id)
+    client = _get_client()
+    stored = 0
+    for fact in normalized:
+        metadata = {
+            "source": "admin_seed",
+            "space": space,
+            "seeded": seeded,
+            "kind": fact["kind"],
+            "audience": audience,
+        }
+
+        def _add_op(text=fact["text"]):
+            return client._ensure_client().add(
+                [{"role": "user", "content": text}],
+                user_id=scope_uid, metadata=metadata, infer=False,
+            )
+
+        try:
+            client._with_timeout(_add_op, timeout_s=cfg.admin_timeout_s)
+            stored += 1
+        except Exception as e:  # noqa: BLE001 - degrade per fact
+            logger.warning("seed_space (%s) failed for fact %r: %s",
+                           space, fact["text"][:60], e)
+            _metrics.get_metrics().record_error("admin_seed")
+    logger.info("seed_space: %d/%d fact(s) seeded into '%s' (audience=%s, seeded=%s)",
+                stored, len(normalized), space, audience, seeded)
+    return stored
+
+
+def wipe_key_memories(user_id: str) -> int:
+    """Wipe a user's private memory scope on key deletion.
+
+    Guest-access plan rev 2 item 5 (retention cycle): a guest's private
+    memory is KEPT WHILE THE KEY LIVES, WIPED WHEN THE KEY IS DELETED
+    (post-expiry cleanup includes memory-scope deletion for the guest
+    user_id), and PRESERVED ACROSS EXTENSIONS (re-mint under the SAME
+    user_id keeps the memory). Shared spaces are untouched — this only
+    removes the user's own scope. The retention fact itself is seeded
+    into the public space (``spaces.GUEST_RETENTION_FACTS`` via
+    :func:`seed_space`) during Phase 3b.
+
+    Bypasses the ``_valid_user`` gate like the rest of this module (the
+    admin key is the authorization boundary). Returns the count deleted
+    (best-effort; 0 on error/timeout).
+    """
+    n = delete_user(user_id)
+    logger.info(
+        "key-deletion memory wipe: user_id=%s removed=%d (retention: kept "
+        "while the key lives, wiped on deletion, preserved across "
+        "extensions)", user_id, n)
+    return n
 
 
 def health() -> Dict:
