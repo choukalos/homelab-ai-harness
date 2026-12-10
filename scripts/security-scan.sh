@@ -26,6 +26,11 @@
 # Observation mode (OBSERVATION_MODE=1 in security-scan.conf, first 2
 # weeks): findings are reported but nothing is escalated. Flipping to 0
 # is a config edit, not a code change.
+#
+# Guest-surface assertions (guest-access plan rev 2 item 13 / H4, 2026-12-10):
+# check_guest_surface() adds four static regression groups — guest-allowlist,
+# guest-vision, guest-memory-acl, guest-budget — so future changes can't
+# silently widen guest access. See the function for the per-group contract.
 # =====================================================================
 set -euo pipefail
 
@@ -72,6 +77,7 @@ if [[ ${#NOISE_PATTERNS[@]} -eq 0 ]]; then
 fi
 RETENTION_DAILY_DAYS="${RETENTION_DAILY_DAYS:-90}"
 RETENTION_WEEKLY_WEEKS="${RETENTION_WEEKLY_WEEKS:-52}"
+GUEST_SCAN_ENABLED="${GUEST_SCAN_ENABLED:-1}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -449,6 +455,151 @@ check_baseline_age() {
   return 0
 }
 
+# --- Guest-surface assertions (guest-access plan rev 2 item 13 / H4) -----
+# Static regression assertions so future changes can't silently widen guest
+# access. Four groups (the check names appear in report/alerts on violation;
+# a stdout line confirms all four when clean):
+#   guest-allowlist   — the three guest MCP servers (mcp_search, mcp_vision,
+#                       mcp_memory) back the guest group tool allowlist and
+#                       still exist in litellm/config.yml, each with the F-1
+#                       `extra_headers: [Authorization]` opt-in (without it
+#                       guest identity collapses to the server fallback key);
+#                       the key-inventory snapshot shows guest-holiday in the
+#                       'guest' access group with exactly the 3 allowed models.
+#   guest-vision      — vision guest restrictions are wired end to end:
+#                       VISION_GUEST_KEYS passed by compose.mcp.yml, the key
+#                       var it references present in .env (else the wiring
+#                       resolves empty — F-5 class), and BOTH guest refusal
+#                       strings (local-path + URL) present in the vision
+#                       server source.
+#   guest-memory-acl  — memory identity wiring: MEMORY_GUEST_USER_IDS passed
+#                       by compose.skill-runner.yml, 'coworker' mapped in
+#                       MEMORY_USER_KEYS, no family user listed in the guest
+#                       audience, and a SET MEMORY_SPACES_JSON never opens
+#                       the household read ACL to '*'.
+#   guest-budget      — containment per the key-inventory snapshot: the guest
+#                       key carries a budget cap (<= $20, rev 2 item 7) and a
+#                       non-null expiry.
+# File paths are overridable via GUEST_SCAN_* env vars (documented in
+# security-scan.conf) so the groups can be exercised against fixtures.
+check_guest_surface() {
+  (( GUEST_SCAN_ENABLED )) || return 0
+  local repo="$SCRIPT_DIR/.."
+  local cfg="${GUEST_SCAN_LITELLM_CONFIG:-$repo/litellm/config.yml}"
+  local cmcp="${GUEST_SCAN_COMPOSE_MCP:-$repo/compose/compose.mcp.yml}"
+  local cskill="${GUEST_SCAN_COMPOSE_SKILL:-$repo/compose/compose.skill-runner.yml}"
+  local envf="${GUEST_SCAN_ENV_FILE:-$repo/.env}"
+  local vsrv="${GUEST_SCAN_VISION_SERVER:-$repo/mcp/servers/vision/server.py}"
+  local snap="${GUEST_SCAN_KEY_SNAPSHOT:-$SEC_DATA_DIR/key-inventory-snapshot.json}"
+  local n_before=$(( $(wc -l < "$ANOMALIES") + $(wc -l < "$NOTES") ))
+
+  # -- guest-allowlist: guest MCP servers exist + F-1 header opt-in.
+  local s
+  for s in mcp_search mcp_vision mcp_memory; do
+    if ! grep -qE "^  ${s}:" "$cfg" 2>/dev/null; then
+      add_finding anomaly guest-allowlist "MCP server '$s' missing from litellm/config.yml — guest group allowlist backing broken"
+      continue
+    fi
+    # Block = the '  <name>:' entry plus its indented body. Match the
+    # '- Authorization' LIST ITEM only (a bare word grep would pass on a
+    # comment mentioning the word).
+    if ! awk -v srv="$s" '$0 == "  " srv ":" { f=1; next } /^  [A-Za-z_][A-Za-z0-9_]*:/ { f=0 } f' "$cfg" | grep -qE '^[[:space:]]*-[[:space:]]*Authorization[[:space:]]*$'; then
+      add_finding anomaly guest-allowlist "MCP server '$s' lacks extra_headers Authorization in litellm/config.yml (F-1 regression — caller identity would not forward)"
+    fi
+  done
+
+  # -- guest-allowlist + guest-budget from the key-inventory snapshot.
+  if [[ -r "$snap" ]]; then
+    local snap_lines al="" bud="" exp=""
+    snap_lines="$(python3 - "$snap" <<'PYEOF'
+import json, sys, datetime
+entries = json.load(open(sys.argv[1]))
+ent = [k for k in entries if k.get("alias") == "guest-holiday"]
+if not ent:
+    print("ALLOWLIST|guest-holiday key missing from inventory snapshot")
+    print("BUDGET|guest-holiday key missing from inventory snapshot")
+    sys.exit(0)
+k = ent[0]
+al, bud = [], []
+if "guest" not in (k.get("access_groups") or []):
+    al.append("not in the 'guest' access group")
+models = sorted(k.get("models") or [])
+if models != sorted(["matrix-coder", "matrix-coder-fast", "studio-inkling-mini"]):
+    al.append(f"models {models} != the 3 allowed guest models")
+mb = k.get("max_budget")
+if mb is None:
+    bud.append("max_budget is null (no budget cap)")
+elif mb > 20:
+    bud.append(f"max_budget {mb} exceeds the $20 cap (rev 2 item 7)")
+exp = k.get("expires")
+if not exp:
+    bud.append("expires is null (no expiry)")
+else:
+    try:
+        when = datetime.datetime.fromisoformat(exp.replace("Z", "+00:00"))
+        if when.tzinfo is None:
+            when = when.replace(tzinfo=datetime.timezone.utc)
+        if when < datetime.datetime.now(datetime.timezone.utc):
+            print(f"EXPIRED|guest-holiday key expired {exp} — revoke cleanup per docs/guest-revoke-runbook-2026-12-10.md")
+    except ValueError:
+        pass
+print("ALLOWLIST|" + "; ".join(al))
+print("BUDGET|" + "; ".join(bud))
+PYEOF
+)" || snap_lines=""
+    while IFS='|' read -r grp detail; do
+      case "$grp" in
+        ALLOWLIST) [[ -n "$detail" ]] && add_finding anomaly guest-allowlist "$detail" ;;
+        BUDGET)   [[ -n "$detail" ]] && add_finding anomaly guest-budget "$detail" ;;
+        EXPIRED)  [[ -n "$detail" ]] && add_finding note guest-budget "$detail" ;;
+      esac
+    done <<< "$snap_lines"
+  else
+    add_finding note guest-allowlist "key-inventory snapshot unreadable ($snap) — guest allowlist/budget state unverifiable (run ./homelab.sh key audit --update-snapshot)"
+  fi
+
+  # -- guest-vision: restrictions wired end to end.
+  if ! grep -qE '^[[:space:]]*- VISION_GUEST_KEYS=\$\{LITELLM_KEY_GUEST_HOLIDAY' "$cmcp" 2>/dev/null; then
+    add_finding anomaly guest-vision "VISION_GUEST_KEYS wiring missing from compose/compose.mcp.yml — guest vision restrictions would be inert (F-5 class)"
+  elif ! grep -qE '^LITELLM_KEY_GUEST_HOLIDAY=.+' "$envf" 2>/dev/null; then
+    add_finding anomaly guest-vision "LITELLM_KEY_GUEST_HOLIDAY unset/empty in .env — VISION_GUEST_KEYS would resolve empty (guest vision restrictions inert)"
+  fi
+  local phrase
+  for phrase in "URL sources are disabled for guest keys" \
+                "local-path sources are disabled for guest keys"; do
+    if ! grep -qF "$phrase" "$vsrv" 2>/dev/null; then
+      add_finding anomaly guest-vision "vision server missing guest refusal: '$phrase' (mcp/servers/vision/server.py)"
+    fi
+  done
+
+  # -- guest-memory-acl: identity + audience + spaces wiring.
+  if ! grep -qE 'MEMORY_GUEST_USER_IDS=' "$cskill" 2>/dev/null; then
+    add_finding anomaly guest-memory-acl "MEMORY_GUEST_USER_IDS not wired in compose/compose.skill-runner.yml — guest audience resolution broken"
+  fi
+  local muk gui fam msj
+  muk="$(grep -E '^MEMORY_USER_KEYS=' "$envf" 2>/dev/null | head -1 || true)"
+  if [[ "$muk" != *"coworker="* ]]; then
+    add_finding anomaly guest-memory-acl "guest user 'coworker' not mapped in MEMORY_USER_KEYS (.env) — the guest key would have no memory identity"
+  fi
+  gui="$(grep -E '^MEMORY_GUEST_USER_IDS=' "$envf" 2>/dev/null | head -1 | cut -d= -f2- || true)"
+  for fam in chuck dylan; do
+    if [[ ",$gui," == *",$fam,"* ]]; then
+      add_finding anomaly guest-memory-acl "MEMORY_GUEST_USER_IDS lists family user '$fam' — the guest audience must resolve to guest keys only"
+    fi
+  done
+  msj="$(grep -E '^MEMORY_SPACES_JSON=' "$envf" 2>/dev/null | head -1 | cut -d= -f2- || true)"
+  if [[ -n "$msj" ]] && ! python3 -c 'import json, sys; d = json.loads(sys.argv[1]); sys.exit(1 if "*" in ((d.get("household") or {}).get("read") or []) else 0)' "$msj" 2>/dev/null; then
+    add_finding anomaly guest-memory-acl "MEMORY_SPACES_JSON household read ACL includes '*' — the family space would be guest-readable"
+  fi
+
+  # Stdout confirmation (assertion names visible in scan output when clean).
+  local n_after=$(( $(wc -l < "$ANOMALIES") + $(wc -l < "$NOTES") ))
+  if (( n_after == n_before )); then
+    echo "guest-surface: 4/4 groups OK (guest-allowlist, guest-vision, guest-memory-acl, guest-budget)"
+  fi
+  return 0
+}
+
 # --- Baseline diff table -------------------------------------------------
 # render_diff BASE LIVE: full baseline-vs-live table for the report.
 # The caller normalizes BOTH sides to the same item format (e.g. LISTENERS
@@ -514,6 +665,7 @@ main() {
   check_mail_tools
   check_sensitive_files
   check_processes
+  check_guest_surface
   if (( HAS_BASELINE )); then
     check_baseline_age
   fi

@@ -142,6 +142,9 @@ for ctr in $(docker ps --format '{{.Names}}'); do
     # Plain exact match (guard: check-set var may be absent from .env).
     ev="${ENVVARS[$k]:-}"
     if [ -z "$ev" ]; then
+      # Empty in BOTH container and .env = unset everywhere (compose
+      # interpolates ${VAR:-} to an empty string) — consistent, not drift.
+      [ -z "$cv" ] && continue
       drift=$((drift + 1)); ctr_drift[$ctr]=$((ctr_drift[$ctr] + 1))
       drift_lines+=("DRIFT ${ctr}: ${k} is set in the container but not defined in .env — review (stale/legacy key?)")
       continue
