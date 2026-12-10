@@ -30,6 +30,9 @@ LiteLLM Key Management
         --tpm N              Max tokens per minute (default: unlimited)
         --duration D         Key expiry: e.g. 30d, 1h, 1mo (default: never)
         --alias a            Short alias for the key (default: username)
+        --groups g1,g2       LiteLLM access-group ids (MCP scoping; REPLACES
+                             existing groups on update)
+        --max-parallel N     Max concurrent in-flight requests for this key
 
       Examples:
         ./homelab.sh key add simba --models matrix-coder,studio-gemma4-4b --budget 100
@@ -60,7 +63,9 @@ LiteLLM Key Management
 
   ./homelab.sh key update <key-or-alias-or-username> [options]
       Update an existing key (same options as add, plus --alias to rename
-      the key's alias).
+      the key's alias). NOTE: --groups REPLACES the key's existing
+      access_group_ids list — it does not merge. The before/after group
+      diff is printed and confirmed before the update is applied.
 
   ./homelab.sh key delete <key-or-alias-or-username>
       Delete a key.
@@ -187,7 +192,8 @@ e = {
     'expires': info.get('expires'),
     'created_at': info.get('created_at'),
     'last_active': info.get('last_active'),
-    'access_group_ids': info.get('access_group_ids') or []
+    'access_group_ids': info.get('access_group_ids') or [],
+    'max_parallel_requests': info.get('max_parallel_requests')
 }
 print(json.dumps(e))
 " 2>/dev/null)
@@ -249,15 +255,18 @@ _key_add() {
   local username="${1:?Usage: ./homelab.sh key add <username> [options]}"
   shift
   local models="" budget="" rpm="" tpm="" duration="" alias="${username}"
+  local groups="" parallel=""
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --models)   models="$2";    shift 2 ;;
-      --budget)   budget="$2";    shift 2 ;;
-      --rpm)      rpm="$2";      shift 2 ;;
-      --tpm)      tpm="$2";      shift 2 ;;
-      --duration) duration="$2";  shift 2 ;;
-      --alias)    alias="$2";     shift 2 ;;
+      --models)      models="$2";   shift 2 ;;
+      --budget)      budget="$2";   shift 2 ;;
+      --rpm)         rpm="$2";      shift 2 ;;
+      --tpm)         tpm="$2";      shift 2 ;;
+      --duration)    duration="$2"; shift 2 ;;
+      --alias)       alias="$2";    shift 2 ;;
+      --groups)      groups="$2";   shift 2 ;;
+      --max-parallel) parallel="$2"; shift 2 ;;
       *)          echo "Unknown option: $1" >&2; exit 1 ;;
     esac
   done
@@ -267,13 +276,16 @@ _key_add() {
 import json, sys
 d = {'user_id': sys.argv[1], 'key_alias': sys.argv[2]}
 models, budget, rpm, tpm, duration = sys.argv[3:8]
+groups, parallel = sys.argv[8:10]
 if models:   d['models'] = models.split(',')
 if budget:   d['max_budget'] = float(budget)
 if rpm:      d['rpm_limit'] = int(rpm)
 if tpm:      d['tpm_limit'] = int(tpm)
 if duration: d['duration'] = duration
+if groups:   d['access_group_ids'] = groups.split(',')
+if parallel: d['max_parallel_requests'] = int(parallel)
 print(json.dumps(d))
-" "${username}" "${alias}" "${models}" "${budget}" "${rpm}" "${tpm}" "${duration}")
+" "${username}" "${alias}" "${models}" "${budget}" "${rpm}" "${tpm}" "${duration}" "${groups}" "${parallel}")
 
   local resp
   resp=$(curl -s -X POST "${LITELLM_PROXY}/key/generate" \
@@ -329,6 +341,8 @@ print(json.dumps(d))
   fi
   [[ -n "${rpm}" ]]  && echo "  RPM Limit: ${rpm}"
   [[ -n "${tpm}" ]]  && echo "  TPM Limit: ${tpm}"
+  [[ -n "${parallel}" ]] && echo "  Max Parallel: ${parallel}"
+  [[ -n "${groups}" ]] && echo "  MCP Groups: ${groups}"
   [[ -n "${duration}" ]] && echo "  Expires:   ${duration} from now"
   echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 }
@@ -407,6 +421,8 @@ if budget is not None:
 print(f'Budget:     {budget_str}')
 print(f'RPM limit:  {k.get(\"rpm_limit\", \"unlimited\")}')
 print(f'TPM limit:  {k.get(\"tpm_limit\", \"unlimited\")}')
+print(f'Max parallel: {k.get(\"max_parallel_requests\") or \"unlimited\"}')
+print(f'Access groups: {\", \".join(k.get(\"access_group_ids\") or []) or \"none\"}')
 print(f'Expires:    {k.get(\"expires\") or \"never\"}')
 print(f'Blocked:    {\"yes\" if k.get(\"blocked\") else \"no\"}')
 print(f'Created:    {k.get(\"created_at\", \"N/A\")}')
@@ -427,31 +443,72 @@ _key_update() {
   fi
 
   local models="" budget="" rpm="" tpm="" duration="" new_alias=""
+  local groups="" parallel=""
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --models)   models="$2";    shift 2 ;;
-      --budget)   budget="$2";    shift 2 ;;
-      --rpm)      rpm="$2";      shift 2 ;;
-      --tpm)      tpm="$2";      shift 2 ;;
-      --duration) duration="$2";  shift 2 ;;
-      --alias)    new_alias="$2"; shift 2 ;;
+      --models)      models="$2";   shift 2 ;;
+      --budget)      budget="$2";   shift 2 ;;
+      --rpm)         rpm="$2";      shift 2 ;;
+      --tpm)         tpm="$2";      shift 2 ;;
+      --duration)    duration="$2"; shift 2 ;;
+      --alias)       new_alias="$2"; shift 2 ;;
+      --groups)      groups="$2";   shift 2 ;;
+      --max-parallel) parallel="$2"; shift 2 ;;
       *)          echo "Unknown option: $1" >&2; exit 1 ;;
     esac
   done
+
+  # ── Group diff check (guest-access rev 2 item 11) ──
+  # /key/update with access_group_ids REPLACES the list (it does not merge),
+  # so surface the before/after diff and require confirmation before applying.
+  if [[ -n "${groups}" ]]; then
+    local before_groups_json after_groups="[\"${groups//,/\", \"}\"]"
+    before_groups_json=$(echo "${all_json:-$(_key_fetch_all)}" | python3 -c "
+import sys, json
+keys = json.load(sys.stdin)
+k = next((x for x in keys if x['hash'] == sys.argv[1]), None)
+print(json.dumps((k or {}).get('access_group_ids') or []))
+" "${hash}" 2>/dev/null)
+    [[ -n "${before_groups_json}" ]] || before_groups_json="[]"
+    local diff_out
+    diff_out=$(BEFORE="${before_groups_json}" AFTER="${after_groups}" python3 -c "
+import os, json
+b = json.loads(os.environ['BEFORE'])
+a = json.loads(os.environ['AFTER'])
+added = [g for g in a if g not in b]
+removed = [g for g in b if g not in a]
+print('  before: {}'.format(b))
+print('  after:  {}'.format(a))
+print('  + added:   {}'.format(added if added else '(none)'))
+print('  - removed: {}'.format(removed if removed else '(none)'))
+")
+    echo "⚠️  --groups REPLACES the key's access_group_ids (no merge). Group diff:"
+    echo "${diff_out}"
+    if [[ -n "${LITELLM_YES:-}" ]]; then
+      echo "   (LITELLM_YES set — proceeding without confirmation)"
+    else
+      local ans
+      read -rp "Apply this group change? [y/N] " ans || { echo "Aborted (no confirmation)."; exit 1; }
+      [[ "${ans}" == "y" || "${ans}" == "Y" ]] || { echo "Aborted — no changes applied."; exit 1; }
+    fi
+  fi
 
   local payload
   payload=$(python3 -c "
 import json, sys
 d = {'key': sys.argv[1]}
 models, budget, rpm, tpm, duration, new_alias = sys.argv[2:8]
+groups, parallel = sys.argv[8:10]
 if models:   d['models'] = models.split(',')
 if budget:   d['max_budget'] = float(budget)
 if rpm:      d['rpm_limit'] = int(rpm)
 if tpm:      d['tpm_limit'] = int(tpm)
 if duration: d['duration'] = duration
 if new_alias: d['key_alias'] = new_alias
+if groups:   d['access_group_ids'] = groups.split(',')
+if parallel: d['max_parallel_requests'] = int(parallel)
 print(json.dumps(d))
-" "${hash}" "${models}" "${budget}" "${rpm}" "${tpm}" "${duration}" "${new_alias}")
+" "${hash}" "${models}" "${budget}" "${rpm}" "${tpm}" "${duration}" "${new_alias}" "${groups}" "${parallel}")
 
   local resp
   resp=$(curl -s -X POST -H "Authorization: Bearer ${LITELLM_MASTER}" \
@@ -744,8 +801,8 @@ _key_rotate() {
   entry=$(_key_get_by_hash "${all_json}" "${hash}")
   [[ "${entry}" != "NOT_FOUND" ]] || { echo "❌ Internal key lookup failed." >&2; exit 1; }
 
-  local user_id models_json max_budget rpm_limit tpm_limit groups_json alias key_name
-  read -r user_id models_json max_budget rpm_limit tpm_limit groups_json alias key_name <<<"$(echo "${entry}" | python3 -c "
+  local user_id models_json max_budget rpm_limit tpm_limit groups_json alias key_name parallel
+  read -r user_id models_json max_budget rpm_limit tpm_limit groups_json alias key_name parallel <<<"$(echo "${entry}" | python3 -c "
 import sys, json
 k = json.load(sys.stdin)
 print('\t'.join([
@@ -757,6 +814,7 @@ print('\t'.join([
     json.dumps(k.get('access_group_ids') or []),
     str(k.get('alias') or ''),
     str(k.get('key_name') or ''),
+    'null' if k.get('max_parallel_requests') is None else str(k['max_parallel_requests']),
 ]))
 " 2>/dev/null)"
 
@@ -828,7 +886,7 @@ print('\t'.join([
   payload=$(python3 -c "
 import json, sys
 d = {'key_alias': sys.argv[1]}
-uid, models, budget, rpm, tpm, groups = sys.argv[2:8]
+uid, models, budget, rpm, tpm, groups, parallel = sys.argv[2:9]
 if uid: d['user_id'] = uid
 models = json.loads(models)
 if models: d['models'] = models
@@ -837,8 +895,9 @@ if rpm != 'null':   d['rpm_limit'] = int(rpm)
 if tpm != 'null':   d['tpm_limit'] = int(tpm)
 groups = json.loads(groups)
 if groups: d['access_group_ids'] = groups
+if parallel != 'null': d['max_parallel_requests'] = int(parallel)
 print(json.dumps(d))
-" "${alias}" "${user_id}" "${models_json}" "${max_budget}" "${rpm_limit}" "${tpm_limit}" "${groups_json}")
+" "${alias}" "${user_id}" "${models_json}" "${max_budget}" "${rpm_limit}" "${tpm_limit}" "${groups_json}" "${parallel}")
 
   resp=$(curl -s --max-time 30 -X POST "${LITELLM_PROXY}/key/generate" \
     -H "Authorization: Bearer ${LITELLM_MASTER}" \
