@@ -32,7 +32,7 @@ Restricted Thor→Matrix SSH (the handoff's recommended option):
 | Capability granted | Run `run-with-key.sh` only. No shell, no pty, no port/X/agent forwarding, source-restricted to thor's IP (192.168.4.54) |
 
 Exact line + copy-paste install steps for chuck:
-`tmp/pi-long-task/2026-11-27T23-49-37-457Z-d661e6dc/t1-ssh-install-instructions.md`
+`/home/chuck/workspace/tmp/pi-long-task/2026-11-27T23-49-37-457Z-d661e6dc/t1-ssh-install-instructions.md`
 
 ### 2.1 stdin envelope protocol
 

@@ -1,4 +1,7 @@
 # Never commit private content
+# SAFETY NET: transient/scratch work lives in /home/chuck/workspace/tmp/ —
+# if a tmp/ ever reappears here it must NOT be committed (2026-12-10: repo-local
+# tmp/ was retired for exactly this leak risk).
 tmp/
 /media/
 outputs/
