@@ -41,6 +41,25 @@ LiteLLM Key Management
         ./homelab.sh key add family         # unlimited, all models
         ./homelab.sh key add guest --duration 30d --budget 5
 
+      Guest / untrusted-key recipe (outside users, e.g. holiday visitors):
+        1. MCP scope: create or reuse a LiteLLM access group limiting the
+           MCP servers (guest tier = search + vision + memory):
+             POST /v1/unified_access_group {"access_group_name":"guest",
+             "access_mcp_server_ids":[...]}  (master key; look ids up via
+             GET /v1/mcp_server/registry)
+        2. Mint restricted: ./homelab.sh key add <user> --models <2-3 models>
+           --budget N --duration 14d --groups <access-group-id>
+           NOTE: rpm_limit is recorded but NOT enforced on LiteLLM
+           v1.104.0 — real containment is budget + expiry + model/tool scope;
+           max_parallel_requests is unimplementable on the MCP path — don't set it.
+        3. Wire identity (guest memory + vision refusals): add <user>=<key>
+           to MEMORY_USER_KEYS and the key to VISION_GUEST_KEYS in .env,
+           then recreate skill-runner + mcp_vision.
+        4. Verify BEFORE handover: scripts/security-scan.sh (guest-surface
+           assertions) + a live adversarial pass on the real key.
+        5. Docs: docs/guest-handover-2026-12-10.md (handover package) and
+           docs/guest-revoke-runbook-2026-12-10.md (revoke/cleanup steps).
+
   ./homelab.sh key add-agent <slug> [options]
       Stand up an agent key end-to-end (Phase 13.5, framework step 6):
       mint with the work-type model + the kanban pipeline model (KANBAN_MODEL),
