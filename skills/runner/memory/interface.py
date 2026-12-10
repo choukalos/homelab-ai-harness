@@ -154,6 +154,69 @@ def _extract_ids(res: Any) -> List[str]:
     return ids
 
 
+def _extract_facts(res: Any) -> List[tuple]:
+    """Best-effort (id, text) pairs from an add() result.
+
+    mem0 2.x result items carry the stored fact under ``memory`` (or
+    ``text``); the truncation guard (proposal memory-fact-truncation-
+    guard) needs the TEXT, not just the id. Items without recoverable
+    text are skipped (the id still counts as stored).
+    """
+    out: List[tuple] = []
+    for item in _as_list(res):
+        mid = item.get("id")
+        text = item.get("memory") or item.get("text") or ""
+        if mid:
+            out.append((str(mid), str(text)))
+    return out
+
+
+def _guard_truncated_facts(
+    facts: List[tuple],
+    user_id: str,
+    source: str,
+    run_id: Optional[str],
+) -> None:
+    """Fix up facts that were hard-cut mid-clause at write time.
+
+    Proposal memory-fact-truncation-guard (2026-12-10): when a composed
+    fact exceeds what the extraction produced intact (LLM max_tokens cut,
+    upstream cap), the stored text ends mid-sentence. For each stored fact
+    that ``policy.looks_truncated`` flags, trim back to the last
+    sentence/clause boundary, append the ``[truncated]`` marker, refresh
+    the entry in place, and log a warning naming the fact id and the
+    dropped length. The source reference for recovery is the fact's
+    existing provenance metadata (``source`` / ``turn_id`` — stored on
+    every write since Phase 5). Best-effort: any error degrades silently
+    (a failed fix-up must never fail the write that produced the fact).
+    """
+    for mid, text in facts:
+        try:
+            if not text or not _policy.looks_truncated(text):
+                continue
+            trimmed = _policy.trim_at_boundary(text)
+            dropped = len(text.rstrip()) - len(trimmed.rstrip(" [truncated]"))
+            if update_memory(mid, trimmed):
+                logger.warning(
+                    "memory write truncation guard: fact %s for %s was cut "
+                    "mid-clause (source=%s, run_id=%s); trimmed %d char(s) "
+                    "at a clause boundary and marked [truncated] — full text "
+                    "recoverable from the source reference",
+                    mid, user_id, source, run_id or "-", max(dropped, 0),
+                )
+                _metrics.get_metrics().record_error("writeback-truncated")
+            else:
+                logger.warning(
+                    "memory write truncation guard: fact %s for %s cut "
+                    "mid-clause but the in-place trim failed — left as-is",
+                    mid, user_id,
+                )
+        except Exception as e:  # noqa: BLE001 - never fail the write
+            logger.warning(
+                "memory write truncation guard error for %s: %s", mid, e
+            )
+
+
 def _parse_ts(value: Any) -> Optional[datetime]:
     """Parse an ISO-8601 timestamp (mem0 format). ``None`` on failure."""
     if not value:
@@ -439,6 +502,54 @@ def _dedupe_find(
     return (best, best_kind) if best is not None else (None, None)
 
 
+def _snapshot_key_find(
+    client: MemoryClient,
+    cfg: MemoryConfig,
+    user_id: str,
+    fact_text: str,
+) -> Optional[dict]:
+    """Find an existing fact that ``fact_text`` RESTATES without detail.
+
+    Proposal memory-snapshot-dedupe-key (2026-12-10): scheduled snapshots
+    re-state the same closed-out event nightly with wording drift that
+    defeats text-similarity dedupe. Search the write scope (raw cosine,
+    same mechanism as ``_dedupe_find`` but WITHOUT the threshold gate —
+    the event key is the gate), then keep the best candidate whose event
+    key matches and that adds no new detail (``policy.
+    snapshot_is_restatement``). Returns the hit dict or ``None`` (also on
+    any error — the caller degrades to a plain insert).
+    """
+    if not cfg.retrieval_allowed or not fact_text:
+        return None
+    query = _policy.lesson_stem(fact_text) or fact_text
+
+    def _op():
+        mem = client._ensure_client()
+        qvec = mem.embedding_model.embed(query, "search")
+        return mem.vector_store.search(
+            query, qvec, top_k=5, filters={"user_id": user_id}
+        )
+
+    try:
+        raw = client._with_timeout(_op, timeout_s=cfg.timeout_s)
+    except Exception as e:  # noqa: BLE001 - degrade to plain insert
+        logger.info(
+            "memory snapshot-key search failed for %s (degrading to insert): %s",
+            user_id, e,
+        )
+        return None
+
+    best: Optional[dict] = None
+    for sp in _as_list(raw):
+        nh = _scored_hit(sp)
+        if not nh["id"] or not nh["text"]:
+            continue
+        if _policy.snapshot_is_restatement(fact_text, nh["text"]):
+            if best is None or nh["score"] > best["score"]:
+                best = nh
+    return best
+
+
 # ── Public API ────────────────────────────────────────────────────────
 def search_memory(
     user_id: str,
@@ -717,6 +828,29 @@ def learn_from_turn(
                 "falling back to plain insert",
                 user_id, hit["id"],
             )
+        else:
+            # Event-key snapshot dedupe (proposal memory-snapshot-dedupe-
+            # key, 2026-12-10): text-similarity dedupe missed a nightly
+            # restatement of the same closed-out event — check the event
+            # key (component, action, dates). A restatement that adds NO
+            # detail is SUPPRESSED (the existing entry is returned, its
+            # text/updated_at untouched; the suppression is audited via
+            # the log line + the writeback metric counter). A candidate
+            # that DOES add detail falls through to the merge/insert
+            # path below.
+            key_hit = _snapshot_key_find(client, cfg, write_scope, fact_text)
+            if key_hit is not None:
+                logger.info(
+                    "learn_from_turn snapshot-key suppression: existing "
+                    "memory %s for %s restated without new detail "
+                    "(event key match, score=%.3f) — write suppressed, "
+                    "existing entry returned unchanged",
+                    key_hit["id"], user_id, key_hit["score"],
+                )
+                _metrics.get_metrics().record_writeback(
+                    "dedupe-key", time.monotonic() - t0, 1
+                )
+                return [str(key_hit["id"])]
 
     try:
         res = client._with_timeout(
@@ -726,6 +860,9 @@ def learn_from_turn(
         _metrics.get_metrics().record_writeback(
             "ok", time.monotonic() - t0, len(ids)
         )
+        # Truncation guard (proposal memory-fact-truncation-guard):
+        # fix up any stored fact that was hard-cut mid-clause.
+        _guard_truncated_facts(_extract_facts(res), user_id, source, run_id)
         if cfg.debug_logging:
             logger.debug("learn_from_turn stored %d fact(s) for %s: %s",
                          len(ids), user_id, ids)

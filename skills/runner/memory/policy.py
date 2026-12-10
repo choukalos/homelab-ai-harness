@@ -245,3 +245,156 @@ Rules:
 - Always respond with syntactically valid JSON in the exact requested
   format — no extra prose, no comments, no trailing commas.
 """
+
+# ── Truncation guard (proposal memory-fact-truncation-guard, 2026-12-10) ──
+# A fact that was hard-cut (extraction LLM hit max_tokens, upstream cap,
+# or a transport cut) ends mid-clause: no terminal punctuation. Trim back
+# to the last sentence/clause boundary and mark the fact so consumers know
+# it is incomplete and can follow the source reference (metadata source /
+# turn_id) for the full text.
+
+# Characters that legitimately END a stored fact.
+_TERMINAL_CHARS = ".!?…\"'`)]}»》。！？"
+# Characters to trim back to (sentence end, then clause level).
+_BOUNDARY_CHARS = ".!?;:,–—"
+
+# Facts shorter than this are never treated as truncated — a short fact
+# without terminal punctuation (e.g. "User prefers dark mode") is normal,
+# not a cut. Only long, mid-clause-ending facts get the guard.
+_TRUNCATION_MIN_LEN = 80
+
+
+def looks_truncated(text: str) -> bool:
+    """True when ``text`` appears hard-cut mid-clause.
+
+    Heuristic (conservative — false negatives are fine, false positives
+    would corrupt good facts): a fact of at least ``_TRUNCATION_MIN_LEN``
+    chars whose last non-space character is NOT terminal punctuation.
+    """
+    t = (text or "").rstrip()
+    if len(t) < _TRUNCATION_MIN_LEN:
+        return False
+    if not t:
+        return False
+    return t[-1] not in _TERMINAL_CHARS
+
+
+def trim_at_boundary(text: str, marker: str = " [truncated]") -> str:
+    """Trim ``text`` back to the last sentence/clause boundary.
+
+    Returns the trimmed text with ``marker`` appended. If no boundary is
+    found past the 40% floor, keeps the text as-is (the marker alone still
+    flags it). Idempotent: text already carrying the marker is returned
+    unchanged.
+    """
+    t = (text or "").rstrip()
+    if not t or t.endswith("[truncated]"):
+        return t
+    # Walk back to the last boundary that keeps a reasonable amount of
+    # content (>= 20% of the fact) — trimming to a boundary in the first
+    # few words would destroy more than it saves.
+    floor = max(1, int(len(t) * 0.2))
+    for i in range(len(t) - 1, -1, -1):
+        if t[i] in _BOUNDARY_CHARS and i + 1 >= floor:
+            return t[: i + 1].rstrip() + marker
+    return t + marker
+
+
+# ── Event-key dedupe (proposal memory-snapshot-dedupe-key, 2026-12-10) ──
+# Scheduled snapshots re-state the same closed-out event nightly with
+# minor wording drift, defeating text-similarity dedupe. An event key
+# (component, action, date) identifies "the same event" across wordings;
+# a snapshot whose event key already exists AND adds no new detail is
+# suppressed instead of written as a parallel entry.
+
+_EVENT_DATE_RE = re.compile(r"\b(\d{4}-\d{2}-\d{2})\b")
+# Component tokens: path-ish tokens (incl. a leading slash),
+# backticked/quoted identifiers.
+_COMPONENT_RE = re.compile(r"`([^`]+)`|\"([^\"]+)\"|'([^']+)'")
+_PATH_TOKEN_RE = re.compile(r"\b[\w.\-]+/[\w./\-]+\b|/[\w.\-]+\b")
+# Action verbs that mark a completion/state-change event.
+_EVENT_ACTION_RE = re.compile(
+    r"(?i)\b(shipped|ship|deployed|deploy|applied|fixed|added|removed|"
+    r"retired|revoked|merged|completed|created|migrated|renamed|"
+    r"blocked|dismissed|accepted|landed|closed|rolled back|rebuilt|"
+    r"recreated|upgraded|installed|disabled|enabled)\b"
+)
+# Detail tokens that make a re-statement worth keeping: new artifact
+# refs, new numbers, new commit shas.
+_DETAIL_TOKEN_RE = re.compile(
+    r"\b(?:[0-9a-f]{7,40}|\$[\d,.]+|\d+(?:\.\d+)?%|\d{2,})\b"
+)
+
+
+def event_key(text: str) -> Optional[Tuple[str, str, Tuple[str, ...]]]:
+    """Normalize ``text`` to an event key ``(component, action, dates)``.
+
+    Operates on the LESSON STEM (the ``Lesson (YYYY-MM-DD):`` prefix is
+    the snapshot date — noise; the body carries the event's own dates).
+    Returns ``None`` when the text carries no event signal (no date and
+    no component token) — such texts are never key-matched (text-only
+    dedupe still applies to them).
+      - component: first backticked/quoted token or path-ish token
+        (lowercased), else ""
+      - action: first action-verb match (lowercased), else ""
+      - dates: sorted unique YYYY-MM-DD dates in the body
+    """
+    t = lesson_stem(text or "")
+    dates = tuple(sorted(set(_EVENT_DATE_RE.findall(t))))
+    comp = ""
+    m = _COMPONENT_RE.search(t)
+    if m:
+        comp = next(g for g in m.groups() if g).strip().lower()
+    if not comp:
+        pm = _PATH_TOKEN_RE.search(t)
+        if pm:
+            comp = pm.group(0).strip().lower()
+    am = _EVENT_ACTION_RE.search(t)
+    action = am.group(1).lower() if am else ""
+    if not comp and not dates:
+        return None
+    return (comp, action, dates)
+
+
+def _key_detail_tokens(text: str) -> set:
+    """Artifact/detail tokens (shas, $ amounts, %, multi-digit numbers).
+
+    Computed on the lesson STEM — the ``Lesson (date):`` prefix is the
+    snapshot date, noise that would make every nightly re-statement look
+    like it carries "new" detail.
+    """
+    return {m.group(0) for m in _DETAIL_TOKEN_RE.finditer(lesson_stem(text or ""))}
+
+
+def snapshot_is_restatement(new_text: str, existing_text: str) -> bool:
+    """True when ``new_text`` restates the SAME event as ``existing_text``
+    without adding detail — suppress the write.
+
+    Requires (all):
+      - both texts have an event key, and (component, action) match;
+      - every date in the new text also appears in the existing text
+        (a missing date in EITHER direction does not block a match —
+        the snapshot restatement often drops the date entirely);
+      - the new text introduces NO detail token (sha / $ amount / % /
+        multi-digit number) absent from the existing text;
+      - the new text is not materially longer (> 1.5x) than the existing
+        one (a longer same-key text usually carries new detail in prose
+        form — let the merge/refresh path handle it instead).
+    """
+    nk = event_key(new_text)
+    if nk is None:
+        return False
+    ek = event_key(existing_text)
+    if ek is None:
+        return False
+    if nk[:2] != ek[:2]:
+        return False
+    new_dates = set(nk[2])
+    if not new_dates <= set(ek[2]):
+        return False
+    new_details = _key_detail_tokens(new_text)
+    if not new_details <= _key_detail_tokens(existing_text):
+        return False
+    if len(new_text) > 1.5 * max(len(existing_text), 1):
+        return False
+    return True

@@ -74,6 +74,10 @@ class MemoryClient:
                             "api_key": self.cfg.litellm_api_key,
                             "openai_base_url": self.cfg.litellm_base_url,
                             "temperature": 0.1,
+                            # Truncation guard (memory-fact-truncation-guard):
+                            # mem0 defaults this to 2000 — a multi-fact
+                            # extraction that hits the cap is cut mid-sentence.
+                            "max_tokens": self.cfg.extraction_max_tokens,
                         },
                     },
                     "embedder": {

@@ -115,6 +115,14 @@ class MemoryConfig:
     # prompt (inclusion/exclusion + trust rules, PDF §6). Empty string =
     # use policy.DEFAULT_EXTRACTION_INSTRUCTIONS.
     extraction_instructions: str = ""
+    # Truncation guard (proposal memory-fact-truncation-guard, 2026-12-10):
+    # mem0's OpenAIConfig defaults the extraction LLM to max_tokens=2000 —
+    # a multi-fact extraction that hits the cap is hard-cut MID-SENTENCE
+    # (the 2026-11-30 evidence: two facts stored ending '...action sequences
+    # need' / '...comic pages 3-4 have near-'). Raise the generation budget
+    # so composed facts fit; the write-path guard in interface.py trims any
+    # residual cut at a sentence boundary and marks it '[truncated]'.
+    extraction_max_tokens: int = 4000
 
     # Virtual user_id used to scope household (explicitly shared) facts.
     household_user_id: str = "household"
@@ -154,6 +162,7 @@ def load_config() -> MemoryConfig:
         ),
         litellm_api_key=os.environ.get("MEMORY_LITELLM_KEY", ""),
         extraction_model=os.environ.get("MEMORY_EXTRACTION_MODEL", "matrix-coder"),
+        extraction_max_tokens=_env_int("MEMORY_EXTRACTION_MAX_TOKENS", 4000),
         qdrant_url=os.environ.get("MEMORY_QDRANT_URL", "http://qdrant:6333"),
         qdrant_api_key=os.environ.get("MEMORY_QDRANT_API_KEY", ""),
         collection=os.environ.get("MEMORY_COLLECTION", "mem0_memories"),
