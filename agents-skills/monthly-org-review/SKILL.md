@@ -79,6 +79,11 @@ Call the `mcp_skills` MCP tool **`run_skill`** with:
 
 ## Output
 
-Result keys: `status` (`generated` / `skipped`), `summary`, `month`,
+Result keys: `status` (`generated` / `skipped` / `error`), `summary`, `month`,
 `gate`, `artifact_path`, `goals_sidecar`, `goals_applied`,
 `kb_forget_results`, `guardrail_notes`, `inputs`. Max runtime 300s.
+Write-target preflight (2026-12-10): both write targets are probed for
+writability BEFORE any model work — an unwritable target aborts fast with
+`error_code: write-target-unwritable` and the real exception text (errno),
+never after a ~5-minute synthesis run; write failures surface the actual
+exception, not a generic message.

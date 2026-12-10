@@ -100,10 +100,11 @@ import json
 import logging
 import os
 import re
+import time
 import urllib.request
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Optional, Tuple
 
 logger = logging.getLogger("skill.monthly_org_review")
 
@@ -1299,14 +1300,49 @@ def _fallback_parts(goals: dict, kb: dict) -> dict:
     }
 
 
-def _write_file(path: Path, content: str) -> Optional[str]:
+def _preflight_target(path: Path) -> Optional[str]:
+    """Writability probe for a review-doc write target.
+
+    Proposal review-doc-write-preflight (2026-12-10): on 2026-12-04 both
+    review skills burned ~5 minutes of model work and then failed with the
+    same opaque 'failed to write the review doc' — one shared target was
+    unwritable and nothing said so. Probe BEFORE any model work: create
+    and remove a temp file in the target's parent. Retries once for a
+    transient failure (NAS blip). Returns ``None`` when writable, else
+    the error text (exception type + message + errno) for the caller to
+    surface verbatim.
+    """
+    last = ""
+    for attempt in (1, 2):
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            probe = path.parent / f".{path.name}.preflight-{os.getpid()}"
+            probe.write_text("", encoding="utf-8")
+            probe.unlink(missing_ok=True)
+            return None
+        except OSError as exc:
+            last = f"{type(exc).__name__}: {exc} (errno={exc.errno})"
+            if attempt == 1:
+                time.sleep(1.0)
+    return f"write target {path} is not writable — {last}"
+
+
+def _write_file(path: Path, content: str) -> Tuple[Optional[str], Optional[str]]:
+    """Write ``content`` to ``path``. Returns ``(path_str, None)`` on
+    success or ``(None, error_text)`` on failure — the error text carries
+    the real exception (type + message + errno), not a generic message
+    (proposal review-doc-write-preflight)."""
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
-        return str(path)
+        return str(path), None
     except OSError as exc:
-        logger.warning("monthly_org_review: write failed for %s: %s", path, exc)
-        return None
+        err = (
+            f"write failed for {path}: "
+            f"{type(exc).__name__}: {exc} (errno={exc.errno})"
+        )
+        logger.warning("monthly_org_review: %s", err)
+        return None, err
 
 
 # ---------------------------------------------------------------------------
@@ -1366,6 +1402,11 @@ def run(params: dict, job: Any, client: Any = None) -> dict:
     if job is not None and hasattr(job, "add_log"):
         job.add_log(f"monthly_org_review: month={month_label} gate: {gate_reason}")
 
+    # --- write-target preflight (proposal review-doc-write-preflight) ---
+    # The gate skip stays first (cheap, no side effects); then resolve BOTH
+    # write targets and probe writability BEFORE any collection or model
+    # work: a dead target must abort in milliseconds with the real error,
+    # not after a ~5-minute synthesis run.
     if not gate_run:
         summary = f"monthly_org_review {month_label}: skipped — {gate_reason}"
         if job is not None and hasattr(job, "add_log"):
@@ -1374,6 +1415,24 @@ def run(params: dict, job: Any, client: Any = None) -> dict:
         return {
             "status": "skipped",
             "reason": gate_reason,
+            "summary": summary,
+            "month": month_label,
+            "artifact_path": None,
+            "goals_sidecar": None,
+        }
+
+    sidecar_path_obj = _resolve_template(sidecar_tpl, month_label)
+    output_path_obj = _resolve_template(output, month_label)
+    probe_err = _preflight_target(sidecar_path_obj) or _preflight_target(output_path_obj)
+    if probe_err:
+        summary = f"monthly_org_review {month_label}: aborted before synthesis — {probe_err}"
+        if job is not None and hasattr(job, "add_log"):
+            job.add_log(summary)
+        logger.error(summary)
+        return {
+            "status": "error",
+            "error_code": "write-target-unwritable",
+            "error": probe_err,
             "summary": summary,
             "month": month_label,
             "artifact_path": None,
@@ -1405,17 +1464,22 @@ def run(params: dict, job: Any, client: Any = None) -> dict:
     # --- sidecar (always written — the proposal record) ---
     next_cycle = f"{(mstart + timedelta(days=32)).replace(day=1).year:04d}-{(mstart + timedelta(days=32)).replace(day=1).month:02d}"
     sidecar_text, sidecar_status = _sidecar_content(parts, goals, month_label, next_cycle, notes)
-    sidecar_path = _write_file(_resolve_template(sidecar_tpl, month_label), sidecar_text)
+    sidecar_path, sidecar_err = _write_file(sidecar_path_obj, sidecar_text)
+    if sidecar_err:
+        notes.append(f"sidecar write failed: {sidecar_err}")
 
     # --- conservative application: goals.md ONLY with the explicit param ---
     goals_applied = False
     if apply_goals:
         if parts["goal_adaptation"]["proposed_ok"]:
             goals_path = REPO_ROOT / "docs" / "org" / "goals.md"
-            if _write_file(goals_path, parts["goal_adaptation"]["proposed_goals_md"] + "\n"):
+            goals_written, goals_err = _write_file(
+                goals_path, parts["goal_adaptation"]["proposed_goals_md"] + "\n"
+            )
+            if goals_written:
                 goals_applied = True
             else:
-                notes.append("apply_goals=true but the goals.md write failed")
+                notes.append(f"apply_goals=true but the goals.md write failed: {goals_err}")
         else:
             notes.append(
                 "apply_goals=true but no guardrail-valid proposed rewrite — "
@@ -1436,12 +1500,13 @@ def run(params: dict, job: Any, client: Any = None) -> dict:
         month_label, mstart, goals, parts, kb, board, mode, gate_reason,
         sidecar_rel, apply_goals, apply_kb, goals_applied, kb_results, notes,
     )
-    path = _write_file(_resolve_template(output, month_label), doc)
+    path, write_err = _write_file(output_path_obj, doc)
     if path is None:
         return {
             "status": "error",
-            "error": "failed to write the review doc",
-            "summary": f"monthly_org_review {month_label}: failed to write the review doc",
+            "error_code": "write-target-unwritable",
+            "error": write_err or "failed to write the review doc",
+            "summary": f"monthly_org_review {month_label}: {write_err or 'failed to write the review doc'}",
             "month": month_label,
             "artifact_path": None,
             "goals_sidecar": sidecar_path,

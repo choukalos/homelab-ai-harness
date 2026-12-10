@@ -831,6 +831,48 @@ def test_bad_params():
         check("malformed force_date -> error dict", "error" in res, str(res))
 
 
+def test_write_target_preflight():
+    print("test_write_target_preflight")
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t)
+        mod = load_skill(tmp)
+        state = wire_fakes(mod, FakeBoardConn(), GOOD_LLM, make_client())
+        job = FakeJob()
+
+        # Unwritable target (read-only dir) -> abort BEFORE any LLM call,
+        # with the real error (proposal review-doc-write-preflight).
+        locked = tmp / "locked"
+        locked.mkdir()
+        bad_out = str(locked / "reviews" / "YYYY-MM.md")
+        os.chmod(locked, 0o500)
+        try:
+            res = mod.run(
+                {"force_date": "2026-12-04", "output": bad_out}, job, make_client()
+            )
+        finally:
+            os.chmod(locked, 0o700)
+        check("unwritable target -> status error",
+              res.get("status") == "error", str(res)[:200])
+        check("distinct error code",
+              res.get("error_code") == "write-target-unwritable",
+              str(res.get("error_code")))
+        check("error names the target and the real exception",
+              "not writable" in res.get("error", "")
+              and ("errno=" in res.get("error", "")
+                   or "Permission" in res.get("error", "")),
+              str(res.get("error")))
+        check("NO model work happened (LLM calls == 0)",
+              state["calls"] == 0, str(state["calls"]))
+
+        # Writable-but-missing nested target -> probe creates the parents
+        # and the run proceeds normally.
+        fresh_out = str(tmp / "repo" / "docs" / "org" / "reviews" / "deep" / "YYYY-MM.md")
+        res2 = mod.run({"force_date": "2026-12-04", "output": fresh_out}, job, make_client())
+        check("missing nested target created + run completes",
+              res2.get("status") != "error" and Path(res2.get("artifact_path") or "").exists(),
+              str(res2)[:200])
+
+
 def main():
     tests = [
         test_gate_first_friday_unit,
@@ -846,6 +888,7 @@ def main():
         test_usage_by_model_collected_and_rendered,
         test_board_down_degrades,
         test_bad_params,
+        test_write_target_preflight,
     ]
     for fn in tests:
         fn()

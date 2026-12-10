@@ -69,6 +69,10 @@ Call the `mcp_skills` MCP tool **`run_skill`** with:
 ## Output
 
 Result keys: `summary`, `week`, `agents` (per-agent `status` /
-`skip_reason` / `path` / `guardrail_notes` / `inputs`), `artifact_path`.
-Writes ONLY to `docs/agents/<slug>/reviews/` in the repo. Max runtime
-300s.
+`skip_reason` / `error_code` / `path` / `guardrail_notes` / `inputs`),
+`artifact_path`. Writes ONLY to `docs/agents/<slug>/reviews/` in the repo.
+Max runtime 300s. Write-target preflight (2026-12-10): each agent's output
+target is probed for writability BEFORE its model work — an unwritable
+target aborts that agent fast with `error_code:
+write-target-unwritable` and the real exception text; identical per-agent
+failures collapse into ONE root-cause line with a count in the run error.

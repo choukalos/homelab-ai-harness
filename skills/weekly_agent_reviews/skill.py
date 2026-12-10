@@ -90,10 +90,11 @@ import json
 import logging
 import os
 import re
+import time
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Optional, Tuple
 
 logger = logging.getLogger("skill.weekly_agent_reviews")
 
@@ -1352,15 +1353,45 @@ def _fallback_parts(board: dict, charter: dict, kb: dict) -> dict:
     return parts
 
 
-def _write_doc(slug: str, week: str, doc: str, template: str) -> Optional[str]:
+def _preflight_target(path: Path) -> Optional[str]:
+    """Writability probe for a review-doc write target.
+
+    Proposal review-doc-write-preflight (2026-12-10): probe BEFORE any
+    model work — create and remove a temp file in the target's parent,
+    retry once for a transient failure. Returns ``None`` when writable,
+    else the error text (exception type + message + errno).
+    """
+    last = ""
+    for attempt in (1, 2):
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            probe = path.parent / f".{path.name}.preflight-{os.getpid()}"
+            probe.write_text("", encoding="utf-8")
+            probe.unlink(missing_ok=True)
+            return None
+        except OSError as exc:
+            last = f"{type(exc).__name__}: {exc} (errno={exc.errno})"
+            if attempt == 1:
+                time.sleep(1.0)
+    return f"write target {path} is not writable — {last}"
+
+
+def _write_doc(slug: str, week: str, doc: str, template: str) -> Tuple[Optional[str], Optional[str]]:
+    """Write the agent's review doc. Returns ``(path_str, None)`` on
+    success or ``(None, error_text)`` with the real exception detail
+    (proposal review-doc-write-preflight)."""
     try:
         path = _output_path(slug, week, template)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(doc, encoding="utf-8")
-        return str(path)
+        return str(path), None
     except OSError as exc:
-        logger.warning("weekly_agent_reviews: doc write failed for %s: %s", slug, exc)
-        return None
+        err = (
+            f"doc write failed for {slug}: "
+            f"{type(exc).__name__}: {exc} (errno={exc.errno})"
+        )
+        logger.warning("weekly_agent_reviews: %s", err)
+        return None, err
 
 
 # ---------------------------------------------------------------------------
@@ -1405,6 +1436,21 @@ def _review_one_agent(
     window_start = now - timedelta(days=WINDOW_DAYS)
     window_start_ms = int(window_start.timestamp() * 1000)
 
+    # --- write-target preflight (proposal review-doc-write-preflight) ---
+    # Probe the agent's output target BEFORE the model work; a dead
+    # target aborts this agent in milliseconds with the real error.
+    probe_err = _preflight_target(_output_path(slug, week, template))
+    if probe_err:
+        logger.error("weekly_agent_reviews: %s — %s", slug, probe_err)
+        return {
+            "agent": slug,
+            "status": "error",
+            "error_code": "write-target-unwritable",
+            "error": probe_err,
+            "week": week,
+            "path": None,
+        }
+
     # --- deterministic collection (all best-effort) ---
     board = _collect_board(slug, window_start_ms)
     charter = _parse_charter(slug)
@@ -1435,12 +1481,13 @@ def _review_one_agent(
         slug, week, window_start, now, parts, spend, kb, board, charter, mode,
         prior_label, notes,
     )
-    path = _write_doc(slug, week, doc, template)
+    path, write_err = _write_doc(slug, week, doc, template)
     if path is None:
         return {
             "agent": slug,
             "status": "error",
-            "error": "failed to write the review doc",
+            "error_code": "write-target-unwritable",
+            "error": write_err or "failed to write the review doc",
             "week": week,
             "path": None,
         }
@@ -1544,5 +1591,36 @@ def run(params: dict, job: Any, client: Any = None) -> dict:
         "artifact_path": generated[0]["path"] if generated else None,
     }
     if errors and not generated:
-        result["error"] = f"all agents failed: {'; '.join(r.get('error', '?') for r in errors)}"
+        # De-duplicate identical per-agent failures into ONE root-cause
+        # line plus a count (proposal review-doc-write-preflight): a
+        # shared dead target used to repeat the same opaque message once
+        # per agent, hiding the single root cause. Grouping key =
+        # error_code + root cause with the per-agent path stripped (the
+        # paths differ per agent; the exception does not).
+        def _root_cause(r: dict) -> str:
+            err = str(r.get("error", "?"))
+            m = re.search(r"is not writable — (.+)$", err)
+            if m:
+                err = m.group(1)
+            else:
+                m = re.search(r"(?:doc write )?failed for [^:]+: (.+)$", err)
+                if m:
+                    err = m.group(1)
+            # The exception message embeds the per-agent path (e.g.
+            # "Permission denied: '/repo/.../product'") — normalize it so
+            # the same failure on different agents groups together.
+            return re.sub(r": '[^']*'", ": '<path>'", err)
+
+        by_error: dict[tuple, list[str]] = {}
+        for r in errors:
+            key = (str(r.get("error_code") or ""), _root_cause(r))
+            by_error.setdefault(key, []).append(str(r.get("agent", "?")))
+        parts = []
+        for (code, err_text), agents in by_error.items():
+            label = f"{code + ': ' if code else ''}{err_text}"
+            if len(agents) > 1:
+                parts.append(f"{label} (x{len(agents)}: agents {', '.join(agents)})")
+            else:
+                parts.append(f"{label} (agent {agents[0]})")
+        result["error"] = "all agents failed: " + "; ".join(parts)
     return result

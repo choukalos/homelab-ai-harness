@@ -830,6 +830,50 @@ def test_same_week_doc_guard():
         check("regenerated doc exists", Path(a3["path"]).is_file())
 
 
+def test_write_target_preflight():
+    print("test_write_target_preflight")
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t)
+        mod = load_skill(tmp)
+        state = {"calls": 0, "messages": None}
+        wire_fakes(mod, FakeBoardConn(), GOOD_LLM, FakeClient(), llm_state=state)
+        job = FakeJob()
+
+        # Shared unwritable parent (per-slug dirs beneath it) -> EVERY
+        # agent aborts before model work with the same root cause, and
+        # run() collapses them into ONE root-cause line with a count.
+        locked = tmp / "locked"
+        locked.mkdir()
+        bad_tpl = str(locked / "<slug>" / "YYYY-WW.md")
+        os.chmod(locked, 0o500)
+        try:
+            res = mod.run(
+                {"agents": ["product", "strategist"], "output": bad_tpl},
+                job, FakeClient(),
+            )
+        finally:
+            os.chmod(locked, 0o700)
+        agents_res = res.get("agents", [])
+        check("both agents errored on the unwritable target",
+              len(agents_res) == 2
+              and all(r.get("status") == "error" for r in agents_res),
+              str(agents_res)[:300])
+        check("distinct error code per agent",
+              all(r.get("error_code") == "write-target-unwritable"
+                  for r in agents_res),
+              str([r.get("error_code") for r in agents_res]))
+        check("NO model work happened (LLM calls == 0)",
+              state["calls"] == 0, str(state["calls"]))
+        err_line = res.get("error", "")
+        check("single collapsed root-cause line with count",
+              err_line.startswith("all agents failed: ")
+              and "x2: agents product, strategist" in err_line
+              and err_line.count("(x2") == 1,
+              err_line)
+        check("root cause names the real exception (errno)",
+              "errno=" in err_line or "Permission" in err_line, err_line)
+
+
 def main():
     tests = [
         test_bootstrap_no_prior_doc,
@@ -848,6 +892,7 @@ def main():
         test_kb_window_facts,
         test_missing_kb_collection_graceful,
         test_bad_params,
+        test_write_target_preflight,
     ]
     for fn in tests:
         fn()
