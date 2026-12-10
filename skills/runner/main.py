@@ -2963,6 +2963,183 @@ def _find_duplicate_job(skill: str, params: dict[str, Any]) -> Optional[Job]:
     return best
 
 
+# ---------------------------------------------------------------------------
+# Scheduled-run cooldown guard (proposal scheduled-job-cooldown-guard,
+# 2026-12-06, applied 2026-12-10)
+# ---------------------------------------------------------------------------
+# Repeated identical scheduled runs stack up in the job log and bury
+# genuine failures (evidence: litellm_health_check fired 22x between
+# 16:30-18:15 on 2026-11-30 — ~1/3 of all job rows that week). Before
+# the scheduler enqueueing a run, look up the most recent COMPLETED run
+# of the same skill+params: if it finished within the per-skill cooldown
+# window, the enqueue is skipped and a 'skipped-cooldown' job row is
+# recorded with the id of the run it deferred to.
+#
+# Window resolution: per-skill override (env SCHEDULER_COOLDOWN_OVERRIDES,
+# "skill=hours,skill2=hours") else the skill's own schedule interval
+# (min gap between cron triggers, sampled) else no guard.
+#
+# Safety valves (all per the proposal):
+#   - failed/cancelled/interrupted previous runs NEVER block (only
+#     completed runs count toward the cooldown);
+#   - a still-running previous run bypasses the cooldown (the duplicate
+#     window guard above is what handles in-flight duplicates);
+#   - manual invocations (run-now, trigger=manual) always bypass;
+#   - ships OBSERVE-ONLY by default (SCHEDULER_COOLDOWN_MODE=observe):
+#     a would-be skip is logged and annotated on the new job, but the
+#     run still happens. Flip to "enforce" after a clean observation
+#     week; "off" disables the guard entirely.
+
+_COOLDOWN_MODE = os.environ.get("SCHEDULER_COOLDOWN_MODE", "observe").strip().lower()
+_COOLDOWN_MODE_OBSERVE = _COOLDOWN_MODE not in ("enforce", "off")
+
+
+def _cooldown_overrides() -> dict[str, float]:
+    """Parse SCHEDULER_COOLDOWN_OVERRIDES ("skill=hours,skill2=hours")."""
+    out: dict[str, float] = {}
+    for part in os.environ.get("SCHEDULER_COOLDOWN_OVERRIDES", "").split(","):
+        part = part.strip()
+        if not part or "=" not in part:
+            continue
+        k, _, v = part.partition("=")
+        try:
+            out[k.strip()] = float(v.strip())
+        except ValueError:
+            logger.warning("Ignoring malformed cooldown override %r", part)
+    # harness_reflection: 24h (mirrors its _JOB_WINDOW_GUARDS entry).
+    out.setdefault("harness_reflection", 24.0)
+    return out
+
+
+def _cron_min_interval_hours(expression: Any) -> Optional[float]:
+    """Smallest gap between consecutive cron triggers, in hours.
+
+    Samples the next 40 triggers from now and takes the minimum delta —
+    handles daily/weekly/monthly crons and DST-free UTC sampling well
+    enough for a cooldown default.
+    """
+    try:
+        now = datetime.now(timezone.utc)
+        prev = expression.next_trigger(now)
+        if prev is None:
+            return None
+        min_gap: Optional[float] = None
+        for _ in range(40):
+            nxt = expression.next_trigger(prev)
+            if nxt is None:
+                break
+            gap_h = (nxt - prev).total_seconds() / 3600.0
+            if min_gap is None or gap_h < min_gap:
+                min_gap = gap_h
+            prev = nxt
+        return min_gap
+    except Exception:  # noqa: BLE001 - guard must never break dispatch
+        return None
+
+
+def _cooldown_window_hours(skill: str, schedule_id: str) -> Optional[float]:
+    """Cooldown window (hours) for a scheduled skill; None = no guard."""
+    overrides = _cooldown_overrides()
+    if skill in overrides:
+        return overrides[skill]
+    sched = scheduler._schedules.get(schedule_id)
+    if sched is None or sched.expression is None:
+        return None
+    return _cron_min_interval_hours(sched.expression)
+
+
+def _find_cooldown_done_job(
+    skill: str, params: dict[str, Any], window_hours: float
+) -> Optional[Job]:
+    """Most recent COMPLETED job for (skill, params) within the window.
+
+    Completed runs only — failed/cancelled/interrupted never block, and
+    in-flight runs are the duplicate window guard's job, not this one.
+    Best-effort: any DB error yields the in-memory result.
+    """
+    cutoff = (datetime.now(timezone.utc) - timedelta(hours=window_hours)).isoformat()
+    best: Optional[Job] = None
+    for job in jobs.values():
+        if (
+            job.skill == skill
+            and job.params == params
+            and job.created_at >= cutoff
+            and job.status == JobStatus.completed
+        ):
+            if best is None or job.created_at > best.created_at:
+                best = job
+    if not _JOBS_DB_AVAILABLE:
+        return best
+    try:
+        with _JOBS_DB_LOCK:
+            conn = _jobs_db_conn()
+            try:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        f"SELECT data FROM {_JOBS_TABLE} "
+                        "WHERE skill = %s AND created_at >= %s "
+                        "ORDER BY created_at DESC LIMIT 20",
+                        (skill, cutoff),
+                    )
+                    rows = cur.fetchall()
+            finally:
+                conn.close()
+        for (data,) in rows:
+            try:
+                cand = Job.model_validate_json(data)
+            except Exception:  # noqa: BLE001 - skip corrupt rows
+                continue
+            if (
+                cand.params == params
+                and cand.status == JobStatus.completed
+                and (best is None or cand.created_at > best.created_at)
+            ):
+                best = cand
+    except Exception as exc:  # noqa: BLE001 - guard must never block a run
+        logger.warning("Cooldown-guard DB check failed (%s); allowing run.", exc)
+    return best
+
+
+def _record_cooldown_skip(
+    skill: str,
+    params: dict[str, Any],
+    schedule_id: str,
+    deferred_to: Job,
+    window_hours: float,
+    enforced: bool,
+) -> None:
+    """Record a cooldown skip as a 'skipped-cooldown' job row.
+
+    In observe mode the row records what WOULD have been skipped (the
+    run still happens); in enforce mode it replaces the run.
+    """
+    verb = "would-skip" if not enforced else "skipped-cooldown"
+    job = Job(
+        skill=skill,
+        params=params,
+        requester="scheduler",
+        channel="scheduler",
+        status=JobStatus.completed,
+        completed_at=datetime.now(timezone.utc).isoformat(),
+        summary=f"{verb}: deferred to job {deferred_to.job_id}",
+    )
+    job.add_log(
+        f"Cooldown guard ({verb}): schedule '{schedule_id}' — most recent "
+        f"completed run of '{skill}' is job {deferred_to.job_id} "
+        f"(within the {window_hours:g}h cooldown window); "
+        + ("run skipped, deferred to that job." if enforced
+           else "OBSERVE mode — the run proceeds anyway.")
+    )
+    jobs[job.job_id] = job
+    _persist_job(job)
+    logger.info(
+        "Cooldown guard %s for skill '%s' (schedule %s): deferred to job %s "
+        "(window %.1fh, mode=%s).",
+        verb, skill, schedule_id, deferred_to.job_id, window_hours,
+        "enforce" if enforced else "observe",
+    )
+
+
 @app.post("/skills/{skill_name}")
 async def launch_skill(skill_name: str, body: SkillLaunchRequest) -> SkillJobResponse:
     """
@@ -3234,6 +3411,24 @@ def _schedule_dispatch_fn(skill: str, params: dict[str, Any], meta: dict[str, An
             _dup.job_id,
         )
         return
+
+    # Cooldown guard (proposal scheduled-job-cooldown-guard, 2026-12-10):
+    # a completed run of the same skill+params within the cooldown window
+    # means this scheduled run is a restack, not new work. Manual runs
+    # (run-now) always bypass; observe mode (default) records the
+    # would-be skip and lets the run proceed.
+    _manual = meta.get("trigger") == "manual" or bool(meta.get("run_now"))
+    if not _manual and _COOLDOWN_MODE != "off":
+        _window = _cooldown_window_hours(skill, schedule_id)
+        if _window is not None and _window > 0:
+            _done = _find_cooldown_done_job(skill, params, _window)
+            if _done is not None:
+                _enforced = _COOLDOWN_MODE == "enforce"
+                _record_cooldown_skip(
+                    skill, params, schedule_id, _done, _window, _enforced
+                )
+                if _enforced:
+                    return
     job = Job(
         skill=skill,
         params=params,

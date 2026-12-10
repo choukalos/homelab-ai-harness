@@ -49,6 +49,13 @@ services:
       # next_run_at) lives in /home/chuck/data, outside git.
       - SCHEDULER_CONFIG_PATH=/app/scheduler/schedules.json
       - SCHEDULER_STATE_PATH=/app/data/scheduler/state.json
+      # Scheduled-run cooldown guard (proposal scheduled-job-cooldown-guard,
+      # applied 2026-12-10): observe = record would-be skips, still run;
+      # enforce = skip re-stacks; off = disabled. Ships observe-only for the
+      # first week (until ~2026-12-17), then flip to enforce after a clean
+      # observation week. Per-skill windows: SCHEDULER_COOLDOWN_OVERRIDES
+      # "skill=hours,skill2=hours" (default = the skill's cron interval).
+      - SCHEDULER_COOLDOWN_MODE=${SCHEDULER_COOLDOWN_MODE:-observe}
       # Presenton passwordless (auth_todo.md Phase 5.5): skip Basic auth header.
       - PRESENTON_PASSWORDLESS=true
       # Key threading (auth_todo.md Phase 2.2): off by default (master key).
