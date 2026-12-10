@@ -2,8 +2,9 @@
 """MCP Road Trip Planner server — Phases 1–4 shipped.
 
 Docs: /home/chuck/homelab/mcp/servers/roadtrip/README.md (usage, env,
-cost model, budget guard, metrics, future work). Requirements:
-/home/chuck/homelab/mcp_roadtrip_requirements.md.
+cost model, budget guard, metrics, decision log, future work). The
+original requirements doc was retired 2026-12-10 (content salvaged into
+the README).
 
 Phase 1 (real): get_route, distance_matrix (Google Routes API v2
 via httpx — no googlemaps SDK; the legacy Directions/Distance Matrix

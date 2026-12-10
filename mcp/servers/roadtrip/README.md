@@ -1,7 +1,9 @@
 # mcp_roadtrip — family road-trip planner (Phases 1–4 shipped)
 
 Docs: this README (usage, env, cost model, budget guard, metrics, future
-work) · requirements: `mcp_roadtrip_requirements.md`.
+work). The original requirements doc (`mcp_roadtrip_requirements.md`)
+was retired 2026-12-10 — durable content salvaged below (decision log,
+prefs schema); the rest is superseded by the shipped-state sections.
 
 Phase 1 (2026-12-06): `get_route` and `distance_matrix` are REAL against
 Google Routes API v2 (computeRoutes + computeRouteMatrix), behind the
@@ -58,6 +60,31 @@ EV tools are parked and NOT registered.
 - **mcp_memory serves MCP over SSE at `/sse`** (POST /mcp is 404) —
   `memory_client.py` speaks MCP-over-SSE with the `mcp` SDK client and
   forwards the caller's Authorization header for per-caller scoping.
+
+## Prefs memory schema (`roadtrip/preferences` in mcp_memory)
+
+Salvaged from the retired requirements doc — the shape both users store
+and `plan_trip_days` reads (prompt-provided values win on conflict):
+
+```jsonc
+// user: chuck (per-user, via mcp_memory)
+{
+  "max_miles_per_day": 600,
+  "max_driving_hours_per_day": 10,
+  "hotel_min_stars": 3,             // proxied as Places rating >= 4.0
+  "hotel_max_nightly_usd": null,    // optional cap
+  "vehicle": "sedan-ice",           // ref into family_vehicles (mcp-knowledge)
+  "kids": [{ "age": 8 }, { "age": 5 }],
+  "dietary": [],
+  "must_avoid": ["long detours", "gas stations as stops"]
+}
+
+// family (mcp-knowledge, shared): family_vehicles
+{
+  "sedan-ice": { "type": "ice", "notes": "current family sedan" }
+  // future EV: { "type": "ev", "battery_kwh": 75, "usable_range_mi": 280, "max_charge_kw": 150 }
+}
+```
 
 ## Prefs & degradation
 
@@ -158,6 +185,27 @@ $50 with an email alert at $35), warn at 70% ($35), paid calls refused at
 100% with `BUDGET_EXCEEDED` while cache reads + free tools keep serving.
 Per-caller rows stay in the ledger for the accounting view. If a second
 key/project lands (son), revisit per-key scoping.
+
+## Decision log (salvaged from the retired requirements doc)
+
+- Static map source: **Google Static Maps** (not Mapbox) — legacy endpoint
+  verified working on this project.
+- Rating→star proxy: **rating ≥ 4.0** = "3-star or better" default
+  (configurable per user via `min_rating`); live pricing out of scope
+  (Places gives price level only).
+- Google billing: requirements originally said one project + one key per
+  person; **superseded 2026-12-06 — one shared key**, $50/mo global cap
+  (see Budget guard). Per-key scoping revisits when the son's key lands.
+- Route cache: **in the MCP server, MySQL `homelab` DB**
+  (`roadtrip_route_cache` + `roadtrip_usage`, `roadtrip_` prefix, checked-in
+  migration SQL, no framework) — not files on disk.
+- DB credentials: reuse the existing harness `ai` MySQL user; single-user
+  local setup, least-privilege scoping not applied (accepted).
+- Backups: `homelab` schema already covered by `scripts/backup-hosts/thor.json`.
+- Son's preferences: **he seeds his own `roadtrip/preferences` on first
+  use** — no pre-seeding by chuck.
+- ABRP/Iternio: no free tier for the Planning API — **EV phase parked**;
+  interim free-tier checkpoint design lives in Future work below.
 
 ## Future work (the old `mcp_roadtrip_todo.md`, retired 2026-12-06)
 
