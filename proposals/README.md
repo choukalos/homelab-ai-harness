@@ -57,15 +57,19 @@ refers to the reflection pipeline's own roles).
 
 ## Current state (2026-12-10)
 
-- **open (4):** the 2026-12-06 reflection batch — `memory-fact-truncation-guard`,
+- **open (0):** the 2026-12-06 reflection batch — `memory-fact-truncation-guard`,
   `memory-snapshot-dedupe-key`, `review-doc-write-preflight`,
-  `scheduled-job-cooldown-guard` — checked in 2026-12-06 (`23581c4`), all
-  awaiting chuck's accept/dismiss decision. 2026-12-10 housekeeping pass:
-  file↔DB state verified in agreement (slug + status, all 40 rows); three
-  archive files aligned to their DB rows (tier2-mcp-kanban-mcp-first and
-  tier3-housekeeping: file said `implemented`/`accepted`, DB `applied` —
-  files updated; tier2-mcp-kanban-phase2-user-spend: slug metadata line
-  added to match the DB row).
+  `scheduled-job-cooldown-guard` — ALL **applied 2026-12-10** (chuck approved
+  all four in the evening session; implemented + tested + deployed same
+  evening: memory truncation guard + snapshot event-key dedupe in the
+  runner image, review-skill write preflight, scheduler cooldown guard in
+  observe-only mode until ~2026-12-17 — see each file's `applied:` note in
+  `archive/`). 2026-12-10 housekeeping pass: file↔DB state verified in
+  agreement (slug + status, all 40 rows); three archive files aligned to
+  their DB rows (tier2-mcp-kanban-mcp-first and tier3-housekeeping: file
+  said `implemented`/`accepted`, DB `applied` — files updated;
+  tier2-mcp-kanban-phase2-user-spend: slug metadata line added to match
+  the DB row).
 - **tier1:** **0 open — `tier1-litellm-reasoning-effort-normalize` applied
   2026-12-05 (21:20 UTC, first try): `homelab_guardrails.reasoning_guard`
   is LIVE — rewrites `reasoning_effort` for matrix's vLLM (Qwen4 template):

@@ -2,7 +2,8 @@
 
 - slug: review-doc-write-preflight
 - date: 2026-12-06
-- status: open
+- status: applied
+- applied: 2026-12-10 (pi, thor) — both skills: `_preflight_target` (create-and-remove probe in the target's parent, one retry for transient failures) runs BEFORE any collection/model work; an unwritable target aborts with `error_code: write-target-unwritable` + the real exception (type/message/errno), never after a ~5-minute synthesis run. `_write_file`/`_write_doc` now return the actual exception text instead of a generic message; monthly also records sidecar/goals write failures in notes. weekly_agent_reviews collapses identical per-agent failures into one root-cause line + count (grouping strips the per-agent path from the exception text). Verified: 5 new monthly checks (124 total) + 5 new weekly checks (89 total) incl. LLM-not-called assertions; no schedule/cadence/config change; skill code is bind-mounted (`/app/skills:ro`) so no image rebuild was needed for this item.
 - target user: chuck
 
 ## What

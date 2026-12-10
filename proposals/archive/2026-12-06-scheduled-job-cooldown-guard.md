@@ -2,7 +2,8 @@
 
 - slug: scheduled-job-cooldown-guard
 - date: 2026-12-06
-- status: open
+- status: applied
+- applied: 2026-12-10 (pi, thor) — scheduler-side guard in `main.py` (not in skill bodies or proxy config): `_schedule_dispatch_fn` checks the most recent COMPLETED run of the same skill+params before enqueueing; window = per-skill override (`SCHEDULER_COOLDOWN_OVERRIDES` "skill=hours"; harness_reflection mirrors its 24h window guard) else the skill's own cron interval (min trigger gap, sampled). Skips record a `skipped-cooldown` job row naming the deferred-to job id. Safety valves per the proposal: failed/cancelled/interrupted runs never block; in-flight runs bypass (the duplicate window guard handles those); manual/run-now always bypass; ships OBSERVE-ONLY (`SCHEDULER_COOLDOWN_MODE=observe` default, set in compose) — would-skip rows are recorded and the run still happens. Flip to `enforce` after a clean observation week (~2026-12-17). Verified: 18 new checks in `tests/test_cooldown_guard.py` (window resolution, observe/enforce, all bypasses, cron sampling, no-raise guarantee) run green in-container against the new image; runner rebuilt + recreated, startup clean, 11 schedules loaded, 369 existing runner checks re-pass.
 - target user: chuck
 
 ## What

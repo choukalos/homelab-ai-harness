@@ -2,7 +2,8 @@
 
 - slug: memory-snapshot-dedupe-key
 - date: 2026-12-06
-- status: open
+- status: applied
+- applied: 2026-12-10 (pi, thor) — `policy.event_key` (component/action/dates, computed on the lesson STEM so the snapshot date is noise) + `policy.snapshot_is_restatement` (same component+action, no new dates, no new detail tokens — sha/$/%/multi-digit, not >1.5x longer). Wired into `learn_from_turn`'s harness_reflection path as a second-chance check after the similarity dedupe misses: `_snapshot_key_find` searches the write scope (raw cosine, no threshold gate) and suppresses a detail-free restatement — existing id returned, text/updated_at untouched, suppression audited via log line + `dedupe-key` writeback metric (the 'seen counter' is the metric counter + log; mem0 update would bump updated_at and misrepresent the entry as changed). Detail-bearing candidates fall through to the normal insert/merge. Failed search degrades to plain insert. Verified: the exact evidence case (the /extract_frame fact re-stated on 12-01/12-05/12-06) now suppresses; new-sha / new-date / different-action cases still insert; 33 new checks in `memory/tests/test_truncation_snapshot_key.py`; deployed with the runner rebuild, live memory E2E clean.
 - target user: chuck
 
 ## What

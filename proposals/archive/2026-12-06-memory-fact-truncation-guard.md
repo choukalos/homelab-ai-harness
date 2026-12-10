@@ -2,7 +2,8 @@
 
 - slug: memory-fact-truncation-guard
 - date: 2026-12-06
-- status: open
+- status: applied
+- applied: 2026-12-10 (pi, thor) — root cause found: mem0's OpenAIConfig defaults the extraction LLM to max_tokens=2000 and the runner never overrode it, so a multi-fact extraction hitting the cap was hard-cut mid-sentence. Fix: (1) `MEMORY_EXTRACTION_MAX_TOKENS` (default 4000) now passed to mem0's llm config (`memory/config.py` + `client.py`); (2) write-path guard in `interface.learn_from_turn` — every stored fact is checked with `policy.looks_truncated` (≥80 chars, no terminal punctuation), trimmed at the last sentence/clause boundary with a `[truncated]` marker via `policy.trim_at_boundary`, refreshed in place, and a warning logged naming the fact id + dropped length; the source reference for recovery is the fact's existing provenance metadata (source/turn_id, stored on every write since Phase 5). Verified: 33 new checks in `memory/tests/test_truncation_snapshot_key.py` (incl. the exact 2026-11-30 evidence text), all 379 memory-module checks pass, deployed via skill-runner image rebuild + recreate, live E2E remember→store→delete round-trip clean.
 - target user: chuck
 
 ## What
