@@ -1256,12 +1256,12 @@ ssh key, whose forced command is the very wrapper that is broken
 (`exec: pi: not found`, exit 127) — chicken-and-egg. A fix job launched over
 the transport (with chuck's key as caller key, full fix instructions in the
 prompt) also exited 127 at the same line (captured:
-`tmp/pi-long-task/2026-11-28T03-56-11-368Z-cc40aca4/…` →
+`/home/chuck/workspace/tmp/pi-long-task/2026-11-28T03-56-11-368Z-cc40aca4/…` →
 `/tmp/t4-evidence/fixjob-run.log`). No other Thor→Matrix execution channel
 exists (no shell key; filebridge = file relay only; media-pipeline/ComfyUI
 APIs keyless + non-shell). The wrapper patch + step-2 cutover are therefore a
 **manual task for chuck on Matrix** — turnkey instructions written to
-`tmp/pi-long-task/2026-11-28T03-56-11-368Z-cc40aca4/matrix-side-fix-instructions.md`
+`/home/chuck/workspace/tmp/pi-long-task/2026-11-28T03-56-11-368Z-cc40aca4/matrix-side-fix-instructions.md`
 (same pattern as the T1 install instructions). Step-2 gate is cleared: the
 films long task finished and the plan is CLOSED (Matrix repo `ca618d0`).
 
@@ -1320,7 +1320,7 @@ $ GET /key/list → 9 keys; probe token absent; t4-test2 present
   `scripts/enable-key-passthrough.sh` (step 2 — gate cleared: films plan
   CLOSED `ca618d0`; no `pi -p` session running). Turnkey copy-paste
   instructions with verification + rollback:
-  `tmp/pi-long-task/2026-11-28T03-56-11-368Z-cc40aca4/matrix-side-fix-instructions.md`.
+  `/home/chuck/workspace/tmp/pi-long-task/2026-11-28T03-56-11-368Z-cc40aca4/matrix-side-fix-instructions.md`.
   The patched wrapper then needs committing from the Matrix working tree
   (TODO 2 scope).
 - **Cleanup:** probe key revoked + confirmed absent. `t4-test2` left live
@@ -1336,7 +1336,7 @@ $ GET /key/list → 9 keys; probe token absent; t4-test2 present
 ## Validation Entry — 2026-11-28 (part 17): T4 verification re-run (attempt 3) — check 3 re-verified PASS; checks 1/2/4 end-to-end still blocked — Matrix-side manual fix not yet applied
 
 **Context:** follow-up to part 16. As of 04:20 UTC the manual task
-(`tmp/pi-long-task/2026-11-28T03-56-11-368Z-cc40aca4/matrix-side-fix-instructions.md`)
+(`/home/chuck/workspace/tmp/pi-long-task/2026-11-28T03-56-11-368Z-cc40aca4/matrix-side-fix-instructions.md`)
 had **not yet been applied on Matrix**: the live wrapper is byte-identical
 to the pre-patch version — same `line 68: exec: pi: not found` failure
 (the PATH export would shift the `exec pi` line to 69). Polling continued
@@ -1395,7 +1395,7 @@ $ MATRIX_CALLER_KEY=<revoked t4-test3> scripts/matrix-agent-launch.sh -- -p "Rep
 **Notes:**
 - **Blocker unchanged:** the wrapper patch + step-2 cutover remain a
   **manual task for chuck on Matrix** — turnkey instructions at
-  `tmp/pi-long-task/2026-11-28T03-56-11-368Z-cc40aca4/matrix-side-fix-instructions.md`
+  `/home/chuck/workspace/tmp/pi-long-task/2026-11-28T03-56-11-368Z-cc40aca4/matrix-side-fix-instructions.md`
   (patch: `export PATH="$HOME/.pi/agent/bin:$PATH"` before `exec pi` +
   `LITELLM_BASE_URL` → `http://192.168.4.54:4000`; cutover:
   `scripts/enable-key-passthrough.sh`, gate cleared — films plan CLOSED
