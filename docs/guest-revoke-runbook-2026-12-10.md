@@ -1,9 +1,17 @@
-# Guest key revoke runbook — `guest-holiday` (2026-12-10)
+# Guest key revoke runbook — template (first executed 2026-12-10 on `guest-holiday`)
 
-**Explicit revoke procedure for the holiday guest key — abuse scenario,
-mid-window, or normal expiry.** This is rev 2 item 8 of the guest-access plan
-(`2026-12-10-guest-access.md`), which requires it "documented in the handover
+**Explicit revoke procedure for a guest key — abuse scenario, mid-window,
+early window close, or normal expiry.** This is rev 2 item 8 of the
+guest-access plan
+(plan of record: `docs/guest-access-plan-2026-12-10.md`), which requires it "documented in the handover
 prep, not implied". Five steps, in order, each with its own verification.
+Substitute the current key's alias / `user_id` / `.env` var name for the
+`guest-holiday` / `coworker` / `LITELLM_KEY_GUEST_HOLIDAY` examples.
+
+**Executed 2026-12-10** on `guest-holiday` (window closed pre-handover) —
+all five steps verified; see "Revoke record" in
+`docs/guest-handover-2026-12-10.md`. Note: the memory API port binds to
+`${THOR_IP}:8091`, not localhost — the commands below use that.
 
 Companion doc: `docs/guest-handover-2026-12-10.md` (handover package —
 prepared, not executed).
@@ -58,12 +66,12 @@ docker compose --env-file .env -f compose/compose.skill-runner.yml up -d skill-r
 
 ```bash
 docker ps --filter name=skill-runner --format '{{.Names}} {{.Status}}'   # → Up (recent)
-curl -s http://localhost:8091/api/memory/health \
+curl -s http://${THOR_IP:-192.168.4.54}:8091/api/memory/health \
   -H "X-API-Key: $(grep '^MEMORY_ADMIN_API_KEY=' .env | cut -d= -f2- | tr -d '\"')" \
   | python3 -c 'import json,sys; print("healthy:", json.load(sys.stdin)["healthy"])'
 # → healthy: True
 # Identity gone: the guest key no longer resolves to a user:
-curl -s -o /dev/null -w '%{http_code}\n' -X POST http://localhost:8091/api/memory/search \
+curl -s -o /dev/null -w '%{http_code}\n' -X POST http://${THOR_IP:-192.168.4.54}:8091/api/memory/search \
   -H "X-API-Key: $(grep '^LITELLM_KEY_GUEST_HOLIDAY=' .env | cut -d= -f2- | tr -d '\"')" \
   -H 'Content-Type: application/json' -d '{"query": "test"}'
 # → 403 ("Key not mapped to a user" / invalid)
@@ -76,7 +84,7 @@ Shared spaces (public/household) are untouched. **Irreversible** — if anything
 must be kept first, re-run with `?export=true` and save the export.
 
 ```bash
-curl -s -X DELETE http://localhost:8091/api/memory/users/coworker \
+curl -s -X DELETE http://${THOR_IP:-192.168.4.54}:8091/api/memory/users/coworker \
   -H "X-API-Key: $(grep '^MEMORY_ADMIN_API_KEY=' .env | cut -d= -f2- | tr -d '\"')"
 # → {"user_id": "coworker", "deleted": <n>, ...}
 ```
@@ -84,7 +92,7 @@ curl -s -X DELETE http://localhost:8091/api/memory/users/coworker \
 **Verify**:
 
 ```bash
-curl -s http://localhost:8091/api/memory/users/coworker \
+curl -s http://${THOR_IP:-192.168.4.54}:8091/api/memory/users/coworker \
   -H "X-API-Key: $(grep '^MEMORY_ADMIN_API_KEY=' .env | cut -d= -f2- | tr -d '\"')"
 # → {"user_id": "coworker", "count": 0, "memories": []}
 ```
