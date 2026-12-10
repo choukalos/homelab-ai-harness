@@ -53,3 +53,18 @@ The final URL is always `https://choukalos.com/files/{subdirectory}/{name}` — 
 ```
 /skill:publish-file your topic or request here
 ```
+
+## Related skills — screen-filmed product visuals
+
+Deterministic capture techniques that make the software itself the visual,
+complementing this skill's generative media pipeline:
+
+- **device-frames** (`agents-skills/device-frames/`) — place a screenshot, recording,
+  or live page inside a verified phone, tablet, watch, laptop, or browser frame;
+  App Store-style visuals and launch-video assets.
+- **photographing-software** (`agents-skills/photographing-software/`) — photoreal
+  "shot through a lens" product photos of a screen, with real room light (HDRI),
+  depth of field, and film finish.
+- **filming-software** (`agents-skills/filming-software/`) — screen-filmed product
+  films rendered frame by frame to MP4 (hard cuts, rack focus, scroll moves); the
+  launch-video alternative to generated shots.
