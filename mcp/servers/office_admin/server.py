@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """MCP Office Admin server — Phase 0 scaffold (read-only email + calendar).
 
-Plan: /home/chuck/homelab/mcp_admin_todo.md. Requirements:
-/home/chuck/homelab/mcp_office_admin_requirements.md.
+Plan: /home/chuck/homelab/mcp_admin_todo.md. Original requirements
+archived: /home/chuck/homelab/docs/office-admin-requirements.md (2026-
+12-10). Mail phase CLOSED 2026-12-10 — not happening (all Yahoo
+third-party access paths dead for chuck's account; forwarding needs a
+paid Yahoo plan); the mail tools stay fail-closed stubs permanently.
 
 Phase 0 surface: `ping` (real) + the six Phase-1 tools registered as
 fail-closed UNAVAILABLE stubs (calendar.list_events, calendar.search,

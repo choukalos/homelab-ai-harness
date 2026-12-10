@@ -1,12 +1,16 @@
 # MCP Office Admin — Build Plan (mcp_admin_todo.md)
 
-> Source requirements: `mcp_office_admin_requirements.md` (2026-12-06).
+> Source requirements: archived at `docs/office-admin-requirements.md`
+> (2026-12-10; RETIRED banner there).
 > Status: **Phase 0 + Phase 1 code DONE 2026-12-06** (deployed, 10/10
 > tests, LiteLLM `chuck-personal` gate verified). Blocked: Google OAuth
 > consent returns Error 400 (parked — resume with the address-bar URL +
-> error text; see §8A). **Mail parked (chuck): Yahoo app passwords not
-> available on his account; forwarding needs a paid plan** — talk later
-> (§8A). Phases 2–4 start once those unblock.
+> error text; see §8A). **Mail phase CLOSED 2026-12-10 (chuck): not
+> happening** — all Yahoo third-party access paths dead for his account
+> (no app passwords, basic-auth IMAP discontinued, no individual mail
+> OAuth; Gmail forwarding needs a paid Yahoo plan — rejected). Mail tools
+> stay fail-closed stubs permanently; calendar is the only backend.
+> Phases 3–4 proceed on the calendar-only surface once consent unblocks.
 >
 > One combined read-only email + calendar MCP server (`mcp_office_admin`)
 > hosted on Thor, chuck-only via the LiteLLM per-tool permission layer,
@@ -151,25 +155,22 @@ State dir on host: `/home/chuck/data/ai-admin/` —
 **Exit:** code complete + deployed + 10/10 tests; blocked only on the
 one-time browser consent.
 
-### Phase 2 — Mail read (≈1–2 h) — **PARKED, see §8A**
-Backend TBD (Yahoo paths all dead for chuck's account: no app password,
-basic-auth IMAP discontinued, no individual OAuth mail-API; Gmail forward
-needs a paid Yahoo plan). Tool contract below stays as written; the
-backend module swaps when a mail source is chosen.
-- [ ] IMAP connect (`imap.mail.yahoo.com:993` SSL, app password), list
-      folder, headers, full body; HTML → plain-text stripping.
-- [ ] `mail.list_recent`, `mail.search`, `mail.read_message` with caps
-      (100 msgs / 50 KB body / attachments off by default, 5 MB cap).
-- [ ] **Folder scope (chuck 2026-12-06): `folder` accepts ANY folder**
-      (read-only — no create/rename/delete), default `INBOX`. Inbox is the
-      focus; arbitrary-folder read is for today's flexibility and the
-      future write phase (moving mail to folders). Guard: folder names are
-      IMAP-quoted, no injection into the IMAP command stream.
-- [ ] Audit lines; `UNAVAILABLE` on IMAP drop.
-- [ ] Manual: list 25 recent, search by sender, read one message.
+### Phase 2 — Mail read — **CLOSED 2026-12-10: NOT BUILDING (chuck)**
 
-**Exit:** three mail tools real-data green; no `YAHOO_APP_PASSWORD` →
-fail-closed.
+Every Yahoo third-party access path is dead for chuck's account: app
+passwords not offered server-side (2SV on, section absent —
+SLN15241, hail-Mary re-verified 2026-12-06), basic-auth IMAP discontinued
+(SLN36636), no individual mail-API OAuth registration, and the one
+workaround (Yahoo → Gmail auto-forward) requires a **paid Yahoo Mail
+plan** — not accepted. Full rationale: `docs/office-admin-requirements.md`
+(RETIRED banner).
+
+**Consequence:** `mail.list_recent` / `mail.search` / `mail.read_message`
+remain registered as fail-closed `UNAVAILABLE` stubs permanently (the
+contract + guards were designed — caps, audit, rate limits, folder
+scoping — and stay valid if a non-Yahoo mailbox source ever appears).
+No mail work items remain open. `summarize_day` (Phase 3) proceeds
+calendar-only (`include_email=false` path).
 
 ### Phase 3 — `summarize_day` + polish (≈1 h)
 - [ ] Compose digest per the requirements output shape; 50 events /
@@ -204,8 +205,10 @@ fail-closed.
       zero**; an agent key sees zero; `tools/call` E2E with chuck key.
 - [ ] Security hygiene pass (house `security-review` checklist): secrets in
       diff, compose interpolation, container perms; state dir 0700/0600.
-- [ ] Docs: README + `mcp_office_admin_requirements.md` status + proposal
-      lifecycle per docs-housekeeping.
+- [ ] Docs: README + requirements-doc status + proposal lifecycle per
+      docs-housekeeping (requirements archived to
+      `docs/office-admin-requirements.md` 2026-12-10 with mail-CLOSED
+      banner).
 
 **Total: ≈6–8 h** (requirements estimate 5–7 h + integration/hardening
 buffer for the access-group gate).
@@ -339,12 +342,12 @@ account (decision pending: B vs C):**
   browser signed into Yahoo for several days, never incognito — tried
   2026-12-06 in the everyday browser, section still absent (chuck).
 
-**Yahoo mail — PARKED 2026-12-06 (chuck): talk later.** Auto-forward
-(gateway option B) requires a **paid Yahoo Mail plan** — not accepted for
-now. Calendar (phase 1) ships standalone; the mail phase resumes when we
-revisit (options then: paid Yahoo forwarding, another mailbox as the
-digest source, or drop mail from the tool surface). Reminder captured here
-per chuck's request — no build action.
+**Yahoo mail — CLOSED 2026-12-10 (chuck): not doing it.** Was parked
+2026-12-06 pending a revisit; now formally closed — auto-forward (option
+B) requires a paid Yahoo Mail plan (rejected), and options A/C are dead
+(above). Mail tools stay fail-closed stubs; if mail ever returns the
+source will NOT be Yahoo. See `docs/office-admin-requirements.md`
+(RETIRED banner) for the full rationale.
 
 **Google OAuth consent — PARKED 2026-12-06 (chuck: bailing for now).
 Error 400 persists after branding + test-user fixes (choukalos@gmail.com

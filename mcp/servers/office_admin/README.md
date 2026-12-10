@@ -1,12 +1,27 @@
-# mcp_office_admin — read-only Google Calendar + Yahoo Mail (Phase 0 scaffold)
+# mcp_office_admin — read-only Google Calendar assistant (mail closed)
 
-Plan: `mcp_admin_todo.md` · requirements: `mcp_office_admin_requirements.md`.
+Plan: `mcp_admin_todo.md` (active) · original requirements: ARCHIVED at
+`docs/office-admin-requirements.md` (2026-12-10, RETIRED banner).
 
-Phase 0: `ping` is real; the six read tools (`calendar.list_events`,
-`calendar.search`, `mail.list_recent`, `mail.search`, `mail.read_message`,
-`summarize_day`) are registered as fail-closed `UNAVAILABLE` stubs so the
-LiteLLM wiring + `chuck-personal` access group can be verified before
-credentials exist. Audit (JSONL) + rate limits are live from day one.
+**Status (2026-12-10):**
+- **Calendar:** code done + deployed (paste-the-code OAuth, `calendar.readonly`,
+  200-event cap); one-time browser consent still parked on Google Error 400
+  (resume path in `mcp_admin_todo.md` §8A — no token exists yet, so the
+  tools still return `UNAVAILABLE` until consent lands).
+- **Mail: CLOSED — not happening (chuck, 2026-12-10).** All Yahoo
+  third-party access paths are dead for chuck's account: app passwords not
+  offered server-side (2SV on, section absent — SLN15241), basic-auth IMAP
+  discontinued (SLN36636), no individual mail-API OAuth registration, and
+  the Gmail auto-forward workaround requires a paid Yahoo Mail plan
+  (rejected). `mail.list_recent` / `mail.search` / `mail.read_message` stay
+  registered as **permanent fail-closed `UNAVAILABLE` stubs**; if a mailbox
+  source ever returns it will not be Yahoo (then this README's guards —
+  caps, audit, rate limits, read-only — still apply).
+
+Phase 0 base: `ping` is real; all read tools registered as fail-closed
+`UNAVAILABLE` stubs so the LiteLLM wiring + `chuck-personal` access group
+can be verified before credentials exist. Audit (JSONL) + rate limits are
+live from day one.
 
 ## Env (homelab `.env`, never committed)
 

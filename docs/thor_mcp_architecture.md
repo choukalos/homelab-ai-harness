@@ -15,9 +15,9 @@
   `mcp_filebridge` (5), `mcp_office_admin` (7), `mcp_roadtrip` (10)
   — **161 tools total** (verified live 2026-12-06 via `/mcp-rest/tools/list`).
   `mcp_office_admin` added 2026-12-06 (read-only personal office assistant —
-  Google Calendar live via paste-the-code OAuth; mail parked: Yahoo app
-  passwords unavailable on chuck's account + basic-auth IMAP discontinued +
-  forwarding needs a paid Yahoo plan; streamable HTTP `POST /mcp`,
+  Google Calendar code done, OAuth consent parked; mail CLOSED 2026-12-10:
+  not happening — all Yahoo third-party access paths dead for chuck's
+  account + forwarding needs a paid Yahoo plan; streamable HTTP `POST /mcp`,
   `extra_headers: [Authorization]`, chuck-personal access group ONLY —
   never in family-mcp-full; state + token in `/home/chuck/data/ai-admin`
   0700, backed up by thor.json misc tar; docs:
@@ -414,12 +414,17 @@ Queue model: **1 concurrent GPU job + 5 queued** (max pending 6); a full queue r
 
 ### 9. `mcp_office_admin` (added 2026-12-06)
 
-Read-only personal office assistant — combined Google Calendar + mail for
-**chuck only** (LiteLLM access group `chuck-personal`; never in
-`family-mcp-full`). Calendar live (paste-the-code OAuth, `calendar.readonly`
+Read-only personal office assistant — Google Calendar for **chuck only**
+(LiteLLM access group `chuck-personal`; never in `family-mcp-full`).
+Calendar code done + deployed (paste-the-code OAuth, `calendar.readonly`
 — writes impossible at the credential level; 200-event hard cap; audit
-log); mail **parked** (all Yahoo third-party paths dead for chuck's
-account; forwarding requires a paid plan — revisit later). Streamable HTTP
+log; one-time browser consent parked on Google Error 400, no token yet).
+Mail **CLOSED 2026-12-10: not happening** — all Yahoo third-party access
+paths dead for chuck's account (app passwords not offered server-side,
+basic-auth IMAP discontinued, no individual mail OAuth; Gmail forwarding
+requires a paid Yahoo plan — rejected); mail tools stay fail-closed
+stubs. Rationale: `docs/office-admin-requirements.md` (RETIRED banner).
+Streamable HTTP
 `POST /mcp`, `extra_headers: [Authorization]`. State dir
 `/home/chuck/data/ai-admin` (0700, in the thor.json weekly misc backup).
 Docs: `mcp/servers/office_admin/README.md` · plan: `mcp_admin_todo.md`.

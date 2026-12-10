@@ -1,4 +1,33 @@
-# MCP Office Admin — Requirements
+# MCP Office Admin — Requirements (RETIRED / ARCHIVED)
+
+> **RETIRED 2026-12-10.** This was the original build requirements doc;
+> it is kept for history only. Live docs:
+> `mcp/servers/office_admin/README.md` (server state) and
+> `mcp_admin_todo.md` (active plan — calendar OAuth consent still open).
+>
+> **Mail phase formally CLOSED 2026-12-10 (chuck): not happening.**
+> Every Yahoo third-party access path is dead for chuck's account:
+> 1. **App passwords not offered** — Yahoo gates them server-side
+>    (SLN15241: "if you don't see it, it is not available for your
+>    account"); chuck has 2SV ON and the section is absent, re-verified
+>    in a long-signed-in browser (the documented hail-Mary) 2026-12-06.
+> 2. **Basic-auth IMAP discontinued** (SLN36636).
+> 3. **No individual mail-API OAuth** — developer.yahoo.com no longer
+>    registers individual apps for mail (docs 404 → bulk-sender portal),
+>    so XOAUTH2-via-own-app is not viable.
+> 4. **Gmail auto-forward** (the one viable workaround) **requires a paid
+>    Yahoo Mail plan** — not accepted (chuck, 2026-12-06).
+>
+> Consequence: `mail.list_recent` / `mail.search` / `mail.read_message`
+> stay registered as fail-closed `UNAVAILABLE` stubs permanently; the
+> calendar half of the server is unaffected. If mail ever returns, the
+> trigger is a new mailbox source (not Yahoo), and this doc's phase-2
+> guards (caps / audit / rate limits / read-only) still apply.
+>
+> Note: this doc's TypeScript sketch was overridden — the server is
+> Python 3.12, house pattern (locked decision 2026-12-06).
+
+---
 
 Read-only MCP server that lets an LLM read the user's (chuck's) Google
 Calendar and Yahoo Mail and produce summaries / highlight key information.
