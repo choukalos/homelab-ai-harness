@@ -493,6 +493,17 @@ check_guest_surface() {
   local snap="${GUEST_SCAN_KEY_SNAPSHOT:-$SEC_DATA_DIR/key-inventory-snapshot.json}"
   local n_before=$(( $(wc -l < "$ANOMALIES") + $(wc -l < "$NOTES") ))
 
+  # Provisioning gate: guest keys come and go with the window. Key-dependent
+  # assertions (inventory-snapshot entry, .env key value, identity-map entry)
+  # only apply WHILE a guest key is provisioned; static wiring checks (F-1
+  # header opt-in, vision refusal phrases, spaces ACLs) always run.
+  local guest_provisioned=0
+  if grep -qE '^LITELLM_KEY_GUEST_HOLIDAY=.+' "$envf" 2>/dev/null; then
+    guest_provisioned=1
+  else
+    add_finding note guest-allowlist "no guest key provisioned (LITELLM_KEY_GUEST_HOLIDAY unset in .env) — key-dependent guest assertions (allowlist/budget/identity-map) skipped; static wiring checks still active"
+  fi
+
   # -- guest-allowlist: guest MCP servers exist + F-1 header opt-in.
   local s
   for s in mcp_search mcp_vision mcp_memory; do
@@ -509,7 +520,9 @@ check_guest_surface() {
   done
 
   # -- guest-allowlist + guest-budget from the key-inventory snapshot.
-  if [[ -r "$snap" ]]; then
+  if (( ! guest_provisioned )); then
+    : # key-dependent — covered by the provisioning note above
+  elif [[ -r "$snap" ]]; then
     local snap_lines al="" bud="" exp=""
     snap_lines="$(python3 - "$snap" <<'PYEOF'
 import json, sys, datetime
@@ -558,11 +571,11 @@ PYEOF
     add_finding note guest-allowlist "key-inventory snapshot unreadable ($snap) — guest allowlist/budget state unverifiable (run ./homelab.sh key audit --update-snapshot)"
   fi
 
-  # -- guest-vision: restrictions wired end to end.
+  # -- guest-vision: restrictions wired end to end. (The .env key-presence
+  # check IS the provisioning gate above — an unset key is the revoked /
+  # not-yet-minted state, not a regression.)
   if ! grep -qE '^[[:space:]]*- VISION_GUEST_KEYS=\$\{LITELLM_KEY_GUEST_HOLIDAY' "$cmcp" 2>/dev/null; then
     add_finding anomaly guest-vision "VISION_GUEST_KEYS wiring missing from compose/compose.mcp.yml — guest vision restrictions would be inert (F-5 class)"
-  elif ! grep -qE '^LITELLM_KEY_GUEST_HOLIDAY=.+' "$envf" 2>/dev/null; then
-    add_finding anomaly guest-vision "LITELLM_KEY_GUEST_HOLIDAY unset/empty in .env — VISION_GUEST_KEYS would resolve empty (guest vision restrictions inert)"
   fi
   local phrase
   for phrase in "URL sources are disabled for guest keys" \
@@ -578,7 +591,7 @@ PYEOF
   fi
   local muk gui fam msj
   muk="$(grep -E '^MEMORY_USER_KEYS=' "$envf" 2>/dev/null | head -1 || true)"
-  if [[ "$muk" != *"coworker="* ]]; then
+  if (( guest_provisioned )) && [[ "$muk" != *"coworker="* ]]; then
     add_finding anomaly guest-memory-acl "guest user 'coworker' not mapped in MEMORY_USER_KEYS (.env) — the guest key would have no memory identity"
   fi
   gui="$(grep -E '^MEMORY_GUEST_USER_IDS=' "$envf" 2>/dev/null | head -1 | cut -d= -f2- || true)"
