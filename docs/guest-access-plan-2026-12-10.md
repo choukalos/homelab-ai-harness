@@ -2,7 +2,7 @@
 
 - slug: guest-access
 - date: 2026-12-10
-- status: **FINAL rev 2 — implementation complete; §4.7 VERDICT GREEN; handover PREPARED, NOT executed** (see "Phase 4 verification record" and "Pre-handover status record" below; Chuck's §4.7 sign-off in the RERUN log is pending; supersedes rev 1 on the points listed in "Rev 2 amendments")
+- status: **CLOSED 2026-12-10 — implementation complete, §4.7 VERDICT GREEN, key revoked before handover** (window closed pre-handover; test key deleted per the revoke runbook, `guest` access group kept for reuse; handover doc + runbook + seeded public space are the template for a future window; see "Pre-handover status record" below; supersedes rev 1 on the points listed in "Rev 2 amendments")
 - owner: chuck
 - context: Chuck wants to lend a coworker (outside the family / untrusted tier) a
   LiteLLM key for ~1–2 weeks over the holidays so he can play with the local LLM
@@ -92,6 +92,9 @@
     the §1b patch verification.
 12. **Verification log location: decided** — `tmp/` or `workspace/` (Chuck's
     working area), reviewed at completion; not an execution-time decision.
+    *(Resolved 2026-12-10 closeout: logs live under
+    `/home/chuck/workspace/tmp/` — repo-local `tmp/` retired as a hygiene
+    measure; nothing transient lives in the repo tree anymore.)*
 13. **Periodic regression check (post-ship).** Add guest-surface assertions to
     `scripts/security-scan.sh` (guest group tool allowlist, vision param
     restrictions, memory space ACLs, $-limits) so future changes can't silently
@@ -104,8 +107,8 @@
 
 Record of the deployment fixes applied during the Phase 4 verification cycle and
 the deviations signed off / accepted for the holiday window. Authoritative probe
-evidence: `tmp/guest-access-phase4-verification-2026-12-10.md` (attempts 1–2,
-RED at the time) and `tmp/guest-access-phase4-verification-2026-12-10-RERUN.md`
+evidence: `/home/chuck/workspace/tmp/guest-access-phase4-verification-2026-12-10.md` (attempts 1–2,
+RED at the time) and `/home/chuck/workspace/tmp/guest-access-phase4-verification-2026-12-10-RERUN.md`
 (full-matrix re-run after the fixes, **§4.7 VERDICT: GREEN — handover
 unblocked**). Finding IDs F-1…F-9 are defined in those logs.
 
@@ -158,16 +161,28 @@ unblocked**). Finding IDs F-1…F-9 are defined in those logs.
 
 ## Pre-handover status record (2026-12-10, post-RERUN completion pass)
 
-All pre-handover work is complete; the handover itself (giving the key to the
-guest) has NOT been executed and awaits Chuck's §4.7 sign-off in
-`tmp/guest-access-phase4-verification-2026-12-10-RERUN.md`.
+**CLOSED 2026-12-10 (same day, closeout pass):** the window was closed before
+handover. The test key `guest-holiday` was deleted following
+`docs/guest-revoke-runbook-2026-12-10.md` (block → delete → identity-map
+removal → skill-runner recreate → private-scope wipe verified empty → key
+audit 0 findings, baseline snapshot updated); the `guest` access group was
+KEPT for future re-mints. Public-space fact 8 (rate-limit wording) was
+corrected to drop the unenforced rpm/concurrency promises (F-3/F-7). This plan
+doc moved from the repo root to `docs/`; evidence logs live under
+`/home/chuck/workspace/tmp/` (repo-local `tmp/` retired). The handover doc +
+revoke runbook + seeded public space remain as the reusable template for a
+future guest window.
+
+All pre-handover work was complete; the handover itself (giving the key to the
+guest) was NOT executed and awaits Chuck's §4.7 sign-off in
+`/home/chuck/workspace/tmp/guest-access-phase4-verification-2026-12-10-RERUN.md`.
 
 1. **Phase 3b — public memory space seeded and ACL-verified: DONE.** Facts 1–19
    seeded into the `public` space via the Chuck-gated `admin.seed_space` path
    (kind/audience metadata per the Phase 3b spec; `audience:guest` on the
    guest-welcome intro facts only; no IPs, no family data). Guest key sees only
    public + own private; family key sees zero `audience:guest` facts. Evidence:
-   `tmp/guest-access-phase3b-seeding-2026-12-10.md` (verdict ALL PASS 7/7).
+   `/home/chuck/workspace/tmp/guest-access-phase3b-seeding-2026-12-10.md` (verdict ALL PASS 7/7).
    This clears RERUN pending item 1.
 2. **Handover prep: DONE (prepared, NOT executed).** Handover doc:
    `docs/guest-handover-2026-12-10.md` (base URL, guest key reference, client
@@ -180,7 +195,7 @@ guest) has NOT been executed and awaits Chuck's §4.7 sign-off in
    guest-vision, guest-memory-acl, guest-budget); `scripts/security-scan.sh` +
    `scripts/security-surface-scan.sh` + `scripts/key-sync-check.sh` all run clean
    (0 anomalies, exit 0). Evidence:
-   `tmp/guest-access-h4-guest-surface-assertions-2026-12-10.md`.
+   `/home/chuck/workspace/tmp/guest-access-h4-guest-surface-assertions-2026-12-10.md`.
    This clears RERUN pending item 3 (H4).
 4. **QA — Authorization forwarding + spend attribution: PASS.** All 17
    `mcp_servers` entries in `litellm/config.yml` carry `extra_headers:
@@ -188,7 +203,7 @@ guest) has NOT been executed and awaits Chuck's §4.7 sign-off in
    file); guest spend $0.010529 reconciles exactly across `/key/info`,
    `LiteLLM_SpendLogs`, and key-watch ($0.00003 E3 probe + $0.01049925 G4 suite);
    per-model/per-key breakdowns show no misattribution. Evidence:
-   `tmp/guest-access-qa-auth-forwarding-spend-2026-12-10.md`.
+   `/home/chuck/workspace/tmp/guest-access-qa-auth-forwarding-spend-2026-12-10.md`.
 
 Remaining before handover: Chuck's sign-off on §4.7 (RERUN log), then execute
 step 7 of the implementation order.
@@ -486,7 +501,7 @@ info). Plus per-key private memory for guests.
 ## Phase 3b — Seed the public memory space (do during the same session, after Phase 3 lands)
 
 **Status: DONE 2026-12-10** — facts 1–19 seeded per the spec below; guest/family
-ACL verification ALL PASS. Evidence: `tmp/guest-access-phase3b-seeding-2026-12-10.md`.
+ACL verification ALL PASS. Evidence: `/home/chuck/workspace/tmp/guest-access-phase3b-seeding-2026-12-10.md`.
 
 **Delivery mechanism note**: seed via the Chuck-key-gated admin endpoint (or,
 while building, directly through `interface.remember_memory(user_id="public"...)`
