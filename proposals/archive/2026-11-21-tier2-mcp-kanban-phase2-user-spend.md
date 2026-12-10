@@ -1,6 +1,7 @@
 # Proposal — mcp_kanban Phase 2: per-user LLM spend attribution + per-user spend trend
 
-Status: **implemented** (2026-11-21) — see Rollout/Status
+- slug: tier2-mcp-kanban-phase2-user-spend
+- status: applied (implemented 2026-11-21) — see Rollout/Status
 Supersedes: the Q2 per-user spend design (drafted in `todo_mcp_kanban.md`,
 deleted 2026-11-21 — this proposal is the record)
 Follows: `proposals/2026-11-21-tier2-mcp-kanban-mcp-first.md` (owner columns)
