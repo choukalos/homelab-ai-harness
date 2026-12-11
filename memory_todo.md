@@ -1,6 +1,6 @@
 # Memory TODO — Personal Memory / "Dreaming" Gap Analysis
 
-Date: 2026-12-11 · Status: **PLAN — all questions decided (Q1–Q11, §5/§5b). Implementation phases in §4; ready to build M1.**
+Date: 2026-12-11 · Status: **PLAN — Q1–Q11 decided (§5/§5b); Q12–Q13 round 2 (§5c, agent-key recommendation pending confirm). Phases in §4; ready to build M1.**
 
 Purpose: gap analysis of the current long-term memory system against the
 ChatGPT "Dreaming"-style personal-memory architecture Chuck described after
@@ -21,8 +21,10 @@ his 2026-12-10/11 conversation with ChatGPT (shared in full 2026-12-11).
   frictionlessly; household/family scope stays explicit opt-in; medical-skill
   sessions excluded by tag; one-command revoke; derived data follows source
   deletion.
-- ✅ Profile is machine-**drafted**, human-**approved**. Never auto-applied
-  to approved sections.
+- ~~Profile is machine-drafted, human-approved. Never auto-applied to
+  approved sections.~~ **SUPERSEDED 2026-12-11 (Q13):** the profile
+  auto-learns from usage; the digest/dashboard (chat-accessible) is the
+  safety net, not a gate (see §5c).
 - ✅ Harness/behavior changes are propose-only (existing `proposals/` lifecycle).
 
 ---
@@ -90,8 +92,9 @@ context if a query happens to retrieve it above 0.5.
 **Direction (updated 2026-12-11, Q4 — privacy):** core profile (500–1000
 tokens) at **`/home/chuck/data/user-model/<user>.md`** — private, chmod 600,
 OUTSIDE the repo (git must never hold personal profiles), covered by
-`scripts/backup-memory.sh`. Machine-drafted sections from memory evidence;
-Chuck approves; loaded unconditionally at session start / chat injection.
+`scripts/backup-memory.sh`. Auto-updated from usage evidence (Q13 — no
+approval gate; digest + one-command revert are the safety net); loaded
+unconditionally at session start / chat injection.
 *This is harness_todo P1-1 (its `docs/user-model/` path is SUPERSEDED by
 this decision) — memory-side work is the evidence pipeline that feeds it
 (G3, G4).*
@@ -328,6 +331,15 @@ episodic summaries, merges/dedupes, decays unconfirmed inferences — all
 within the P1-4 autonomy ladder.
 
 **Work:**
+- [ ] **Key scoping (decided 2026-12-11, Chuck — Q12):** LIVE from day
+      one for **family keys (chuck, dylan)** — no gated rollout; GPU load
+      is *monitored*, not a gate. **Agent/service keys: excluded from
+      mining** (recommendation, pending Chuck confirm) — agent traffic
+      carries no user intent, and mining it risks recursive self-learning
+      (the system extracting "preferences" from its own output); user-
+      attributed agent work is already covered via LiteLLM identity
+      threading + session sync, so nothing is lost. **Guest keys:
+      deferred to M6** (Q9a).
 - [ ] New skill `skills/memory_dreamer/` (pattern: harness_reflection;
       runs as `service`, writes land on target users via the interface,
       which already rejects service-writes-as-user — reuse that path).
@@ -364,37 +376,68 @@ within the P1-4 autonomy ladder.
 **Gate:** throwaway-container run produces only Tier A/B writes; every
 write appears in the digest with evidence + revert path; tombstone test
 (forgotten fact NOT resurrected across 3 simulated nights); decay unit
-tests (59/61/121-day cases); GPU load during window stays below the
-media-job baseline (observe one week of runs before widening scope).
+tests (59/61/121-day cases); GPU load during the window monitored against
+the media-job baseline (observability, not a rollout gate — family keys
+live from day one per Chuck).
 **Manual:** schedule addition ships with Step B. Est: two sessions.
 
-### Phase M3 — Profile pipeline (G1, Q4, Q10) — the visible win
+**Design detail — pattern-synthesis logic (recommended; under review with
+Chuck 2026-12-11):** how the dreamer turns repeated behavior into inferred
+preferences. Three options considered:
 
-**Goal:** an approved, always-available core profile per user, machine
--drafted, human-approved, private, backup-covered.
+| Option | How | Pros | Cons |
+|---|---|---|---|
+| A — Pure LLM synthesis | One call: recent memories + session summaries → "what patterns do you see?" | Flexible; catches subtle/novel patterns | LLM judgment on everything; hallucination risk; cost; evidence hard to audit |
+| B — Deterministic mining + LLM labeling | Code computes signals first (correction detection, embedding-similarity clusters of user messages/feedback, accept/reject events from traces); the LLM only names/scopes candidates from pre-computed evidence | Evidence mechanically verified; cheap; auditable | Misses patterns no signal captures; more code |
+| **C — Hybrid (RECOMMENDED)** | Deterministic candidate generation (min 2–3 observations: repeated corrections, clustered request-phrasing, trace events) feeds the LLM for naming/scoping/confidence; a weekly full-synthesis sweep catches what signals miss | Evidence-first like B, flexibility like A; every candidate carries machine-checked refs | Two mechanisms to maintain |
+
+**Confidence lifecycle (all options):** inferred starts 0.3–0.5 → rises on
+re-confirmation (pattern recurs / user affirms), capped 0.9 → Q7 decay
+(60d flag / 120d expire). An explicit user statement on the same topic
+always wins: origin flips to stated, confidence 1.0, the inferred item is
+superseded (linked via `supersedes_id`, never silently dropped).
+
+**Hard synthesis rules (code-enforced, not just prompt):** ≥2 evidence
+refs per candidate; never infer from assistant messages, quoted text,
+docs, or tool output; one-off requests never become preferences
+(min-observation floor); every candidate carries a scope tag; hypotheticals
+never become facts; empty result is a valid outcome.
+
+### Phase M3 — Profile pipeline (G1, Q4; Q13 auto-learn model) — the visible win
+
+**Goal:** an always-available core profile per user that **auto-learns
+from usage** — no draft/approve gate (Chuck, 2026-12-11: the review flow
+defeats the purpose; the dashboard/digest is the safety net). Private,
+backup-covered, git-free.
 
 **Work:**
 - [ ] `/home/chuck/data/user-model/` (0700): `chuck.md`, `dylan.md`.
-      Structure: Approved sections (identity, communication, decision
-      style, interests, goals) + Proposed section (machine drafts, never
-      auto-applied). chmod 600 per file. **Outside git — add a guard test
-      that no profile content pattern lands in the repo.**
-- [ ] chuck.md first draft: seed from the ChatGPT example profile +
-      evidence from the existing ~50 memories; Chuck reviews/edits before
-      it becomes "approved".
-- [ ] dylan.md: dreamer drafts; **Dylan approves his own** (Q10). Review
-      path: a private digest to him (reuse memory_review plumbing) or a
-      chat offer — decide at build time.
-- [ ] Load path: `session-memory` skill loads the approved profile at
-      session start; chat injection gets it as the always-on layer (M5).
-- [ ] Dreamer weekly sub-pass proposes section deltas (evidence-backed);
-      Chuck approves by editing the file (no auto-apply, ever).
+      chmod 600 per file. **Outside git — guard test that no profile
+      content pattern lands in the repo.**
+- [ ] **Itemized-bullet discipline (the ETH-study mitigation):** the
+      profile is a set of evidence-backed bullets with stable IDs
+      (`pref-comm-1`, `interest-cars-2`...) and scope tags — never
+      full-blob rewrites. Sections: identity, communication, decision
+      style, interests, goals. User corrections always override inferences
+      (explicit statement → stated bullet replaces the inferred one,
+      linked, never silently dropped).
+- [ ] chuck.md seed: bootstrapped from the ChatGPT example profile +
+      evidence from the existing ~50 memories; from then on the dreamer
+      updates it automatically (delta-only, weekly sub-pass).
+- [ ] dylan.md: same auto-learn path from his usage (Q13 moots Q10's
+      approval question — his digest shows him what the system learned).
+- [ ] **Revert + visibility:** every bullet carries its evidence refs;
+      one-command revert per bullet; full change log in the weekly digest
+      (M4) and queryable in chat (`memory_get_profile`, pulled forward
+      from M6).
+- [ ] Load path: `session-memory` skill loads the profile at session
+      start; chat injection gets it as the always-on layer (M5).
 
 **Gate:** backup snapshot/restore covers the dir (M1 work); guard test
 proves repo cleanliness; a live chat turn uses profile facts without a
-retrieval hit; Dylan's profile requires his approval.
-**Manual:** none beyond data-dir creation (Chuck's data dir already
-backed up). Est: one session + Chuck's review pass.
+retrieval hit; a wrong inferred bullet is revertible in one command and
+the revert appears in the next digest.
+**Manual:** none beyond data-dir creation. Est: one session.
 
 ### Phase M4 — Transparency digest (G7) — "auto-applied vs didn't"
 
@@ -409,6 +452,10 @@ backed up). Est: one session + Chuck's review pass.
 - [ ] Every item: memory id, evidence ref, revert command
       (`cli/memory-admin.sh delete <id>`).
 - [ ] Pointer into the next morning_brief (existing pattern).
+- [ ] **Chat access (Q13):** `memory_get_profile` MCP tool ("show me what
+      you know about me") + profile/digest queryable in chat — pulled
+      forward from M6; the digest/dashboard is the profile's safety net,
+      so it must be reachable where the user already talks.
 
 **Gate:** a full digest from a week of dreamer activity contains all
 sections with real ids; private-only (never published); revert command
@@ -463,10 +510,10 @@ record layer exposes projects and explainability.
 - [ ] Projects (G6): type=project records + weekly summaries refreshed by
       the dreamer from kanban + sessions + git (inputs reflection already
       collects).
-- [ ] MCP tools (G9): `memory_correct`, `memory_get_profile`,
-      `memory_get_project`, `memory_explain` (answers "why do you think
-      this?" from evidence_refs). Per-user scoping unchanged; model may
-      never supply user_id.
+- [ ] MCP tools (G9): `memory_correct`, `memory_get_project`,
+      `memory_explain` (answers "why do you think this?" from
+      evidence_refs). (`memory_get_profile` pulled forward to M4 per Q13.)
+      Per-user scoping unchanged; model may never supply user_id.
 
 **Gate:** Dylan-without-pi gets personalization end-to-end; guest key
 gets isolated memory + clean unwind on revoke; explain returns real
@@ -532,6 +579,29 @@ the core "it learns about me and shows its work" experience.
 3. **Q11 — Backup coverage: YES to both.** `scripts/backup-memory.sh`
    extended to snapshot `/home/chuck/data/user-model/` and single-table-
    dump `memory_records` (Phase M1 work item).
+
+## 5c. Follow-up decisions (Chuck, 2026-12-11, round 2)
+
+1. **Q12 — Dreamer key scoping: FAMILY KEYS LIVE IMMEDIATELY** (chuck,
+   dylan) — no gated rollout; GPU load monitored, not gated. **Guest keys
+   deferred to M6** (Q9a). **Agent keys: recommendation (pending Chuck
+   confirm) = excluded from mining** — recursion risk (system learning
+   from its own output) + no user intent; user-attributed agent traffic
+   already covered via identity threading + session sync.
+2. **Q13 — Profile model: AUTO-LEARN, no approval gate.** Chuck: the
+   review draft/approval flow "defeats the purpose" — the profile should
+   "just learn from usage"; the dashboard/digest (chat-accessible) is the
+   safety net, not a gate. Supersedes the machine-drafted/human-approved
+   model AND moots Q10 (Dylan's profile learns from his usage; his digest
+   shows him what was learned). Mitigations kept: itemized evidence-backed
+   bullets with stable IDs (no full-blob rewrites), user corrections always
+   override inferences, one-command revert per bullet, full change log in
+   the weekly digest. ETH-study tension (machine-generated context can
+   lower success rates) acknowledged — delta-only updates + digest
+   visibility + instant revert are the mitigations.
+3. **Pattern-synthesis logic: under review** — options A/B/C + confidence
+   lifecycle + hard rules recorded in the M2 design-detail block;
+   recommendation = C (hybrid). Awaiting Chuck's pick.
 
 ---
 
