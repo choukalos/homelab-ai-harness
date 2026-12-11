@@ -209,6 +209,12 @@
 
 ## Open items / future work (post-completion, 2026-08-29)
 
+- **Open forward plan:** `memory_todo.md` (repo root, 2026-12-11) —
+  personal-memory / "Dreaming" gap analysis vs the ChatGPT-style
+  architecture (13 gaps; Q1–Q8 decided by Chuck 2026-12-11; follow-ups
+  Q9–Q11 open). This file remains the record of the *completed* build;
+  `memory_todo.md` is the open plan. Companion: `harness_todo.md`
+  (harness-side adoption of the same conversation).
 - **D9 — Qdrant exposure**: `0.0.0.0:6333` without TLS. Owner decision
   2026-08-29 (revisited after the KB work): **leave as-is** — other
   services/tooling use the port. Revisit if the LAN trust model changes.
