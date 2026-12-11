@@ -193,6 +193,61 @@ count, which is exactly what scoping fixes.)
       2 & 4). "Never fired in 60 days" is a *proposal trigger*, not a
       removal warrant.
 
+### P1-3a. First-turn context budget — scoped plan (2026-12-11, Chuck-approved direction)
+
+Context for this plan: studio-inkling-mini's real ~30k ceiling (config
+claims 128k) is an **OMLX config issue Chuck is handling separately** on
+Mac Studio. The LiteLLM-side safety nets stay available as optional quick
+wins pending his OMLX outcome: (a) honest `max_input_tokens` (~28k) so
+pre-call checks stop trusting the fake ceiling, (b) an actionable
+over-limit rejection in `homelab_guardrails.py` (cf_guard pattern) instead
+of a raw upstream error.
+
+**C1 — First-turn cost measurement (the key item, per Chuck 2026-12-11).**
+We manage context blind: inventory counts exist (~173 tools, ~40 litellm
+skill descriptions, ~73 agent-skill descriptions) but nobody has measured
+the *token weight* of what a session actually carries before the first
+user message.
+
+- [ ] **Gateway side (free, immediate):** LiteLLM's prometheus callback
+      already exports per-key/per-model token usage — query first-request
+      `prompt_tokens` per client as the baseline. No new code.
+- [ ] **Client-side breakdown (pi):** small pi extension/hook logging
+      first-turn composition to `metrics.jsonl` (rides P2-1): system-prompt
+      tokens · tool-definition tokens (count + total) · skill-catalog
+      description tokens · injected memory-block tokens · root-context-file
+      tokens. One line per session at start.
+- [ ] **Chat side:** skill-runner logs total pre-user token estimate per
+      request (memory-block instrumentation exists; extend it).
+- [ ] **Deliverable — context budget report:** client × component × tokens
+      (first turn) table + Grafana panel + weekly refresh (morning-brief
+      pointer). Sets evidence-based per-client budgets (pi lean; chat has
+      headroom per memory_todo Q8's ~4k memory cap).
+- [ ] **Gate:** numbers exist for pi + at least one chat client BEFORE any
+      C2 scoping cut is proposed; cuts cite report lines (measure → scope,
+      never guess).
+
+**C2 — Dynamic tool scoping: catalog + fetch-on-demand (direction agreed
+with Chuck 2026-12-11).** The ChatGPT conversation described a router that
+selects and loads relevant skill/tooling per request. The safe form of
+that (Anthropic tool-use research, cited in the same conversation) is
+*progressive disclosure with on-demand retrieval*, not upfront selection:
+
+- [ ] **Stage 1 — static scoping** (P1-3 bullet 2): per-project/per-key
+      allowlists; a `~/homelab` session carries no media/roadtrip/office
+      surfaces. Cheap, no classifier risk, do first.
+- [ ] **Stage 2 — catalog + fetch:** small always-loaded core set;
+      everything else ships as name + one-line description; full
+      definitions retrieved on demand. Optional cheap-model pre-classifier
+      on the first message *suggests* an initial subset — advisory only.
+- [ ] **Misclassification is recoverable by design:** anything omitted can
+      still be fetched mid-task; nothing is ever removed (Principle 2). A
+      wrong pre-classification costs one fetch round-trip, not a missing
+      capability.
+- [ ] **Evidence gate:** C1 before/after per client; a scoping change that
+      cuts first-turn tokens without raising correction rates (P2-1 KPI)
+      is a win; the reverse reverts.
+
 ### P1-4. Dreaming cadence + explicit autonomy ladder 🟡 (new in v3)
 
 **Idea (ChatGPT conversation, adopted):** name the background learning loops
