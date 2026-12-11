@@ -1,6 +1,6 @@
 # Memory TODO — Personal Memory / "Dreaming" Gap Analysis
 
-Date: 2026-12-11 · Status: **PLAN — Q1–Q11 decided (§5/§5b); Q12–Q13 round 2 (§5c, agent-key recommendation pending confirm). Phases in §4; ready to build M1.**
+Date: 2026-12-11 · Status: **PLAN READY — all questions decided (Q1–Q13, §5/§5b/§5c); synthesis = Option C; agent keys excluded. Implementation ON HOLD until Chuck green-lights (2026-12-11: "now is not a good time"). Phases in §4.**
 
 Purpose: gap analysis of the current long-term memory system against the
 ChatGPT "Dreaming"-style personal-memory architecture Chuck described after
@@ -284,6 +284,23 @@ a green run of `scripts/memory-regression.sh` (extended) and a commit;
 container lifecycle is Chuck's (manual Step B for skill-runner rebuilds;
 **litellm restarts only on explicit ask** — affects M5-portal/M6 only).
 
+**Matrix touchpoints (callout — no code runs on Matrix; everything is
+built on Thor):**
+- **Inference load only.** The dreamer's nightly calls (M2) and the M5
+  extraction-model A/B run against Matrix's vLLM/ollama through LiteLLM —
+  by design (low-priority, configurable concurrency, 02:00–05:00 CT
+  window). No Matrix-side deployment, container, or config change is
+  needed for any phase.
+- **Monitoring is already wired.** `prometheus/prometheus.yml` scrapes
+  `dcgm-matrix` (GPU), `vllm-matrix`, `media-pipeline-matrix` (ComfyUI
+  :8189), and `node-exporter-matrix` — the M2 "GPU load monitored, not
+  gated" check reads those series from Thor/Grafana. No new exporter.
+- **If a future phase ever needs Matrix-side work** (e.g. a new model
+  served for extraction A/B, or ComfyUI priority tweaks), it follows the
+  existing handoff pattern (`docs/matrix_media_pipeline_improvements_
+  handoff.md`): prepared here, executed in a Matrix session. Nothing in
+  M1–M6 currently requires it.
+
 ### Phase M1 — Structured record layer (G2, Q6, Q11) — FOUNDATION
 
 **Goal:** every memory becomes a structured record; Qdrant/mem0 stays the
@@ -331,15 +348,14 @@ episodic summaries, merges/dedupes, decays unconfirmed inferences — all
 within the P1-4 autonomy ladder.
 
 **Work:**
-- [ ] **Key scoping (decided 2026-12-11, Chuck — Q12):** LIVE from day
+- [ ] **Key scoping (DECIDED 2026-12-11, Chuck — Q12):** LIVE from day
       one for **family keys (chuck, dylan)** — no gated rollout; GPU load
-      is *monitored*, not a gate. **Agent/service keys: excluded from
-      mining** (recommendation, pending Chuck confirm) — agent traffic
-      carries no user intent, and mining it risks recursive self-learning
-      (the system extracting "preferences" from its own output); user-
-      attributed agent work is already covered via LiteLLM identity
-      threading + session sync, so nothing is lost. **Guest keys:
-      deferred to M6** (Q9a).
+      is *monitored*, not a gate. **Agent/service keys: EXCLUDED from
+      mining (confirmed)** — agent traffic carries no user intent, and
+      mining it risks recursive self-learning (the system extracting
+      "preferences" from its own output); user-attributed agent work is
+      already covered via LiteLLM identity threading + session sync, so
+      nothing is lost. **Guest keys: deferred to M6** (Q9a).
 - [ ] New skill `skills/memory_dreamer/` (pattern: harness_reflection;
       runs as `service`, writes land on target users via the interface,
       which already rejects service-writes-as-user — reuse that path).
@@ -381,9 +397,9 @@ the media-job baseline (observability, not a rollout gate — family keys
 live from day one per Chuck).
 **Manual:** schedule addition ships with Step B. Est: two sessions.
 
-**Design detail — pattern-synthesis logic (recommended; under review with
-Chuck 2026-12-11):** how the dreamer turns repeated behavior into inferred
-preferences. Three options considered:
+**Design detail — pattern-synthesis logic (DECIDED: Option C, Chuck
+2026-12-11):** how the dreamer turns repeated behavior into inferred
+preferences. Three options were considered:
 
 | Option | How | Pros | Cons |
 |---|---|---|---|
@@ -582,12 +598,12 @@ the core "it learns about me and shows its work" experience.
 
 ## 5c. Follow-up decisions (Chuck, 2026-12-11, round 2)
 
-1. **Q12 — Dreamer key scoping: FAMILY KEYS LIVE IMMEDIATELY** (chuck,
-   dylan) — no gated rollout; GPU load monitored, not gated. **Guest keys
-   deferred to M6** (Q9a). **Agent keys: recommendation (pending Chuck
-   confirm) = excluded from mining** — recursion risk (system learning
-   from its own output) + no user intent; user-attributed agent traffic
-   already covered via identity threading + session sync.
+1. **Q12 — Dreamer key scoping: DECIDED.** FAMILY KEYS LIVE IMMEDIATELY
+   (chuck, dylan) — no gated rollout; GPU load monitored, not gated.
+   **Agent/service keys EXCLUDED from mining (Chuck confirmed)** —
+   recursion risk + no user intent; user-attributed agent traffic already
+   covered via identity threading + session sync. **Guest keys deferred
+   to M6** (Q9a).
 2. **Q13 — Profile model: AUTO-LEARN, no approval gate.** Chuck: the
    review draft/approval flow "defeats the purpose" — the profile should
    "just learn from usage"; the dashboard/digest (chat-accessible) is the
@@ -599,9 +615,11 @@ the core "it learns about me and shows its work" experience.
    the weekly digest. ETH-study tension (machine-generated context can
    lower success rates) acknowledged — delta-only updates + digest
    visibility + instant revert are the mitigations.
-3. **Pattern-synthesis logic: under review** — options A/B/C + confidence
-   lifecycle + hard rules recorded in the M2 design-detail block;
-   recommendation = C (hybrid). Awaiting Chuck's pick.
+3. **Pattern-synthesis logic: DECIDED — Option C (hybrid).**
+   Deterministic candidate generation (min 2–3 observations) feeds the
+   LLM for naming/scoping/confidence; weekly full-synthesis sweep over a
+   curated evidence pool. Confidence lifecycle + code-enforced hard rules
+   as recorded in the M2 design-detail block (Chuck, 2026-12-11).
 
 ---
 
