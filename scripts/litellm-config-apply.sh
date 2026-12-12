@@ -100,6 +100,18 @@ print(f'  ok: {type(hg.cf_guard).__name__} (max_images={hg.MAX_IMAGES}, max_byte
   log "validate: guardrail module + mount ok"
 fi
 
+# --- 3b. Context sync — refresh model_info from upstream max_model_len --------
+# model_info.max_input_tokens is static config; the real window lives upstream
+# (OMLX/vLLM report max_model_len at /v1/models). Sync the proposed config so
+# the swap lands honest numbers — drift evidence 2026-12-12: studio-inkling-mini
+# declared 128000 vs upstream 30000 (4.3x over). The edit is surgical (comments
+# preserved byte-for-byte) and post-validated (yaml re-parse + re-scan); upstream
+# errors WARN + leave values untouched, so an outage never blocks an unrelated
+# config apply. Proposal: proposals/2026-12-12-tier1-litellm-context-sync.md.
+log "context-sync: refreshing model_info.max_input_tokens from upstream..."
+python3 "$REPO/scripts/litellm-context-sync.py" --config "$PROPOSED" --fix --env-file "$ENV_FILE" \
+  || log "WARN: context-sync reported errors above — review the swapped config's model_info"
+
 # --- 4. Atomic swap -----------------------------------------------------------
 TMP="$(mktemp "$LIVE.tmp.XXXXXX")"
 cp "$PROPOSED" "$TMP"

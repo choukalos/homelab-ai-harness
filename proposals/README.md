@@ -70,7 +70,8 @@ refers to the reflection pipeline's own roles).
   said `implemented`/`accepted`, DB `applied` — files updated;
   tier2-mcp-kanban-phase2-user-spend: slug metadata line added to match
   the DB row).
-- **tier1:** **0 open — `tier1-litellm-reasoning-effort-normalize` applied
+- **tier1:** **1 open — `tier1-litellm-context-sync` (2026-12-12, draft
+  patch staged); previously `tier1-litellm-reasoning-effort-normalize` applied
   2026-12-05 (21:20 UTC, first try): `homelab_guardrails.reasoning_guard`
   is LIVE — rewrites `reasoning_effort` for matrix's vLLM (Qwen4 template):
   matrix-coder medium→high / minimal→low / off→none; matrix-coder-fast
