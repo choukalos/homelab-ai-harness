@@ -39,8 +39,11 @@ they codify decisions we've already made informally:
 6. **Negative results are first-class:** declined proposals and null deltas
    get recorded with reasons, never silently dropped.
 
-- [ ] Create `HARNESS_PRINCIPLES.md` from the above; reference it from skill
-      proposals and any OpenSpec-style change docs.
+- [x] Create `HARNESS_PRINCIPLES.md` from the above; reference it from skill
+      proposals and any OpenSpec-style change docs. **(2026-12-12: Created
+      `/home/chuck/homelab/HARNESS_PRINCIPLES.md` — codifies the 6 governing
+      principles + application guidance for skill proposals, harness changes,
+      and dreaming loops.)**
 
 ---
 
