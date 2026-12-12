@@ -141,6 +141,17 @@
       },
       "enabled": true,
       "timezone": "America/Chicago"
+    },
+    {
+      "id": "nightly-memory-dreamer",
+      "name": "Nightly Memory Dreamer (chuck)",
+      "cron": "0 4 * * *",
+      "skill": "memory_dreamer",
+      "params": {
+        "user": "chuck"
+      },
+      "enabled": true,
+      "timezone": "America/Chicago"
     }
   ]
 }
