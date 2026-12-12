@@ -693,22 +693,27 @@ verified on a test item.
       **— LANDED 2026-12-12; baseline 10/10 PASS recorded.**
 - [x] Model A/B for extraction/consolidation (matrix-coder vs a cheaper
       model) using the eval suite as the arbiter — may cut dreamer cost
-      (G11 adjacent). **— First run 2026-12-12: gemma arm 9/10 vs baseline
-      (matrix-coder) 10/10 — gemma FAILED implicit_preference_3conv
-      (extraction miss; 31.9s vs 2.9s) and ran LLM-heavy scenarios 4–10×
-      slower. VERDICT (provisional): keep matrix-coder. RE-RUN PENDING:
-      Chuck suspected media-job contention; board check showed task 40
-      (media/song "Country Roads of Vermont") had ALREADY stopped at
-      17:31:19 UTC (QA exhausted after 2 rounds — chorus-hook fail,
-      blocked on Chuck's curator decision: WAIVER vs option2 regeneration)
-      — 9 min BEFORE the gemma run began (17:40:58), and matrix was idle
-      (no models loaded) — so the likelier cause is Ollama COLD-LOAD of
-      gemma4:31b mid-scenario (baseline runs on resident vLLM; gemma
-      unloads after ~5 min keep_alive). Re-run with a pre-warm step once
-      matrix is confirmed idle (after the task-40 decision — an Option 2
-      regeneration would re-busy it). Artifacts: `…_174058_ab-gemma.json`
-      vs `…_144301_post-rebuild-verify.json` (stamped copies
-      authoritative; latest.json = the gemma run).**
+      (G11 adjacent). **— CLOSED 2026-12-12: VERDICT FINAL — keep
+      matrix-coder.** Two gemma arms, both 9/10, both failing
+      implicit_preference_3conv with near-identical timings (cold-ish
+      31.9 s vs pre-warmed-resident 30.6 s; hypothetical 12.3 s vs
+      11.9 s) → the extraction miss and the 4–10× latency are INTRINSIC
+      to gemma4:31b-on-Ollama (~10 s/extraction call), not cold-load or
+      media contention (task 40 had stopped 9 min pre-run; matrix idle;
+      pre-warm verified resident yet the failure reproduced exactly).
+      Baseline (matrix-coder/vLLM resident) 10/10: implicit 2.9 s,
+      hypothetical 1.6 s. The "cheaper model" premise fails on quality,
+      latency, and GPU-seconds — HARNESS_PRINCIPLES #1/#4.
+      **Pre-warm infra LANDED + QA'd (same day): `memory-eval.sh
+      --prewarm`** pings the extraction model through the same proxy
+      path the eval uses (3 attempts, refuses a cold-confounded run);
+      QA: success path (real gemma run) + failure path (bogus model →
+      3× retry → clean refuse, no suite). Gotcha recorded: litellm
+      silently drops ollama `keep_alive` (expires_at stays ~5 min) —
+      harmless, ollama resets the timer per request. Artifacts:
+      `…_174058_ab-gemma.json` (cold), `…_180523_ab-gemma-prewarm.json`
+      (warm, reproduces), `…_144301_post-rebuild-verify.json` (baseline;
+      latest.json = the prewarm run, stamped copies authoritative).**
 - [x] Layered `render_context` budget (Q8): chat clients 1500 → ~4000
       tokens — profile ~750 always-on + project summary ~500–1250 when
       relevant + memories with the remainder; per-client budget hint via

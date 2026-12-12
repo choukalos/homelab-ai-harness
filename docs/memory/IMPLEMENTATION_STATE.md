@@ -995,6 +995,36 @@
   9 min before the gemma A/B run and matrix was idle → gemma miss
   attributed to Ollama cold-load, not media contention; re-run with
   pre-warm once matrix is confirmed idle.
+- **2026-12-12 (f) (task-40 removed from board; gemma A/B CLOSED —
+  pre-warm infra landed + QA'd; verdict FINAL keep matrix-coder):**
+  (1) Chuck: "remove task 40 from the kanban board." No task-level
+  delete tool exists (MCP tool list: only project cascade) and project 7
+  = the shared "Media" project (19 tasks) → surgical SQL: backed up the
+  task row + 1421 event rows + counts (`/home/chuck/data/ai-kanban/
+  task40-removal-backup-2026-12-12.sql`, `task40-events-2026-12-12.tsv`),
+  then `DELETE FROM tasks WHERE id=40`. MySQL FK `fk_usage_task` is
+  **ON DELETE SET NULL** (schema-verified before deleting) → the 261
+  usage rows ($15.7353) survived with task_id NULL: Dec spend total
+  unchanged ($115.7008), per-task table skips NULL-task rows by design
+  (`if (!t) continue`), per-owner spend intact. Board verified clean
+  (35 done, zero needs_attention), GUI/reports 200. Idea 59 left in its
+  terminal state (historical, like other completed tasks' ideas). Song
+  artifacts (NAS archive + published mp3 + IDENTITY.md append) untouched
+  — removal was board-only per the ask.
+  (2) Gemma re-run WITH the new `memory-eval.sh --prewarm` (intercepts
+  the flag, pings the extraction model through the same proxy path the
+  eval uses, 3 attempts, refuses cold-confounded runs): model verified
+  resident ("0s") yet `implicit_preference_3conv` FAILED again at 30.6 s
+  (cold run: 31.9 s) — near-identical → **cold-load hypothesis
+defeated; the miss + 4–10× latency are intrinsic to gemma4:31b-on-Ollama**
+  (~10 s/extraction call × 3 turns). Verdict FINAL: keep matrix-coder
+  (baseline 10/10, 2.9 s/1.6 s on the same scenarios). Pre-warm QA:
+  success path (real run) + failure path (bogus model → 3× 403 → clean
+  refuse, suite never started). Gotcha: litellm silently drops ollama
+  `keep_alive` (expires_at stayed ~5 min default) — harmless since
+  ollama resets the timer per request and eval calls are sequential.
+  Artifacts: `memory_eval_20261212_180523_ab-gemma-prewarm.json` (9/10,
+  reproduces the miss warm); `latest.json` now points at it.
 - **2026-12-12 (M5 eval suite + layered injection + portal injection —
   memory_todo §4 Phase M5; uncommitted, commits disabled):** the
   "prove it works, then inject more of it" phase, code-complete.
