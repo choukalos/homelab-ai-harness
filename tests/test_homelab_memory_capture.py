@@ -27,7 +27,8 @@ import homelab_memory_capture as mc  # noqa: E402
 
 ENV_KEYS = (
     "MEMORY_CAPTURE_ENABLED", "MEMORY_INJECT_MODELS",
-    "MEMORY_INJECT_IDENTITIES", "MEMORY_SERVICE_URL",
+    "MEMORY_INJECT_IDENTITIES", "MEMORY_CAPTURE_IDENTITIES",
+    "MEMORY_SERVICE_URL",
     "MEMORY_CAPTURE_MIN_TURN_CHARS", "MEMORY_CAPTURE_MAX_TURN_CHARS",
 )
 
@@ -35,6 +36,7 @@ BASE_ENV = {
     "MEMORY_CAPTURE_ENABLED": "true",
     "MEMORY_INJECT_MODELS": "chat-model-a,chat-model-b",
     "MEMORY_INJECT_IDENTITIES": "user-chuck=key-chuck,user-dylan=key-dylan",
+    "MEMORY_CAPTURE_IDENTITIES": "user-chuck",
     "MEMORY_SERVICE_URL": "http://skill-runner:8091",
 }
 
@@ -116,6 +118,25 @@ class TestGate(CaptureTestCase):
     def test_unknown_identity(self):
         self.assertIsNone(mc._capture_target(data(), KeyDict(user_id="nobody")))
         self.assertIsNone(mc._capture_target(data(), KeyDict()))
+
+    def test_capture_identities_fail_closed_when_unset(self):
+        os.environ.pop("MEMORY_CAPTURE_IDENTITIES", None)
+        self.assertIsNone(mc._capture_target(data(), KeyDict(user_id="user-chuck")))
+
+    def test_capture_identities_empty_string_fail_closed(self):
+        os.environ["MEMORY_CAPTURE_IDENTITIES"] = ""
+        self.assertIsNone(mc._capture_target(data(), KeyDict(user_id="user-chuck")))
+
+    def test_non_enrolled_identity_skipped(self):
+        # dylan has a runner key in the shared inject map but is NOT in
+        # the capture enrollment allowlist (v1 = chuck only, per Chuck
+        # 2026-12-12; dylan/guests are a later phase).
+        self.assertIsNone(mc._capture_target(data(), KeyDict(user_id="user-dylan")))
+
+    def test_multi_name_enrollment(self):
+        os.environ["MEMORY_CAPTURE_IDENTITIES"] = "user-chuck, user-dylan"
+        self.assertEqual(
+            mc._capture_target(data(), KeyDict(user_id="user-dylan")), "key-dylan")
 
     def test_memory_echo_guard(self):
         msgs = [{"role": "system", "content": "<long_term_memory>block</long_term_memory>"},

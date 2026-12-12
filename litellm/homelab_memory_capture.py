@@ -20,10 +20,13 @@ Gating (all must pass; any failure = silent skip, never an error):
   3. Model allowlist: ``MEMORY_INJECT_MODELS`` (shared with injection —
      the chat-class surface list; env-var names are historical, the map
      is the identity→runner-key + chat-class allowlist pair).
-  4. Identity: ``end_user_id`` then ``user_id`` must map to a runner key
-     in ``MEMORY_INJECT_IDENTITIES`` (same shared map). Service/extraction
-     keys are absent from the map → capture traffic can never recurse
-     into itself.
+  4. Enrollment (Chuck, 2026-12-12: v1 = CHUCK ONLY; dylan/guests are a
+     later phase): ``end_user_id`` then ``user_id`` must (a) appear in
+     ``MEMORY_CAPTURE_IDENTITIES`` — comma-separated identity NAMES,
+     fail-closed when unset/empty — and (b) map to a runner key in
+     ``MEMORY_INJECT_IDENTITIES`` (the shared map; keys live there so
+     rotation stays a one-line change). Service/extraction keys are
+     absent from both → capture traffic can never recurse into itself.
   5. No memory-echo guard: skip when any message already contains
      ``<long_term_memory>`` (never recapture injected context).
   6. User opt-out: the last user message starting with ``/nosync``
@@ -50,8 +53,10 @@ and never affects the response.
 
 Cost profile: one captured turn = one extraction LLM call on the runner
 (matrix-coder per the 2026-12-12 A/B). The identity map + model
-allowlist + min-size gate bound the volume; the async writeback queue
-(G11) remains deferred.
+allowlist + enrollment allowlist + min-size gate bound the volume; the
+async writeback queue (G11) remains deferred. NOTE (approved 2026-12-12):
+portal/Siri chats that ALSO offer an explicit remember button are
+captured too — both write surfaces coexist by design.
 
 Unit-tested: ``tests/test_homelab_memory_capture.py`` (host-side,
 standalone ``python3`` runner — no litellm import needed).
@@ -146,6 +151,16 @@ def _identity_map() -> Dict[str, str]:
     return out
 
 
+def _capture_identities() -> set:
+    """Enrollment allowlist: MEMORY_CAPTURE_IDENTITIES = comma-separated
+    identity NAMES (no key values — keys resolve via the shared inject
+    map, one rotation point). FAIL-CLOSED: unset/empty = nobody is
+    captured, even with MEMORY_CAPTURE_ENABLED=true.
+    """
+    raw = _env("MEMORY_CAPTURE_IDENTITIES", "")
+    return {p.strip() for p in raw.split(",") if p.strip()}
+
+
 def resolve_identity(user_api_key_dict: Any) -> str:
     """end_user_id first, then user_id — same resolution as inject."""
     for attr in ("end_user_id", "user_id"):
@@ -219,6 +234,8 @@ def _capture_target(data: Any, user_api_key_dict: Any) -> Optional[str]:
         ident = resolve_identity(user_api_key_dict)
         if not ident:
             return None
+        if ident not in _capture_identities():
+            return None  # enrollment allowlist — fail-closed when unset
         runner_key = _identity_map().get(ident)
         if not runner_key:
             return None

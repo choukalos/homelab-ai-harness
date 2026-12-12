@@ -1025,6 +1025,30 @@ defeated; the miss + 4–10× latency are intrinsic to gemma4:31b-on-Ollama**
   ollama resets the timer per request and eval calls are sequential.
   Artifacts: `memory_eval_20261212_180523_ab-gemma-prewarm.json` (9/10,
   reproduces the miss warm); `latest.json` now points at it.
+- **2026-12-12 (g) (M6 capture design decisions from Chuck; enrollment
+  gate split):** answers to the six design questions: (1) v1 enrollment
+  = **chuck only** (dylan/guests = later phase) → capture now has its
+  OWN allowlist `MEMORY_CAPTURE_IDENTITIES` (identity NAMES only,
+  fail-closed when unset/empty) while runner keys keep resolving through
+  the shared `MEMORY_INJECT_IDENTITIES` map (one rotation point);
+  module gate + 4 new tests landed (capture suite 27 → **31/31 green**).
+  (2) Portal double-write **approved** — auto-capture + explicit
+  remember coexist (documented in the module). (3) Per-turn extraction
+  cost **accepted** after a larger-systems review: production patterns
+  are inline model-driven capture (ChatGPT/Claude/Letta — zero extra
+  calls, capture rides the main generation), async queued extraction
+  (mem0-async/Zep episodes), and sleep-time consolidation (our dreamer);
+  our marginal cost is own-GPU seconds (matrix-coder on matrix, not
+  billed per token), chat latency zero (fire-and-forget), volume bounded
+  by four gates; escape valves queued not built: G11 batching, triage
+  gate, resident-model extraction. (4) Review-digest auto-capture
+  tagging deferred (source=litellm_capture already in metadata). (5)
+  Guest exclusion via litellm **confirmed**. OPEN: `/nosync` keep/drop/
+  rename — explained to Chuck as the real-time per-turn privacy escape
+  hatch (prefix one message → nothing extracted/stored; turn-level =
+  zero state, any client; medical is separately fail-closed); his call.
+  Earlier same day: task-40 board removal + pre-warm infra (entry (f)),
+  committed+pushed as 5c61321.
 - **2026-12-12 (M5 eval suite + layered injection + portal injection —
   memory_todo §4 Phase M5; uncommitted, commits disabled):** the
   "prove it works, then inject more of it" phase, code-complete.

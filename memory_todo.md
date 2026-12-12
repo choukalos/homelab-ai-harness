@@ -763,6 +763,24 @@ record layer exposes projects and explainability.
       the identity from the map. Cost: 1 extraction call per captured
       turn (bounded by allowlist + min-size gate); G11 async queue stays
       deferred.**
+    - **DECISIONS (Chuck, 2026-12-12):** (a) v1 enrollment = **CHUCK
+      ONLY** — capture gets its own allowlist `MEMORY_CAPTURE_IDENTITIES`
+      (identity NAMES only, fail-closed when unset; runner keys still
+      resolve via the shared MEMORY_INJECT_IDENTITIES map = one rotation
+      point); module gate + 4 new tests landed (suite 31/31). **Dylan +
+      guests = later phase.** (b) Portal double-write **APPROVED** —
+      auto-capture coexists with the explicit remember button. (c)
+      Per-turn extraction cost **ACCEPTED** after the larger-systems
+      review (own-GPU marginal cost, bounded by allowlist + enrollment +
+      min-size + /nosync; escape valves queued if it ever hurts: G11
+      batching, triage gate, resident-model extraction). (d) Review-
+      digest auto-capture tagging = **LATER** (source=litellm_capture
+      already in metadata; add filter/bulk-reject only if noise
+      appears). (e) Guests never captured via litellm — **CONFIRMED**.
+      OPEN: `/nosync` keep/drop/rename — Chuck asked what it is for;
+      explained as the real-time per-turn "don't save this" escape hatch
+      (zero state, works from any client), decision pending. Then: build
+      the runner endpoint + wiring (one batched recreate).**
 - [x] Guest scopes (Q9 Option A): `guest-<name>` keys map to
       `user_id=guest-<name>` in `MEMORY_USER_KEYS`; guest memories private
       to the guest key; ~~**guest revoke runbook extended** to unwind guest
