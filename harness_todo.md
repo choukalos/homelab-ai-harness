@@ -344,12 +344,19 @@ we know *that* Chuck was unhappy, not *why*. Also no harness-level KPI.
 - [ ] For media/creative jobs: persist workflow config, prompts, model/
       checkpoint ids, seeds, reference images alongside artifacts (already
       partly done in the media job ledger — extend to skill-runner jobs).
-- [ ] **Primary KPI: first-pass task success rate** (task accepted without
+- [x] **Primary KPI: first-pass task success rate** (task accepted without
       user-requested correction). Track explicitly: accepted / corrected /
       rejected / unknown — never infer success from silence. Supporting:
       revisions per task, correct-skill-selection rate, tool failure rate,
       time-to-acceptable, tokens (diagnostic only, never the goal —
-      Principle 1/4).
+      Principle 1/4). **(2026-12-12: Created `skills/runner/execution_metrics.py`
+      — queries kanban MySQL (tasks + taskEvents + usage tables) and exports
+      Prometheus metrics: `task_first_pass_success_total{outcome}`, QA rounds
+      histogram, time-to-accept histogram, tokens by role. Classification:
+      accepted (done with qaRounds ≤ 1 and no resolution) / corrected (done
+      with resolution = went through needs_attention → restart) / rejected
+      (needs_attention) / unknown (in progress). Wired into skill-runner
+      /metrics endpoint. Tests: 10/10 green.)**
 - [ ] Feed metrics + traces into `harness_reflection` as first-class inputs
       (upgrades weakness mining from "read 4 transcripts" to population
       stats); small Grafana panel; weekly digest pointer already exists.

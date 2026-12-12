@@ -47,6 +47,7 @@ import sessions  # Phase 2: session transcript ingest (storage + index)
 import proposals  # Phase 3: harness change proposals (MySQL index + gauge)
 import jobs_metrics  # Phase 4: skill job metrics (dashboard backing)
 import learning_metrics  # Phase 4: harness_reflection learning metrics
+import execution_metrics  # P2-1: execution traces + first-pass success KPI
 
 # ---------------------------------------------------------------------------
 # Logging
@@ -1675,7 +1676,8 @@ def memory_metrics() -> Response:
         + sessions.exposition()
         + proposals.exposition()
         + jobs_metrics.exposition()
-        + learning_metrics.exposition(),
+        + learning_metrics.exposition()
+        + execution_metrics.exposition(),
         media_type="text/plain; version=0.0.4; charset=utf-8",
     )
 
