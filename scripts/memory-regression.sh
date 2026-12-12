@@ -13,9 +13,11 @@
 #         Qdrant + LiteLLM. Covers: identity isolation, household
 #         scope, secret filtering, prompt-injection boundary, outage
 #         degradation, embedding-dim consistency, Qdrant auth/ACL.
-#   [2/3] verifies Qdrant is left CLEAN afterwards (mem0_memories=0,
-#         family_kb absent — dropped by the KB rebuild 2026-08-29) and
-#         removes the throwaway container.
+#   [2/3] verifies the suite is NET-NEUTRAL on Qdrant (mem0_memories
+#         points_count delta == 0 across the suite run — the production
+#         collection legitimately holds ~300+ points now, so "== 0" is
+#         stale) and family_kb is absent (dropped by the KB rebuild
+#         2026-08-29); then removes the throwaway container.
 #
 # Safe to run repeatedly: uses non-production users (memory_test,
 # memory_test_other) and cleans them up. Does NOT touch the running
@@ -57,6 +59,13 @@ CODE="$(curl -s -o /dev/null -w '%{http_code}' \
   -H "api-key: $QDRANT_ADMIN_API_KEY" "$QDRANT_HOST_URL/collections")"
 [[ "$CODE" == "200" ]] || fail "Qdrant not reachable/authorized (HTTP $CODE)"
 
+# Baseline points_count for the net-neutral check in [2/3] (captured
+# BEFORE the suite writes anything).
+CNT_MEM0_BEFORE="$(curl -s -H "api-key: $QDRANT_ADMIN_API_KEY" \
+  "$QDRANT_HOST_URL/collections/mem0_memories" \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["points_count"])' 2>/dev/null || echo '?')"
+[[ "$CNT_MEM0_BEFORE" != "?" ]] || fail "could not read mem0_memories points_count"
+
 # Host unit tests (fast, no live services). The suites are standalone
 # scripts (no pytest dependency on this host — PEP 668 env); each exits
 # non-zero on failure and prints "RESULT: ALL PASS (N checks)".
@@ -95,24 +104,36 @@ RC=0
 docker exec "$CONTAINER" python /app/memory/tests/test_integration.py
 RC=$?
 
-# --- [2/3] Qdrant left clean + cleanup --------------------------------------
-log "[2/3] verifying Qdrant left clean"
+# --- [2/3] Qdrant net-neutral + cleanup -------------------------------------
+log "[2/3] verifying suite left Qdrant net-neutral"
 CNT_MEM0="$(curl -s -H "api-key: $QDRANT_ADMIN_API_KEY" \
   "$QDRANT_HOST_URL/collections/mem0_memories" \
   | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["points_count"])' 2>/dev/null || echo '?')"
 # family_kb should now be ABSENT (dropped by the KB rebuild). 404 = expected.
 FKB_HTTP="$(curl -s -o /dev/null -w '%{http_code}' -H "api-key: $QDRANT_ADMIN_API_KEY" \
   "$QDRANT_HOST_URL/collections/family_kb")"
-echo "    mem0_memories=$CNT_MEM0 (expect 0)   family_kb HTTP=$FKB_HTTP (expect 404 = absent)"
+echo "    mem0_memories=$CNT_MEM0_BEFORE -> $CNT_MEM0 (expect delta 0)   family_kb HTTP=$FKB_HTTP (expect 404 = absent)"
 CLEAN=0
-[[ "$CNT_MEM0" == "0" ]] || CLEAN=1
+# Net-neutral: the suite writes test facts then deletes them — the
+# production collection is NOT expected to be empty (it holds real user
+# memories), only unchanged. Qdrant points_count is eventually consistent
+# after deletes; allow one re-read before failing.
+if [[ "$CNT_MEM0" == "?" || $((CNT_MEM0 - CNT_MEM0_BEFORE)) -ne 0 ]]; then
+  sleep 3
+  CNT_MEM0="$(curl -s -H "api-key: $QDRANT_ADMIN_API_KEY" \
+    "$QDRANT_HOST_URL/collections/mem0_memories" \
+    | python3 -c 'import json,sys; print(json.load(sys.stdin)["result"]["points_count"])' 2>/dev/null || echo '?')"
+  echo "    re-read after 3s: mem0_memories=$CNT_MEM0"
+fi
+[[ "$CNT_MEM0" != "?" ]] || CLEAN=1
+[[ $((CNT_MEM0 - CNT_MEM0_BEFORE)) -eq 0 ]] || CLEAN=1
 [[ "$FKB_HTTP" == "404" ]] || CLEAN=1
 
 log "[3/3] cleanup + result"
 docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
 
 if [[ $RC -eq 0 && $CLEAN -eq 0 ]]; then
-  echo "RESULT: PASS (suite green + Qdrant clean)"
+  echo "RESULT: PASS (suite green + Qdrant net-neutral)"
   exit 0
 else
   echo "RESULT: FAIL (suite rc=$RC, qdrant_clean=$CLEAN)"
