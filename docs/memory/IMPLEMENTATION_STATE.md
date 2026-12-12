@@ -960,6 +960,41 @@
   unavailable → -1, wrapper compat). **Activation = Step B skill-runner
   rebuild (batch with the rest of M6 — capture callback, projects, MCP
   tools); no live guest has been unwound yet.**
+- **2026-12-12 (e) (M6 capture callback skeleton LANDED — inert; also:
+  first commit+push of the session, task-40 forensics; uncommitted →
+  committed as 4065937 + follow-up):** `litellm/homelab_memory_capture.py`
+  — the G13 write path ("memory with zero client software"): captures
+  (user, assistant) turns for enrolled identities on allowlisted models
+  and POSTs them to a (future) runner capture endpoint feeding
+  `learn_from_turn`. Design: hooks = `async_post_call_success_hook`
+  (non-streaming) + `async_post_call_streaming_iterator_hook` (streaming:
+  chunks yielded UNCHANGED, delta text accumulated, capture fired only
+  on normally-completed streams — client disconnects capture nothing);
+  gates = `MEMORY_CAPTURE_ENABLED` (default false) + the SHARED
+  `MEMORY_INJECT_IDENTITIES`/`MEMORY_INJECT_MODELS` maps (one rotation
+  point; service keys absent from the map → no self-recursion) +
+  `temp_chat` + `<long_term_memory>` echo + `/nosync` per-turn opt-out +
+  min/max turn-size (40/4000 chars, oversized truncated); transport =
+  fire-and-forget `asyncio.to_thread` (deadlock lesson) with 20 s
+  timeout, failures log WARNING; module carries its own flushing
+  StreamHandler from day one (INFO-drop lesson). Tests: **27/27 green**
+  (gate matrix, streaming passthrough/accumulation/disconnect,
+  transport success/failure/bad-json, size gates, map parser). NOT
+  WIRED: runner endpoint, compose mount, config entry, .env knob — all
+  land together in ONE batched recreate. Consent choke point reuse
+  confirmed (consent.py `_personal_enrolled` = map membership IS the
+  standing rule; `is_medical_text` = fail-closed exclusion); full
+  registry (TODO 2: runtime one-command revoke) = follow-up sub-item.
+  Session sync: committed+pushed 4065937 (+ prior 8c9f4af) after the
+  security scanner cleared (blocker: test fixture `HH_TOKEN`→`HH_MARK`
+  rename — synthetic marker, not a credential; 9 minor image-pinning
+  notes pre-existing, accepted). Board forensics: kanban task 40
+  (media/song "Country Roads of Vermont") = needs_attention since
+  17:31:19 UTC (QA exhausted, chorus-hook true fail), blocked on
+  Chuck's curator decision (WAIVER vs option2 regen) — it had STOPPED
+  9 min before the gemma A/B run and matrix was idle → gemma miss
+  attributed to Ollama cold-load, not media contention; re-run with
+  pre-warm once matrix is confirmed idle.
 - **2026-12-12 (M5 eval suite + layered injection + portal injection —
   memory_todo §4 Phase M5; uncommitted, commits disabled):** the
   "prove it works, then inject more of it" phase, code-complete.

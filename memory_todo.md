@@ -740,7 +740,24 @@ record layer exposes projects and explainability.
       turns for enrolled clients → extraction pipeline, per-user via
       server-validated key. Consent registry (personal keys auto-enrolled
       per standing consent; exclusions: medical-tag sessions, one-command
-      revoke, "don't sync" slash command).
+      revoke, "don't sync" slash command). **— IN PROGRESS 2026-12-12:
+      `litellm/homelab_memory_capture.py` LANDED (27 tests green,
+      INERT/unwired): non-streaming + streaming-iterator hooks (chunks
+      passed through unchanged, capture only on normally-completed
+      streams), gates (MEMORY_CAPTURE_ENABLED knob + shared
+      MEMORY_INJECT_IDENTITIES/MODELS maps + temp_chat + memory-echo +
+      `/nosync` opt-out + min/max turn-size), fire-and-forget `to_thread`
+      transport, own flushing logging handler. REMAINING: runner endpoint
+      `POST /api/memory/capture` (user-key auth → consent choke point +
+      `is_medical_text` fail-closed → `learn_from_turn`, new
+      CAPTURE_EXTRACT_PROMPT beside REMEMBER_EXTRACT_PROMPT main.py:1404)
+      + compose mount/env passthroughs + config callbacks entry + .env
+      knob — ALL in ONE batched recreate (with the inject logging fix).
+      Full consent registry (consent.py TODO 2: per-key allowlist +
+      runtime one-command revoke) = follow-up sub-item; v1 revoke = drop
+      the identity from the map. Cost: 1 extraction call per captured
+      turn (bounded by allowlist + min-size gate); G11 async queue stays
+      deferred.**
 - [x] Guest scopes (Q9 Option A): `guest-<name>` keys map to
       `user_id=guest-<name>` in `MEMORY_USER_KEYS`; guest memories private
       to the guest key; ~~**guest revoke runbook extended** to unwind guest
