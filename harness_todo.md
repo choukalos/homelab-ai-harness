@@ -337,10 +337,17 @@ Design:
 we know *that* Chuck was unhappy, not *why*. Also no harness-level KPI.
 
 **Do:**
-- [ ] pi extension/hook writing `metrics.jsonl` events: skill activated
+- [x] pi extension/hook writing `metrics.jsonl` events: skill activated
       (+version), guard fired/blocked, loop-police verdict, tool errors,
       model used, session duration, artifact produced. Exclude eval/benchmark
       sessions from production numbers (flow-next lesson).
+      **(2026-12-12: Created `pi-extensions/execution-tracer.ts` — tracks
+      session lifecycle (start/shutdown, duration), model changes, tool
+      execution (name, duration, errors), agent runs, and skill activations.
+      Writes to `~/.pi/metrics.jsonl`. Excludes eval/benchmark sessions.
+      Installation: copy to `~/.pi/agent/extensions/` (global) or
+      `.pi/extensions/` (project-local), then `/reload`. README with
+      examples and privacy notes in `pi-extensions/README.md`.)**
 - [ ] For media/creative jobs: persist workflow config, prompts, model/
       checkpoint ids, seeds, reference images alongside artifacts (already
       partly done in the media job ledger — extend to skill-runner jobs).
