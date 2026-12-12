@@ -478,7 +478,7 @@ MCP (Model Context Protocol) servers are **standalone containers**, each with it
 | `mcp_media` | Media generation via GPU-host media-pipeline + post-gen edit/file movement (trim, freeze, caption, info, upload, download, put, pull) + song transcription (YouTube URL → guitar tab + timestamped lyrics) | ✅ Implemented | ✅ Container on `ai-net` |
 | `mcp_vision` | Image/video analysis via matrix-coder vision (ffmpeg + yt-dlp) | ✅ Implemented | ✅ Container on `ai-net` |
 | `mcp_skills` | Skill-runner gateway (list/run/get skill jobs) | ✅ Implemented | ✅ Container on `ai-net` |
-| `mcp_memory` | Long-term memory (mem0/Qdrant, hybrid BM25+dense search since 2026-11-14) — memory_search, memory_list, memory_remember | ✅ Implemented | ✅ Container on `ai-net` |
+| `mcp_memory` | Long-term memory (mem0/Qdrant, hybrid BM25+dense search since 2026-11-14) — memory_search, memory_list, memory_remember, memory_get_profile, memory_correct, memory_get_project, memory_explain (M6 G9, 2026-12-12) | ✅ Implemented | ✅ Container on `ai-net` |
 | `mcp_datahub` | Data-Hub ingest/ETL API (health, ingest_file, load_log, category review loop, dataset registry) — 10 tools | ✅ Implemented | ✅ Container on `ai-net` |
 | `mcp_sessions` | Skill-runner scoped session endpoints — `sessions_ingest` (verbatim transcript, server-side ≤2 MiB split), `sessions_list`, `sessions_get` (owner-only read-back + citation) — 3 tools | ✅ Implemented | ✅ Container on `ai-net` |
 | `mcp_kanban` | LLM task queue + grooming + execution (stateful; Fastify board UI LAN-only at `thor.local:3000`; streamable-HTTP MCP at `POST /mcp`; MySQL `ai_kanban` on Thor; per-key tool scoping chuck=admin / dylan=control) — 29 tools | ✅ Implemented | ✅ Container on `ai-net` |

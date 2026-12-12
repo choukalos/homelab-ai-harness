@@ -1001,7 +1001,7 @@ def write_dreamer_fact(
         "evidence_refs": evidence,
     }
     for k in ("origin", "tier", "scope_tag", "session_id", "kind",
-              "pattern_name", "prompt_version"):
+              "pattern_name", "prompt_version", "project"):
         if meta.get(k) is not None:
             write_meta[k] = meta[k]
     if meta.get("inject") is False:
@@ -1028,8 +1028,11 @@ def write_dreamer_fact(
         return []
     ids = _extract_ids(res)
     if cfg.records_enabled:
-        rtype = ("episodic" if write_meta.get("kind") == "episodic"
-                 else "preference")
+        # M6 (G6): kind=project dreamer writes are type=project records
+        # (scope_tag=project via the metadata "project" tag -> classify).
+        kind = str(write_meta.get("kind") or "")
+        rtype = {"episodic": "episodic", "project": "project"}.get(
+            kind, "preference")
         for mid, ftext in _extract_facts(res):
             _records.upsert_record({
                 "memory_id": mid,
@@ -1037,6 +1040,7 @@ def write_dreamer_fact(
                 "text": ftext,
                 "metadata": write_meta,
                 "type": rtype,
+                "scope_tag": "project" if kind == "project" else None,
                 "origin": str(write_meta.get("origin") or "inferred"),
                 "confidence": write_meta.get("confidence"),
                 "importance": write_meta.get("importance"),
@@ -1184,6 +1188,43 @@ def list_memories(user_id: str, limit: int = 20) -> List[dict]:
         )
 
     return hits[:limit]
+
+
+def fetch_memory(memory_id: str) -> Optional[Dict[str, Any]]:
+    """Fetch ONE memory by id (M6 / G9 explain + correct paths).
+
+    mem0 ``Memory.get(memory_id)`` returns the promoted payload — the
+    text (``memory`` key) plus the promoted ``user_id`` (the Qdrant point
+    owner: the caller for private memories, the household scope uid for
+    household ones). Runs in the admin budget (store op, not the hot
+    retrieval path). Returns None when missing or on any error/timeout
+    (degraded — callers fail closed).
+    """
+    cfg = _get_config()
+    if not cfg.enabled or not memory_id:
+        return None
+    client = _get_client()
+
+    def _get_op():
+        return client._ensure_client().get(str(memory_id))
+
+    try:
+        raw = client._with_timeout(_get_op, timeout_s=cfg.admin_timeout_s)
+    except Exception as e:  # noqa: BLE001 - degrade, never fatal
+        logger.warning("fetch_memory failed for %s: %s", memory_id, e)
+        _metrics.get_metrics().record_error("fetch")
+        return None
+    if isinstance(raw, list):
+        raw = raw[0] if raw else None
+    if not isinstance(raw, dict):
+        return None
+    return {
+        "id": str(raw.get("id") or memory_id),
+        "text": _hit_text(raw),
+        "user_id": str(raw.get("user_id") or ""),
+        "created_at": raw.get("created_at"),
+        "updated_at": raw.get("updated_at"),
+    }
 
 
 def update_memory(memory_id: str, text: str) -> bool:
@@ -1349,13 +1390,26 @@ def _project_layer(user_id: str, query: str, token_budget: int,
                    cfg: MemoryConfig) -> str:
     """M5 layer 2 — project summary (when relevant), budget-capped.
 
-    PLUMBING LANDS IN M5; the CONTENT SOURCE lands in M6 (G6: project
-    records + dreamer-refreshed weekly summaries). The record layer
-    deliberately carries no fact text (M1 design), so a text-rendering
-    project summary needs the M6 source — until then this returns "" and
-    its budget flows to the memories layer. Deterministic, unit-tested.
+    M6 (G6) content source: the dreamer-refreshed weekly project summary
+    sidecar (memory/projects.py — kanban + sessions + git evidence,
+    deterministic, idempotent per ISO week). Same consent posture as the
+    profile layer: personal-enrolled family keys only, guests/service/
+    unknown never get one; missing/stale/irrelevant degrades to "" (its
+    budget flows to the other layers). Deterministic, unit-tested.
     """
-    return ""
+    if not user_id or user_id in ("service", "unknown", "household"):
+        return ""
+    if user_id.startswith("guest-"):
+        return ""
+    try:
+        if not _consent.personal_enrolled(user_id):
+            return ""
+        from . import projects as _projects  # lazy: keep import light
+        return _projects.latest_summary(user_id, query=query,
+                                        token_budget=token_budget)
+    except Exception as exc:  # noqa: BLE001 - project layer never breaks chat
+        logger.warning("project layer unavailable for %s: %s", user_id, exc)
+        return ""
 
 
 def render_context(user_id: str, query: str,

@@ -44,7 +44,10 @@
   current state 2026-10-21 — retrieval quality, mcp_memory, cold-start flag;
   memory-plan M1–M3 landed 2026-12-12 — record layer, dreamer write
   passes, profile pipeline incl. `memory_get_profile` MCP tool +
-  `/api/memory/profile` endpoints). Admin endpoints use the `X-Api-Key` header.
+  `/api/memory/profile` endpoints; M6 landed 2026-12-12/13 — capture,
+  guest unwind, project layer (G6) and the G9 user-scoped tools
+  `memory_correct` / `memory_get_project` / `memory_explain`
+  (`/api/memory/correct|project|explain`)). Admin endpoints use the `X-Api-Key` header.
 - **LiteLLM:** 6 live aliases (2026-11-26) — `matrix-coder` (+
   router-level fallback → `studio-inkling-mini` via `router_settings.fallbacks`,
   2026-11-26 — the per-entry `fallbacks:` idiom bypasses the router and 500s

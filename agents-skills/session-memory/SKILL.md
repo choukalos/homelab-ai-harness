@@ -25,12 +25,17 @@ Trigger: the first substantive request of a new session, or
    revert (`memory_get_profile` shows keys; `cli/memory-profile.sh revert
    <user> <field>` reverts).
 2. Call `memory_search` for the topic(s) the user is working on
-   (top_k 5–10).
+   (top_k 5–10). If the session touches an active project, also call
+   `memory_get_project()` — the dreamer-refreshed weekly summary of the
+   user's kanban/sessions/git activity (skip when `available: false`).
 3. If the session touches family, health, or projects, also run `kb_search`
    (use `kb_medical` for medical) per `memory-conventions`.
 4. Surface retrieved context briefly, with provenance ("per your note
    2026-11-02…"). If nothing relevant came back, say "no relevant memory
-   found". Never fabricate memory.
+   found". Never fabricate memory. When the user questions a stored
+   fact, ground the answer with `memory_explain(memory_id)` — it returns
+   the memory's record + every evidence ref resolved (per
+   `memory-conventions`).
 
 ## During the session
 

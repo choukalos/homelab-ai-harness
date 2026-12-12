@@ -166,6 +166,10 @@ services:
       - MEMORY_DREAMER_DECAY_FLAG_DAYS=${MEMORY_DREAMER_DECAY_FLAG_DAYS:-60}
       - MEMORY_DREAMER_DECAY_EXPIRE_DAYS=${MEMORY_DREAMER_DECAY_EXPIRE_DAYS:-120}
       - MEMORY_DREAMER_MAX_MERGES=${MEMORY_DREAMER_MAX_MERGES:-10}
+      # TODO 3 (2026-12-12): harness-implication duplication findings
+      # (write-time dedupe gap, tier-2 proposal PENDING) are NOT merged
+      # by default — that review is propose-only via proposals/.
+      - MEMORY_DREAMER_MERGE_HARNESS=${MEMORY_DREAMER_MERGE_HARNESS:-false}
       - MEMORY_DREAMER_MAX_WRITES=${MEMORY_DREAMER_MAX_WRITES:-10}
       - MEMORY_DREAMER_FAMILY_KEYS=${MEMORY_DREAMER_FAMILY_KEYS:-chuck,dylan}
       - MEMORY_DREAMER_PROMPTS_DIR=${MEMORY_DREAMER_PROMPTS_DIR:-/app/skills/memory_dreamer/prompts}

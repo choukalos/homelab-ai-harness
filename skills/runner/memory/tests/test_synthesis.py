@@ -63,6 +63,7 @@ ENV_KEYS = (
     "MEMORY_DREAMER_MIN_OBSERVATIONS", "MEMORY_DREAMER_INIT_CONFIDENCE",
     "MEMORY_DREAMER_CONFIDENCE_CAP", "MEMORY_DREAMER_DECAY_FLAG_DAYS",
     "MEMORY_DREAMER_DECAY_EXPIRE_DAYS", "MEMORY_DREAMER_MAX_MERGES",
+    "MEMORY_DREAMER_MERGE_HARNESS",
     "MEMORY_DREAMER_MAX_WRITES", "MEMORY_ENABLED",
     "MEMORY_RECORDS_ENABLED", "MEMORY_WRITEBACK_ENABLED",
     "MEMORY_DREAMER_ARTIFACT_DIR",
@@ -472,6 +473,66 @@ def test_merge_execution():
             _restore_db()
 
 
+def test_merge_harness_gate():
+    print("synthesis: harness-implication merge gate (TODO 3 / tier-2):")
+    env = dict(_consent_env())
+    with _env_patch(env):
+        log = _patch_db(FakeConn, responses={
+            "SELECT 1 FROM memory_tombstones": None})  # nothing tombstoned
+        try:
+            mems = [
+                _mem("h1", "Lesson (2026-11-01): backup job ran long -> "
+                           "raise the timeout", days_old=30),
+                _mem("h2", "Lesson (2026-12-01): backup job ran long -> "
+                           "raise the timeout", days_old=2),
+            ]
+
+            class RepHarness:
+                findings = [{
+                    "type": "duplication", "signal": "supersede_stem",
+                    "similarity": 0.95, "evidence": ["h1", "h2"],
+                    "harness_implication": (
+                        "write-time dedupe detection (policy.is_supersede) "
+                        "missed a stored pair"),
+                }]
+
+            deleted = []
+            deleter = lambda mid, text=None: deleted.append(mid) or True
+            cfg = synthesis.SynthConfig()
+            check("default: harness findings NOT merged", not cfg.merge_harness_findings)
+            res = synthesis.run_merge(RepHarness(), "chuck", mems,
+                                      deleter=deleter, cfg=cfg)
+            check("harness-implication finding skipped by default",
+                  not res["merged"] and not deleted, str(res))
+            check("skip reason points at the propose-only lifecycle",
+                  any("propose-only" in s.get("reason", "")
+                      for s in res["skipped"]), str(res["skipped"]))
+            # explicit human override allows the merge
+            cfg_on = synthesis.SynthConfig(merge_harness_findings=True)
+            res2 = synthesis.run_merge(RepHarness(), "chuck", mems,
+                                       deleter=deleter, cfg=cfg_on)
+            check("MEMORY override -> harness finding merges",
+                  len(res2["merged"]) == 1 and deleted == ["h1"], str(res2))
+            # env knob parsing (default False; true enables)
+            with _env_patch({"MEMORY_DREAMER_MERGE_HARNESS": "true"}):
+                check("env knob true -> merge_harness_findings on",
+                      synthesis.SynthConfig.from_env().merge_harness_findings)
+            with _env_patch({"MEMORY_DREAMER_MERGE_HARNESS": ""}):
+                check("env knob unset/empty -> default off",
+                      not synthesis.SynthConfig.from_env().merge_harness_findings)
+            # pure token_overlap (no harness implication) still merges
+            class RepOverlap:
+                findings = [{"type": "duplication", "signal": "token_overlap",
+                             "similarity": 0.92, "evidence": ["h1", "h2"]}]
+            deleted.clear()
+            res3 = synthesis.run_merge(RepOverlap(), "chuck", mems,
+                                       deleter=deleter, cfg=cfg)
+            check("token_overlap finding merges (gate is harness-only)",
+                  len(res3["merged"]) == 1 and deleted == ["h1"], str(res3))
+        finally:
+            _restore_db()
+
+
 def test_episodic_summaries():
     print("synthesis: episodic summaries (Q2 Option A):")
     env = dict(_consent_env())
@@ -704,6 +765,7 @@ def main():
     test_synthesis_write_and_lifecycle()
     test_decay_boundaries()
     test_merge_execution()
+    test_merge_harness_gate()
     test_episodic_summaries()
     test_weekly_subpass()
     test_hard_rules_write_path()

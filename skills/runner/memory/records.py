@@ -554,6 +554,49 @@ def fetch_records(user_id: str, status: Optional[str] = None,
         return []
 
 
+def fetch_record(memory_id: str) -> Optional[Dict[str, Any]]:
+    """Fetch ONE record row by primary key (M6 / G9 explain + correct).
+
+    Returns the row dict (``evidence_refs`` parsed to a list) or None
+    when the row is missing / the index is degraded (callers treat None
+    as "not found" — fail-closed for ownership checks).
+    """
+    global _DB_AVAILABLE
+    _maybe_reprobe()
+    if not _DB_AVAILABLE or not memory_id:
+        return None
+    sql = (
+        f"SELECT memory_id, user_id, type, scope_tag, origin, confidence, "
+        f"importance, status, supersedes_id, evidence_count, evidence_refs, "
+        f"first_observed, last_confirmed, expires_at, created_at, updated_at "
+        f"FROM {_RECORDS_TABLE} WHERE memory_id = %s LIMIT 1"
+    )
+    try:
+        with _DB_LOCK:
+            conn = _db_conn()
+            try:
+                with conn.cursor() as cur:
+                    cur.execute(sql, (str(memory_id),))
+                    cols = [d[0] for d in (cur.description or [])]
+                    raw = cur.fetchone()
+            finally:
+                conn.close()
+        if not raw:
+            return None
+        row = dict(raw) if isinstance(raw, dict) else dict(zip(cols, raw))
+        refs = row.get("evidence_refs")
+        if isinstance(refs, str):
+            try:
+                row["evidence_refs"] = json.loads(refs)
+            except ValueError:
+                row["evidence_refs"] = []
+        return row
+    except Exception as exc:  # noqa: BLE001 - degraded, never fatal
+        _DB_AVAILABLE = False
+        logger.warning("fetch_record failed (non-fatal): %s", exc)
+        return None
+
+
 def is_tombstoned(text: str) -> bool:
     """True when the fact's text-hash was forgotten (M2 dreamer gate:
     never write a fact matching a tombstone). Fail-CLOSED on DB error:

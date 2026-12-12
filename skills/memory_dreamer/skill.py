@@ -43,9 +43,16 @@ Purpose:
        memory/proposal_bridge.py. The bridge NEVER applies a proposal —
        accepting/dismissing/applying is a human decision
        (cli/proposals.sh).
+    8. M6 project sub-pass (G6, 2026-12-13): the weekly ``type=project``
+       summary refreshed from kanban + sessions + git (memory/
+       projects.py). Deterministic (no LLM), idempotent per ISO week,
+       family keys + personal consent gated; writes go through
+       interface.write_dreamer_fact (kind=project) + a private per-user
+       sidecar the injection layer renders (interface._project_layer).
 
 Constraints (hard rules, code-enforced):
-  - DATA ARTIFACT + PROPOSAL RECORDS ONLY: this skill NEVER mutates
+  - DATA ARTIFACT + PROPOSAL RECORDS ONLY (the M2/M6 sub-passes write
+    DREAMER memory records only — within the P1-4 autonomy ladder): this skill NEVER mutates
     memories (read-only w.r.t. the store), NEVER mutates harness/
     behavior config, never restarts anything, and NEVER applies a
     proposal. Harness/behavior implications of a finding go through
@@ -343,6 +350,26 @@ def run(params: dict, job: Any = None, client: Any = None) -> dict:
     except Exception as exc:  # noqa: BLE001 - write-pass failure never breaks the dream
         m2_summary = f"m2 write pass failed: {exc}"
         logger.warning("m2 write pass failed for %s: %s", user, exc)
+    # M6 project sub-pass (G6): weekly type=project summary refreshed
+    # from kanban + sessions + git (the same inputs harness_reflection
+    # collects). Deterministic + idempotent per ISO week; family keys +
+    # personal consent gated inside memory/projects.py; writes go
+    # through interface.write_dreamer_fact (kind=project).
+    proj_summary = None
+    try:
+        from memory import projects as _projects
+        pres = _projects.run_project_pass(user)
+        proj_summary = (f"projects: {pres.get('status')} "
+                        f"week={pres.get('week')} "
+                        f"kanban={pres.get('counts', {}).get('kanban', 0)} "
+                        f"sessions={pres.get('counts', {}).get('sessions', 0)} "
+                        f"git={pres.get('counts', {}).get('git', 0)}")
+        summary += f" | {proj_summary}"
+        for e in (pres.get("errors") or []):
+            logger.warning("projects pass: %s", e)
+    except Exception as exc:  # noqa: BLE001 - projects failure never breaks the dream
+        proj_summary = f"projects pass failed: {exc}"
+        logger.warning("projects pass failed for %s: %s", user, exc)
     logger.info(summary)
     if job is not None and hasattr(job, "add_log"):
         job.add_log(summary)
@@ -354,6 +381,7 @@ def run(params: dict, job: Any = None, client: Any = None) -> dict:
         "profile": profile_summary,
         "proposals": proposal_summary,
         "m2_writes": m2_summary,
+        "projects": proj_summary,
         "report": report.to_dict(),
     }
 

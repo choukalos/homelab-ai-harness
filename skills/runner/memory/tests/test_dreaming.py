@@ -345,6 +345,14 @@ def test_dedupe_similarity_gate():
           str(stem_pairs))
     check("stem findings carry MEASURED similarity (not hardcoded 1.0)",
           all(0.0 < f["similarity"] <= 1.0 for f in dups))
+    # TODO 3 (2026-12-12, tier-2 dedupe-gap resolution): stem findings
+    # are HARNESS-flavored (the write-time dedupe guard missed the pair)
+    # — they must carry the propose-only implication so downstream
+    # consumers (synthesis.run_merge) refuse to auto-merge them.
+    stem_findings = [f for f in dups if f.get("signal") == "supersede_stem"]
+    check("supersede-stem findings are propose-only (harness flavor)",
+          all(f.get("propose_only") and f.get("harness_implication")
+              for f in stem_findings), str(stem_findings))
 
 
 def test_dedupe_restatement_gate():

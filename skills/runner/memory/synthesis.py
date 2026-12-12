@@ -11,7 +11,17 @@ WRITE side within the P1-4 autonomy ladder:
     - dedupe MERGE execution (keep the newer/more important memory,
       delete the stale twin through interface.delete_memory — which
       writes the tombstone — and mark the record status=superseded
-      linked to the keeper via supersedes_id; NEVER a silent drop);
+      linked to the keeper via supersedes_id; NEVER a silent drop).
+      HARNESS-IMPLICATION GATE (TODO 3, 2026-12-12): findings whose
+      signal carries a harness_implication (supersede_stem /
+      snapshot_restatement — the write-time dedupe guard in policy.py
+      missed the pair) are SKIPPED by default
+      (merge_harness_findings=False, MEMORY_DREAMER_MERGE_HARNESS):
+      the detection-logic review is a harness-behavior change and stays
+      PROPOSE-ONLY via proposals/ (human transitions, cli/proposals.sh)
+      — auto-merging would silently paper over the gap. Pure
+      token_overlap duplicates (statistical, not a policy mismatch)
+      still merge.
     - confidence-decay writes (Q7): inferred records unconfirmed 60d
       -> flagged for the digest; 120d -> status=expired. Stated facts
       NEVER auto-expire (the decay pass only touches origin=inferred).
@@ -170,6 +180,17 @@ class SynthConfig:
     # Dedupe MERGE execution (Tier A) — bounded per run.
     merge_enabled: bool = True
     max_merges_per_run: int = 10
+    # Harness-implication gate (write-time dedupe gap, TODO 3 / tier-2
+    # proposal review 2026-12-12): duplication findings whose signal
+    # carries a harness_implication (supersede_stem /
+    # snapshot_restatement) mean the WRITE-TIME dedupe detection
+    # (policy.py) missed a pair — reviewing/tightening that detection
+    # logic is a harness-behavior change and is PROPOSE-ONLY via the
+    # proposals/ lifecycle (human transitions via cli/proposals.sh).
+    # The Tier A merge executor therefore never deletes on those
+    # findings by default; pure statistical token_overlap duplicates
+    # (no policy mismatch — not a harness gap) still merge.
+    merge_harness_findings: bool = False
     # Writes only for these keys (family keys per Chuck 2026-12-11;
     # agent/service excluded, guests deferred to M6).
     family_keys: Tuple[str, ...] = ("chuck", "dylan")
@@ -212,6 +233,8 @@ class SynthConfig:
             decay_expire_days=_i("MEMORY_DREAMER_DECAY_EXPIRE_DAYS", 120),
             merge_enabled=_b("MEMORY_DREAMER_MERGE_ENABLED", True),
             max_merges_per_run=_i("MEMORY_DREAMER_MAX_MERGES", 10),
+            merge_harness_findings=_b(
+                "MEMORY_DREAMER_MERGE_HARNESS", False),
             family_keys=keys,
             max_writes_per_run=_i("MEMORY_DREAMER_MAX_WRITES", 10),
         )
@@ -679,6 +702,15 @@ def run_merge(report: Any, user_id: str, memories: List[dict],
     ``status=superseded`` linked to the keeper (``supersedes_id``) —
     never a silent drop. Tombstoned or already-merged ids are skipped.
     Bounded at ``cfg.max_merges_per_run``; one id merges at most once.
+
+    Harness-implication gate (TODO 3 / tier-2 proposal, 2026-12-12):
+    findings whose signal carries a ``harness_implication`` (the
+    write-time dedupe GUARD in policy.py missed the pair) are SKIPPED
+    by default (``merge_harness_findings=False``) — the underlying gap
+    is a harness-behavior review and stays propose-only via
+    proposals/ (tier-2-dreamer-dedupe-detection); auto-merging would
+    silently paper over the detection gap. Set
+    ``MEMORY_DREAMER_MERGE_HARNESS=true`` (human decision) to allow.
     """
     cfg = cfg or SynthConfig.from_env()
     user_id = str(user_id or "").strip().lower()
@@ -703,6 +735,16 @@ def run_merge(report: Any, user_id: str, memories: List[dict],
         if str(f.get("type") or "") != "duplication":
             continue
         if str(f.get("signal") or "") == "truncation_summary":
+            continue
+        if f.get("harness_implication") and not cfg.merge_harness_findings:
+            result["skipped"].append({
+                "reason": "harness-implication finding — write-time dedupe "
+                          "gap review is propose-only (proposals/ lifecycle; "
+                          "cli/proposals.sh); set "
+                          "MEMORY_DREAMER_MERGE_HARNESS=true to override",
+                "evidence": f.get("evidence"),
+                "signal": f.get("signal"),
+            })
             continue
         sim = float(f.get("similarity") or 0.0)
         if sim < sim_floor:

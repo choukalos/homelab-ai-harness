@@ -6,6 +6,15 @@
 # Day-to-day management of long-term memory without opening a browser.
 # Talks to the skill-runner /api/memory/* endpoints (admin-key protected).
 #
+# User-scoped tools (memory_todo M6 / G9, 2026-12-12): the mcp_memory
+# MCP surface ALSO exposes memory_correct, memory_get_project and
+# memory_explain — runner endpoints POST /api/memory/correct|project|
+# explain, USER-key authenticated (the caller's LiteLLM key resolves to
+# a user_id; the model may never supply user_id). They are deliberately
+# NOT admin-CLI commands: memory_correct only fixes the caller's OWN
+# private memories (cross-user updates and household-scope memories stay
+# on this admin path via `update`/`delete`).
+#
 # Config (env vars, all optional with sensible defaults):
 #   SKILL_RUNNER_URL     base URL (default http://192.168.4.54:8091)
 #   MEMORY_ADMIN_API_KEY the admin key (or read from MEMORY_ADMIN_KEY_FILE)
@@ -48,7 +57,7 @@ call() {
 }
 
 usage() {
-  sed -n '3,20p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '3,31p' "$0" | sed 's/^# \{0,1\}//'
   exit 1
 }
 

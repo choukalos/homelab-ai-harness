@@ -9,8 +9,37 @@ Conventions for the family's long-term memory. Two stores, different jobs:
 
 | Store | Tools | Use for | Mutability |
 |---|---|---|---|
-| **memory** (`mcp_memory`) | `memory_search`, `memory_list`, `memory_remember` | Durable conversational facts — personal (private) or family-shared (`household=true`) | Add-only (new statements supersede old ones) |
+| **memory** (`mcp_memory`) | `memory_search`, `memory_list`, `memory_remember`, `memory_correct`, `memory_get_project`, `memory_explain`, `memory_get_profile` | Durable conversational facts — personal (private) or family-shared (`household=true`) | Add-only (new statements supersede old ones); `memory_correct` fixes a wrong fact in place |
 | **KB** (`mcp_knowledge`) | `kb_search`, `kb_add_fact`, `kb_correct`, `kb_forget` | Reference-grade material that evolves — medical reference, docs, digests | Correctable + forgettable |
+
+## When to `memory_correct`
+
+Call `memory_correct(memory_id, text)` when the user corrects a stored
+fact ("that's wrong — I actually …") or you realize a stored memory is
+incorrect. `memory_id` comes from `memory_search`/`memory_list` hits;
+`text` is the corrected fact (specific, self-contained, no secrets — the
+same secret filter applies). Only the caller's OWN private memories are
+correctable through this tool; family-shared memories stay admin-managed.
+Prefer this over storing a contradicting second fact when the old one is
+simply wrong.
+
+## When to `memory_get_project`
+
+Call `memory_get_project()` at session start (or when the user asks
+"what have I been working on?" / "what's the state of my projects?").
+It returns the dreamer-refreshed WEEKLY project summary (built from the
+user's kanban cards, ingested sessions and git activity) with its real
+evidence refs. `available: false` means no summary exists yet for this
+caller — say so, never fabricate project state.
+
+## When to `memory_explain`
+
+Call `memory_explain(memory_id)` when the user questions a stored fact or
+asks "why do you think this?" / "where did that come from?". It returns
+the memory's record (type, scope, stated-vs-inferred origin, confidence,
+timeline) plus EVERY evidence ref resolved against the real stores
+(referenced memories, sessions, kanban cards, git commits). Report
+`resolved: false` refs as-is — never fabricate evidence.
 
 ## When to `memory_search`
 

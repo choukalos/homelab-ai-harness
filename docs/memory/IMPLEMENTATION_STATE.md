@@ -1081,6 +1081,154 @@ defeated; the miss + 4–10× latency are intrinsic to gemma4:31b-on-Ollama**
   AND the M6 unwind slice together; (2) flip MEMORY_CAPTURE_ENABLED=
   true; (3) litellm-config-apply.sh — one recreate lands the mount +
   callbacks entry + the staged inject INFO-logging fix together.**
+- **2026-12-13 (M6 G9 slice — user-scoped MCP tools LANDED,
+  code-complete; uncommitted, commits disabled):** `memory_correct`,
+  `memory_get_project` and `memory_explain` — the G9 remainder of the
+  ChatGPT-style tool set. Landed:
+  - `skills/runner/memory/tools.py` — the NEW module behind all three
+    tools. HARD RULES honored: per-user scoping unchanged (every
+    function takes the server-resolved caller user_id; the model may
+    never supply one — a `user_id` field in a request body is ignored,
+    endpoint-test-verified); ownership FAIL-CLOSED (records layer
+    first, mem0 payload second — unverified => refused); non-fatal
+    degradation everywhere. `correct_memory`: validation (id shape,
+    empty/oversized text, the SAME secret filter as every write path)
+    -> ownership -> in-place refresh via `interface.update_memory`
+    (record re-confirmed); household/shared-space memories are
+    ADMIN-only on this surface (403). `get_project`: reads the G6
+    sidecar (weekly summary text + evidence refs + staleness) and the
+    active `type=project` record rows; records alone make the tool
+    usable. `explain_memory`: record-layer row (type/scope/origin/
+    confidence/status/timeline — no fact text by M1 design) + mem0 text
+    when readable + EVERY evidence ref resolved against the real stores
+    (see resolvers).
+  - Evidence-ref resolvers (no placeholders): `memory:<id>` resolves to
+    the referenced memory's REAL stored text via mem0 `get` — refs owned
+    by another principal resolve to "exists, text WITHHELD" (the ref
+    lives in the caller's own record; foreign text never leaks);
+    `session:<id>` via the caller's ingest index; `git:<sha>` via
+    `git log` of the homelab repo (real subject/date); `kanban:<id>` via
+    a new SELECT-only `projects.fetch_kanban_card` primary-key read;
+    `turn:<run_id>` via a metadata.turn_id scan of the caller's own
+    memories; `week:<key>` validated as an ISO year-week. Unknown kinds
+    and resolver failures report `resolved: false` + reason — never
+    fabricated evidence.
+  - Runner endpoints (main.py): `POST /api/memory/correct`,
+    `POST /api/memory/project`, `POST /api/memory/explain` — same
+    user-key auth model as `/api/memory/search` (`_resolve_caller_user`;
+    503 unconfigured / 403 bad-or-unmapped key); status->HTTP mapping
+    (bad_request 400 / not_found 404 / forbidden 403 / backend_error
+    502). `/api/memory/project` carries the same consent posture as the
+    profile endpoint + M5 project injection layer: personal-enrolled
+    family keys only — service/guest/unenrolled get an explicit
+    `available=false` + consent block.
+  - Support seams: `records.fetch_record(memory_id)` (single-row
+    primary-key read for ownership/explain; non-fatal, None on
+    degradation); `interface.fetch_memory(memory_id)` (mem0 `get` by id
+    -> {id, text, user_id, created_at, updated_at}, admin budget);
+    `projects.fetch_kanban_card(card_id)`; package re-exports
+    `tools` / `correct_memory` / `explain_memory` / `get_project`.
+  - MCP surface (`mcp/servers/memory/server.py`): three new tools
+    (`memory_correct`, `memory_get_project`, `memory_explain`) +
+    updated server instructions. NOTE: mcp_memory bakes server.py into
+    its image — activation needs an mcp_memory rebuild/recreate (NOT a
+    skill-runner rebuild: the runner tests run against the live ro tree
+    mount; NOT a litellm restart). Batch with the M6 Step B recreate.
+  - Tests: NEW host suite `skills/runner/memory/tests/test_tools.py`
+    **57/57** (validation, fail-closed ownership, household
+    non-correctability, previous_text, sidecar fresh/stale/corrupt,
+    per-user isolation, explain guards + happy path, every resolver
+    incl. a REAL temp-repo git resolution + fake session/kanban/turn
+    stores, unknown-kind honesty, household readable-but-not-
+    correctable); NEW in-container suite
+    `tests/test_memory_tools_endpoint.py` **33/33** (auth model x3
+    routes, the locked "body user_id ignored" rule, status->HTTP
+    mapping incl. 502, real consent.check guest/service denials, sidecar
+    + record passthrough, evidence refs verbatim + resolved). Affected
+    suites re-run green: test_unit 194, test_records 43,
+    test_layered_injection 44, test_projects 52, test_dreaming 56,
+    test_synthesis 67, test_identity 39, test_profile 63, test_spaces
+    79, test_dedupe 40, test_consent_enforcement 51,
+    test_truncation_snapshot_key 33, test_propose_only_guard 76,
+    test_profile_repo_guard 10; in-container test_memory_capture
+    27/27 + the other endpoint suites (jobs 69, sessions 41/28/48,
+    proposals 67, cooldown 18, execution metrics). PRE-EXISTING
+    (unrelated, environmental): `tests/test_proposals_endpoint.py` 4
+    DB-down checks fail because MySQL is UP in this environment (the
+    suite's DB-down premise no longer holds; live `/api/proposals`
+    returns 200 with 42 rows — verified independent of this slice).
+    `scripts/memory-regression.sh` NOT run — its clean-tree preflight
+    fails with commits disabled (expected per the run constraints).
+  - Docs: `cli/memory-admin.sh` header (user-scoped tools documented;
+    admin CLI deliberately unchanged), `agents-skills/memory-conventions/
+    SKILL.md` (tool table + when-to sections for all three),
+    `agents-skills/session-memory/SKILL.md` (session-start project
+    fetch + explain-on-question), README.md + thor_mcp_architecture.md +
+    thor_ai_inventory.md tool listings. Guest-revoke runbook NOT
+    affected (unwind path unchanged; guests excluded from the project
+    tool by design).
+- **2026-12-13 (M6 projects slice — G6 LANDED, code-complete;
+  uncommitted, commits disabled):** `type=project` records + weekly
+  project summaries refreshed by the dreamer. Landed:
+  - `skills/runner/memory/projects.py` — the G6 module: three
+    degrading evidence collectors (kanban = SELECT-only ai_kanban, the
+    user's OWN cards via `LOWER(owner)=user`; sessions =
+    `sessions.list_ingests` + disk-scan fallback under SESSIONS_ROOT;
+    git = `git log` of the homelab repo — subjects truncated, repo
+    never written), a DETERMINISTIC weekly summary builder (counts +
+    ids + states + dates only — no LLM, no free-text synthesis; every
+    summary carries `week:<ISO-year-week>` + per-source evidence refs
+    `kanban:<id>` / `session:<id>` / `git:<sha>`), and
+    `run_project_pass(user_id, ...)`: family keys + personal standing
+    consent gated (fail-closed; the caller/model can never supply a
+    user_id — the dreamer resolves it like every other sub-pass),
+    IDEMPOTENT per ISO week (sidecar week check first, record-layer
+    `week:<key>` evidence-ref check second), empty-evidence week = a
+    valid no-op that never clobbers a prior summary. Writes go through
+    `interface.write_dreamer_fact` (kind=project) — the existing hard
+    rules (tombstone respect, evidence refs, secret filter) enforced
+    there, not re-invented.
+  - `interface.write_dreamer_fact`: kind=project dreamer writes now
+    land as record `type=project` + `scope_tag=project` (was
+    episodic/preference only); the metadata key list passes `project`
+    through.
+  - `interface._project_layer` (M5 layer 2) now has its M6 content
+    source: renders the fresh (≤21d, `MEMORY_PROJECTS_MAX_AGE_DAYS`),
+    query-relevant weekly summary from a private per-user sidecar JSON
+    (`MEMORY_PROJECTS_DIR`, default
+    `/home/chuck/data/user-model/projects/<user>.json`, 0600 — same
+    pattern as the profile store; the record layer carries no fact
+    text by M1 design, so the sidecar is the text source). Same
+    consent posture as the profile layer: personal-enrolled family keys
+    only; service/unknown/household/guest never render; stale/corrupt/
+    irrelevant degrades to "" (budget flows to the other layers).
+  - `skills/memory_dreamer/skill.py`: an 8th sub-pass (projects) after
+    the M2 write passes — non-fatal, per-user; env knobs
+    `MEMORY_PROJECTS_ENABLED` / `_WINDOW_DAYS` (7) / `_GIT_REPO` /
+    `_DIR` / `_MAX_AGE_DAYS`; package re-exports
+    `run_project_pass` / `latest_project_summary` / `ProjectConfig`.
+  - Tests: NEW host suite
+    `skills/runner/memory/tests/test_projects.py` **52/52** (week key,
+    deterministic summary + refs, fail-closed gates, happy path,
+    weekly idempotency BOTH layers, per-user sidecar isolation + 0600,
+    no-clobber on empty weeks, writer-failure non-fatal, injection
+    staleness/relevance, layer consent gating incl. guests, record
+    type=project sync). Affected suites re-run green on the host:
+    test_layered_injection 44, test_synthesis 67, test_records 43,
+    test_dreaming 56, test_unit 194, test_identity 39, test_profile
+    63, test_spaces 79, test_dedupe 40, test_consent_enforcement 51,
+    test_truncation_snapshot_key 33, test_propose_only_guard 76,
+    test_profile_repo_guard 10; in-container
+    `tests/test_memory_capture_endpoint.py` 27/27 (live tree mounted
+    ro — NO skill-runner rebuild or litellm restart was required to
+    land/test this slice; the running image picks the new code up at
+    the next scheduled Step B recreate, batched with the rest of M6).
+    `scripts/memory-regression.sh` NOT run — its clean-tree preflight
+    fails with commits disabled (expected per the run constraints).
+  - Per-user scoping grep-verified: `user_id` on the project path is
+    only ever the dreamer-resolved target (params/job identity); no
+    endpoint or model-supplied field feeds it (no new HTTP surface in
+    this slice — G9 tools are a separate task).
 - **2026-12-12 (i) (M6 capture ACTIVATED — LIVE with full e2e receipts;
   two real bugs found + fixed during activation; gemma4:31b identified
   as a THINKING model):** Chuck's go ("Lets go - do it now") executed the
@@ -1136,6 +1284,111 @@ defeated; the miss + 4–10× latency are intrinsic to gemma4:31b-on-Ollama**
   verify the backend/fallback situation separately; (3) context-sync
   window drift above. Gate order followed as documented: runner first
   (else captures 404 into WARNING logs), knob flip, then apply.
+- **2026-12-12 (write-time dedupe gap RESOLVED — tier-2 proposal left
+  PENDING; uncommitted, commits disabled):** investigation + safe fix
+  for the open write-time dedupe gap item (proposal
+  `proposals/2026-12-12-tier2-dreamer-dedupe-detection-chuck-
+  20261212.md`, status **open/PENDING — untouched**).
+  **Investigation findings:**
+  - The write-time guard itself (`policy.is_supersede` /
+    `snapshot_is_restatement`) is working as designed for its narrow
+    contract (harness_reflection deterministic lesson writes): a
+    same-stem lesson pair verifies as supersede=True and an event-key
+    restatement pair as restatement=True (probed directly). The dream
+    pass's "missed pair" findings are pairs that entered the store via
+    paths the guard intentionally does NOT cover (non-reflection
+    sources, infer=True extractions) or predate the 2026-12-10/12
+    guard/tuning work — i.e. backlog duplicates, not a broken detector.
+  - The 2038-finding combinatorial explosion that produced the proposal
+    evidence was already fixed by the same-day dedupe-detector tuning
+    entry above (similarity gate + per-stem cap + sanity ceiling;
+    re-verified 2038 → 46 findings, spot-checks genuine).
+  - **Real residual risk found + closed here:** `synthesis.run_merge`
+    (Tier A merge executor) consumed ALL duplication findings above the
+    similarity floor — INCLUDING the harness-flavored ones
+    (`supersede_stem` / `snapshot_restatement`, which carry
+    `harness_implication`). Auto-merging those would have silently
+    papered over the write-time detection gap that the PENDING tier-2
+    proposal exists to review — a behavior change applied without the
+    human proposal lifecycle (violates the propose-only rule in spirit).
+  **Fix (safe, in scope, tested):** `synthesis.run_merge` now SKIPS
+  harness-implication findings by default
+    (`SynthConfig.merge_harness_findings=False`, env
+    `MEMORY_DREAMER_MERGE_HARNESS` default false); the skip is recorded
+    in the merge result (`skipped[].reason` points at the propose-only
+    lifecycle). Pure `token_overlap` findings (statistical, no policy
+    mismatch) still merge as before. Compose passthrough added
+    (`compose.skill-runner.yml`, default false — no .env change needed;
+    apply = Chuck's Step B recreate, batched with the pending M6 ones).
+  **Why the proposal is NOT applied:** proposal transitions are
+    human-only via `cli/proposals.sh` (hard constraint this run); the
+    proposal's ask ("review the dedupe policy") is a harness-behavior
+    review whose evidence base (the 2038-finding run) is already
+    mitigated; Chuck decides accept/dismiss. Verified read-only after
+    the change: `cli/proposals.sh show` → status `open`, reviewed_at
+    None; the proposal file is unmodified in git.
+  - Tests: `test_synthesis.py` 67 → **74 checks** (new
+    `test_merge_harness_gate`: harness finding skipped by default with
+    propose-only skip reason, env override enables merge, env-knob
+    parsing, token_overlap still merges, tombstone/DB fakes reused);
+    `test_dreaming.py` 56 → **57 checks** (supersede-stem findings
+    carry `propose_only` + `harness_implication` — the marker the merge
+    gate keys on). Host suites green: synthesis 74, dreaming 57,
+    dedupe 40, unit 194, propose-only-guard 76, records/identity/spaces
+    unaffected (not re-run — no code path touched).
+- **2026-12-13 (M6 closeout + docs-housekeeping regression pass — TODO 4;
+  uncommitted, commits disabled):** the personal-memory workstream
+  (`memory_todo.md` M1–M6) is CODE-COMPLETE. This entry closes the run
+  and retires the plan file.
+  - **State at close:** M1 record layer LANDED (backfill 272 records);
+    M2 nightly dreamer code-complete (synthesis/episodic/merge/decay/
+    weekly sub-passes); M3 profile auto-learn LANDED; M4 transparency
+    digest LANDED; M5 eval suite 10/10 + layered injection + portal
+    injection LIVE (verified 2026-12-12); M6 capture LIVE + guest
+    unwind LIVE + **projects (G6) + MCP tools (G9) LANDED this run**
+    (entries above: 2026-12-13 projects slice, 2026-12-13 G9 slice);
+    write-time dedupe gap RESOLVED with a tested safe fix (harness-
+    implication merge gate, default off) — tier-2 proposal left
+    PENDING/open (human-only transition).
+  - **Regression pass (this run, all green):** host suites standalone
+    `python3 <test>.py` — unit 194, identity 39, records 43,
+    synthesis 74, layered_injection 44, dedupe 40, dreaming 57,
+    consent_enforcement 51, profile 63, spaces 79,
+    truncation_snapshot_key 33, propose_only_guard 76, projects 52,
+    tools 57, profile_repo_guard 10. In-container (live tree ro mount,
+    NO rebuild/restart needed): `test_memory_tools_endpoint.py` 33/33,
+    `test_memory_capture_endpoint.py` 27/27. PRE-EXISTING (unrelated,
+    environmental): `tests/test_proposals_endpoint.py` DB-down checks
+    fail because MySQL is UP (premise no longer holds; verified
+    independent of this work). `scripts/memory-regression.sh` NOT run —
+    its [0/3] preflight requires a clean git tree and this run has
+    commits disabled (expected; re-run after the coordinator commits).
+  - **Housekeeping:** `memory_todo.md` REMOVED per docs-housekeeping —
+    all durable content (decisions Q1–Q13, phase outcomes, verified
+    facts, open manual items) lives in this file (see §Open items
+    "Open forward plan" for the consolidated open-item list). No other
+    memory todo files existed at repo root (`mcp_admin_todo.md` /
+    `security_todo.md` are separate workstreams, not memory, left
+    alone; `harness_todo.md` untouched per the run constraint).
+    Proposals: nothing to archive — both open proposals
+    (`tier1-litellm-context-sync`, `tier2-dreamer-dedupe-detection-
+    chuck-20261212`) are OPEN (verified via `cli/proposals.sh list`);
+    all applied/dismissed proposals were already in
+    `proposals/archive/`. The PENDING tier-2 proposal is NOT archived
+    or applied.
+  - **Guest-revoke runbook:** NOT affected — the unwind path
+    (`admin.unwind_user`) is unchanged by G6/G9/dedupe work; guests are
+    excluded from the project layer and the correct/explain tools by
+    design (verified by grep + the G9 slice's consent tests).
+  - **Manual pending (Chuck — nothing runs unattended from this run):
+    (1) Step B skill-runner rebuild/recreate batched with mcp_memory
+    rebuild (G6+G9+dedupe-gate code is mounted but the running image
+    predates it); (2) litellm-config apply/restart ONLY on explicit ask;
+    (3) nightly dreamer schedule entry; (4) proposal transitions via
+    `cli/proposals.sh`; (5) `scripts/memory-regression.sh` after commit.
+    No litellm restart or skill-runner rebuild was performed or is
+    strictly required to land this change set (defaults are inert-safe:
+    `MEMORY_DREAMER_MERGE_HARNESS=false`, projects pass not scheduled).
 - **2026-12-12 (M5 eval suite + layered injection + portal injection —
   memory_todo §4 Phase M5; uncommitted, commits disabled):** the
   "prove it works, then inject more of it" phase, code-complete.
@@ -1243,12 +1496,23 @@ defeated; the miss + 4–10× latency are intrinsic to gemma4:31b-on-Ollama**
 
 ## Open items / future work (post-completion, 2026-08-29)
 
-- **Open forward plan:** `memory_todo.md` (repo root, 2026-12-11) —
-  personal-memory / "Dreaming" gap analysis vs the ChatGPT-style
-  architecture (13 gaps; Q1–Q8 decided by Chuck 2026-12-11; follow-ups
-  Q9–Q11 open). This file remains the record of the *completed* build;
-  `memory_todo.md` is the open plan. Companion: `harness_todo.md`
-  (harness-side adoption of the same conversation).
+- **Open forward plan:** ~~`memory_todo.md` (repo root, 2026-12-11) —
+  personal-memory / "Dreaming" gap analysis~~ **RETIRED 2026-12-13** —
+  all phases M1–M6 are code-complete (entries below; the plan file was
+  removed per docs-housekeeping — durable state lives here). Remaining
+  OPEN items, all operational/manual (Chuck): (a) Step B skill-runner
+  rebuild + recreate (batched M6: projects/G6 + tools/G9 + dedupe-gate
+  knob + capture-apply fixes) and the mcp_memory rebuild/recreate for
+  the three new MCP tools; (b) litellm-config apply + restart for the
+  staged inject changes (explicit ask only); (c) nightly dreamer
+  schedule entry in `scheduler/schedules.json`; (d) proposal
+  accept/dismiss/apply via `cli/proposals.sh` — including the PENDING
+  tier-2 `tier2-dreamer-dedupe-detection-chuck-20261212` (open, NOT
+  applied) and open tier-1 `tier1-litellm-context-sync`; (e) monthly
+  dreamer sub-pass (quality-eval hook) = later slice. Deferred by
+  decision: G11 async writeback (Q5). Companion: `harness_todo.md`
+  (harness-side adoption of the same conversation — separate future
+  work, untouched by the memory workstream).
 - **D9 — Qdrant exposure**: `0.0.0.0:6333` without TLS. Owner decision
   2026-08-29 (revisited after the KB work): **leave as-is** — other
   services/tooling use the port. Revisit if the LAN trust model changes.

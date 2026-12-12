@@ -12,10 +12,20 @@ Thin client over skill-runner's SCOPED memory endpoints:
                                     (memory_todo M3, pulled forward from
                                     M4 per Q13): evidence-backed bullets
                                     with provenance + one-command revert.
+  - memory_correct(memory_id, text)  Fix the caller's OWN wrong memory
+                                    in one call (memory_todo M6 / G9).
+  - memory_get_project()           The caller's dreamer-refreshed weekly
+                                    project summary + type=project
+                                    records (memory_todo M6 / G6+G9).
+  - memory_explain(memory_id)      "Why do you think this?" — the
+                                    record layer + EVERY evidence ref
+                                    resolved against the real stores
+                                    (memory_todo M6 / G9).
 
 Backend: skill-runner (FastAPI, :8091) — ``POST /api/memory/search``,
-``POST /api/memory/list``, ``POST /api/memory/remember`` and
-``POST /api/memory/profile``. All are
+``POST /api/memory/list``, ``POST /api/memory/remember``,
+``POST /api/memory/profile``, ``POST /api/memory/correct``,
+``POST /api/memory/project`` and ``POST /api/memory/explain``. All are
 user-key authenticated: the caller's LiteLLM key is resolved by
 skill-runner's IdentityResolver to a user_id, and reads/writes are scoped
 TO THAT user (+ household). This MCP server therefore can never return or
@@ -108,6 +118,11 @@ mcp = FastMCP(
         "memory_get_profile(section?) returns the user's auto-learned "
         "profile (identity/communication/decision_style/interests/goals) "
         "with per-bullet evidence + revert instructions. "
+        "memory_correct(memory_id, text) fixes the user's OWN wrong memory "
+        "in one call; memory_get_project() returns the user's weekly "
+        "project summary (dreamer-refreshed from kanban/sessions/git); "
+        "memory_explain(memory_id) answers 'why do you think this?' with "
+        "the memory's record + every evidence ref resolved. "
         "Use memory_search to answer 'what do you know about me / what have I "
         "been doing recently' — combine with kb_search (mcp_knowledge) for the "
         "family knowledge base. Use memory_remember when the user shares "
@@ -265,6 +280,124 @@ def memory_get_profile(
             out["section_filter"] = want
             out["note"] = f"no such section (known: {', '.join(sorted(sections))})"
     return out
+
+
+@mcp.tool(
+    name="memory_correct",
+    description=(
+        "Fix a wrong memory in the authenticated user's OWN long-term "
+        "memory, in one call. Use when the user corrects a stored fact "
+        "('that's wrong — I actually ...') or you stored something "
+        "incorrectly. memory_id comes from memory_search/memory_list "
+        "results; text is the corrected fact. The replacement goes "
+        "through the same secret filter as every write. Only the "
+        "caller's own private memories are correctable here (family-"
+        "shared memories are admin-managed). Returns "
+        "{user_id, memory_id, corrected, previous_text}; a 403/404 "
+        "error means the memory isn't the caller's — do NOT retry with "
+        "a different id unless the user names it."
+    ),
+)
+def memory_correct(
+    memory_id: str,
+    text: str,
+    ctx: Context = None,
+) -> dict:
+    """Correct one of the user's own stored memories.
+
+    Args:
+        memory_id: The memory id (from memory_search/memory_list hits).
+        text: The corrected fact (specific, self-contained; no secrets).
+
+    Returns:
+        {user_id, memory_id, status: 'ok', corrected: true,
+         previous_text}. Errors: 400 (bad input / secret-filtered
+        text), 403 (not the caller's memory), 404 (not found),
+        502 (backend failure).
+    """
+    return _post(
+        "/api/memory/correct",
+        {"memory_id": str(memory_id).strip(), "text": str(text)},
+        ctx,
+    )
+
+
+@mcp.tool(
+    name="memory_get_project",
+    description=(
+        "Fetch the authenticated user's weekly project summary — the "
+        "dreamer-refreshed synthesis of their kanban cards, ingested "
+        "sessions and git activity (memory_todo M6 / G6). Returns "
+        "{user_id, available, week, generated_at, summary, counts, "
+        "evidence_refs, memory_ids, stale, records}. Use at session "
+        "start or when the user asks 'what have I been working on / "
+        "what's the state of my projects'. available=false (with a "
+        "consent reason) means no summary exists yet for this caller — "
+        "say so, never fabricate project state. The summary's "
+        "evidence_refs resolve via memory_explain."
+    ),
+)
+def memory_get_project(
+    limit: int = 20,
+    ctx: Context = None,
+) -> dict:
+    """Return the caller's weekly project summary + project records.
+
+    Args:
+        limit: Max type=project records to return (1-100; default 20).
+
+    Returns:
+        {user_id, available, week, generated_at, summary, counts,
+         evidence_refs, memory_ids, stale, max_age_days, records,
+         records_total}. available=false means no summary/records yet
+        (or the caller lacks the personal-consent posture) — the reason
+        field says which.
+    """
+    return _post(
+        "/api/memory/project",
+        {"limit": max(1, min(int(limit), 100))},
+        ctx,
+    )
+
+
+@mcp.tool(
+    name="memory_explain",
+    description=(
+        "Answer 'why do you think this?' / 'where did that come from?' "
+        "for ONE stored memory (memory_todo M6 / G9). Returns the "
+        "memory's text + record-layer metadata (type, scope, origin "
+        "stated/inferred, confidence, importance, status, timeline) and "
+        "EVERY evidence ref resolved against the real stores: "
+        "memory: refs resolve to the referenced memory's text (text "
+        "withheld when it belongs to another scope), session:/kanban:/"
+        "git: refs resolve to the real index/board/commit, turn: refs "
+        "to the memory carrying that turn id. Use whenever the user "
+        "questions a stored fact or asks for its provenance. Never "
+        "fabricate evidence — report resolved=false refs as-is."
+    ),
+)
+def memory_explain(
+    memory_id: str,
+    ctx: Context = None,
+) -> dict:
+    """Explain the provenance of one of the user's memories.
+
+    Args:
+        memory_id: The memory id (from memory_search/memory_list hits).
+
+    Returns:
+        {user_id, memory_id, found, text, created_at, updated_at,
+         record: {type, scope_tag, origin, confidence, importance,
+         status, evidence_refs, first_observed, last_confirmed, ...},
+         evidence_refs, evidence: [{ref, kind, resolved, ...}],
+         evidence_count}. Errors: 400 (bad id), 403 (outside the
+         caller's scope), 404 (not found).
+    """
+    return _post(
+        "/api/memory/explain",
+        {"memory_id": str(memory_id).strip()},
+        ctx,
+    )
 
 
 # ---------------------------------------------------------------------------

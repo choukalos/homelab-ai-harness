@@ -1631,6 +1631,128 @@ def memory_capture_scoped(
 
 
 # ---------------------------------------------------------------------------
+# G9 user-scoped memory tools (memory_todo.md Phase M6): memory_correct,
+# memory_get_project, memory_explain. Same per-user auth model as
+# /api/memory/search — the caller's X-API-Key resolves to a user_id and
+# every operation is scoped TO THAT user (the model may never supply a
+# user_id). Logic lives in memory/tools.py (fail-closed ownership
+# checks, real evidence-ref resolution); these routes are the HTTP skin.
+# ---------------------------------------------------------------------------
+
+_TOOL_STATUS_TO_HTTP = {
+    "bad_request": 400,
+    "not_found": 404,
+    "forbidden": 403,
+    "backend_error": 502,
+}
+
+
+class MemoryCorrectRequest(BaseModel):
+    memory_id: str
+    text: str
+
+
+class MemoryExplainRequest(BaseModel):
+    memory_id: str
+
+
+class MemoryProjectRequest(BaseModel):
+    limit: int = 20  # clamped to 1..100
+
+
+@app.post("/api/memory/correct")
+def memory_correct_scoped(
+    body: MemoryCorrectRequest,
+    x_api_key: Optional[str] = Header(None),
+) -> dict:
+    """Fix the CALLER's own wrong memory in one call (Phase M6 / G9).
+
+    The user-key counterpart of the admin ``PATCH /api/memory/{id}``
+    route: ownership is verified fail-closed (records layer, then the
+    mem0 payload) before the in-place text refresh; the replacement text
+    goes through the same secret filter as every write path. Household/
+    shared-space memories stay admin-managed — this surface never
+    corrects another principal's memory.
+    """
+    user_id = _resolve_caller_user(x_api_key)
+    from memory import tools
+    out = tools.correct_memory(user_id, body.memory_id, body.text)
+    status = _TOOL_STATUS_TO_HTTP.get(str(out.get("status")))
+    if status:
+        raise HTTPException(status_code=status, detail=out.get("reason") or "correct failed")
+    return out
+
+
+@app.post("/api/memory/project")
+def memory_project_get(
+    body: Optional[MemoryProjectRequest] = None,
+    x_api_key: Optional[str] = Header(None),
+) -> dict:
+    """The CALLER's weekly project summary + type=project records
+    (Phase M6 / G9 read side of the G6 project layer).
+
+    Consent posture matches the profile endpoint and the M5 project
+    injection layer: personal-enrolled family keys only —
+    unenrolled/guest/service callers get an explicit ``available=false``
+    + consent block, never another user's summary. The dreamer writes
+    the summary weekly (kanban + sessions + git evidence); this route
+    only reads it.
+    """
+    user_id = _resolve_caller_user(x_api_key)
+    from memory import consent as _consent, tools
+    decision = _consent.check(_consent.SCOPE_PERSONAL, user_id)
+    if not decision.allowed:
+        reason = decision.reason
+    elif user_id.startswith("guest-") or not _consent.personal_enrolled(user_id):
+        # Same posture as the M5 project injection layer: guests and
+        # non-enrolled principals never get a project summary.
+        reason = ("project summaries are personal-enrolled family keys "
+                  "only (guests/service excluded)")
+    else:
+        reason = ""
+    if reason:
+        return {
+            "user_id": user_id,
+            "available": False,
+            "consent": decision.as_dict(),
+            "reason": reason,
+            "summary": None,
+            "records": [],
+        }
+    limit = 20
+    if body is not None:
+        try:
+            limit = max(1, min(int(body.limit or 20), 100))
+        except (TypeError, ValueError):
+            limit = 20
+    return tools.get_project(user_id, limit=limit)
+
+
+@app.post("/api/memory/explain")
+def memory_explain_scoped(
+    body: MemoryExplainRequest,
+    x_api_key: Optional[str] = Header(None),
+) -> dict:
+    """Answer "why do you think this?" — the evidence behind ONE memory
+    (Phase M6 / G9).
+
+    Returns the record-layer row (type/scope/origin/confidence/status/
+    timeline) + the mem0 text when readable, and EVERY stored evidence
+    ref resolved against the real stores (mem0 memories, session index,
+    kanban board, git repo) — real refs, no placeholders. Refs owned by
+    other principals resolve to "exists, text withheld" (the ref lives
+    in the caller's own record; the foreign text never leaks).
+    """
+    user_id = _resolve_caller_user(x_api_key)
+    from memory import tools
+    out = tools.explain_memory(user_id, body.memory_id)
+    status = _TOOL_STATUS_TO_HTTP.get(str(out.get("status")))
+    if status:
+        raise HTTPException(status_code=status, detail=out.get("reason") or "explain failed")
+    return out
+
+
+# ---------------------------------------------------------------------------
 # Profile endpoints (memory_todo.md Phase M3 — pulled forward from M4
 # per Q13): the caller's own auto-learned profile. Same per-user auth
 # model as /api/memory/search — the caller's X-API-Key resolves to a

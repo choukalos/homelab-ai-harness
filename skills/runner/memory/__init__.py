@@ -38,6 +38,18 @@ from .dreaming import (  # M2 dreaming gap-analysis (TODO 1)
     run_dream_pass,
 )
 from . import proposal_bridge  # noqa: F401  (TODO 4 — propose-only bridge)
+from . import projects  # noqa: F401  (M6 G6 — project records + weekly summaries)
+from .projects import (  # M6 G6 project pass
+    ProjectConfig,
+    run_project_pass,
+    latest_summary as latest_project_summary,
+)
+from . import tools  # noqa: F401  (M6 G9 — user-scoped MCP tool logic)
+from .tools import (  # M6 G9 user-scoped tool operations
+    correct_memory,
+    explain_memory,
+    get_project,
+)
 from .profile import (  # M3 profile auto-learn (TODO 3, Q13)
     ProfileConfig,
     auto_learn,
@@ -87,6 +99,16 @@ __all__ = [
     "run_profile_pass",
     # TODO 4 — propose-only bridge (dream findings -> proposals/ records)
     "proposal_bridge",
+    # M6 / G6 — project records + dreamer weekly project summaries
+    "ProjectConfig",
+    "run_project_pass",
+    "latest_project_summary",
+    "projects",
+    # M6 / G9 — user-scoped MCP tool logic (correct/project/explain)
+    "tools",
+    "correct_memory",
+    "explain_memory",
+    "get_project",
     # Phase 3 (guest-access plan) — memory spaces / audiences / seeding
     "spaces",
 ]
