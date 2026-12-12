@@ -12,6 +12,10 @@ COPY sessions.py .
 COPY proposals.py .
 COPY jobs_metrics.py .
 COPY learning_metrics.py .
+# P2-1 (2026-12-12, Chuck): execution traces + first-pass success KPI.
+# Missed in the original COPY list -> ModuleNotFoundError crash-loop at
+# the 2026-12-12 M6 activation rebuild; stdlib-only module.
+COPY execution_metrics.py .
 COPY pyproject.toml .
 COPY memory/ ./memory/
 

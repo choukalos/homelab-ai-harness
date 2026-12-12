@@ -1081,6 +1081,61 @@ defeated; the miss + 4–10× latency are intrinsic to gemma4:31b-on-Ollama**
   AND the M6 unwind slice together; (2) flip MEMORY_CAPTURE_ENABLED=
   true; (3) litellm-config-apply.sh — one recreate lands the mount +
   callbacks entry + the staged inject INFO-logging fix together.**
+- **2026-12-12 (i) (M6 capture ACTIVATED — LIVE with full e2e receipts;
+  two real bugs found + fixed during activation; gemma4:31b identified
+  as a THINKING model):** Chuck's go ("Lets go - do it now") executed the
+  three-step sequence with receipts. **(1) skill-runner Step B rebuild**
+  crash-looped at startup: `ModuleNotFoundError: execution_metrics` —
+  Chuck's 59bbd52 added `skills/runner/execution_metrics.py` + the
+  main.py import, but the Dockerfile's explicit COPY list never packaged
+  it (packaging gap, not a code bug; stdlib-only module). Fix: `COPY
+  execution_metrics.py .` + comment; rebuild → running, 0 restarts,
+  health 200, **capture endpoint live** (bogus-key probe → 403 = route
+  registered + auth enforced), no error logs. **(2)**
+  `MEMORY_CAPTURE_ENABLED=true` flipped. **(3)** `litellm-config-apply.sh`
+  → SUCCESS (swap, recreate 20:15:46Z, health ok, md5 host==container,
+  /v1/models + completion + guardrail-rejection verifies passed;
+  backup `config.yml.2026-12-12T201525Z.bak`). Context-sync WARNed
+  (non-blocking, aborted → nothing written): macstudio:8000 still down
+  (studio-inkling-mini values untouched) + matrix-coder/-fast window
+  DRIFT (declared 196608 vs upstream max_model_len 262144 →
+  new=229376) — conservative, queued as follow-up. **Inject verified
+  live** (prompt_tokens 1545/1580 vs ~25 off-allowlist; the staged
+  INFO-receipt fix now visible: "injected 4985 chars for
+  identity=chuck"). **Capture did NOT fire** — diagnosis chain: (a)
+  gemma4:31b is a **thinking model** (Ollama returns `content` +
+  `thinking` separately; small max_tokens → content='' with
+  done_reason=length — also explains the ~10 s/extraction A/B latency);
+  (b) the empty-assistant early-return would have dropped degenerate
+  turns → **FIXED**: user-only turns capture (both hooks; runner
+  validates); (c) **root cause: the memory-echo guard self-blocked** —
+  inject prepends the `<long_term_memory>` block as a SYSTEM message,
+  and the request-side marker scan rejected every enrolled turn (live
+  audit log: `reason=memory-echo`). **FIX**: request-side scan skips
+  `role=system` (user-pasted markers in user/assistant roles still
+  caught) + NEW response-side echo check in both hooks (a model
+  parroting memory is never recaptured). Gates refactored to
+  `_gate_check → (key, reason)` + per-turn audit line for allowlisted
+  models only ("turn seen / stream seen ... captured=yes/no
+  reason=...") — answers "why wasn't this turn captured?" from the log
+  alone; agent/extraction traffic stays silent. Suite 33 → **37/37**
+  (system-block no-self-block, user/assistant marker catch, response-
+  echo drop both paths, empty-assistant flip + stream variant). Recreate
+  #2 → **LIVE RECEIPTS**: non-streaming + streaming both `captured turn
+  identity=chuck model=matrix-copywriter stored=0` + runner `POST
+  /api/memory/capture 200` + `turn processed user=chuck
+  source=litellm_capture`; internal portal calls correctly skipped
+  (`reason=no-user-text` — e.g. title-generation requests). **Fact
+  probe: stored=1** — "User (Chuck)'s favorite coffee is a dark roast,
+  ground fine for espresso" (id 5ceca5da) — searchable via
+  /api/memory/search, then DELETED via admin + count 0 confirmed.
+  Side observations for the backlog: (1) proxy logs an X-Forwarded-For
+  MCP advisory (use_x_forwarded_for not enabled — hardening item,
+  pre-existing, unrelated to memory); (2) a studio-inkling-mini stream
+  completed during the probe window despite macstudio being down —
+  verify the backend/fallback situation separately; (3) context-sync
+  window drift above. Gate order followed as documented: runner first
+  (else captures 404 into WARNING logs), knob flip, then apply.
 - **2026-12-12 (M5 eval suite + layered injection + portal injection —
   memory_todo §4 Phase M5; uncommitted, commits disabled):** the
   "prove it works, then inject more of it" phase, code-complete.

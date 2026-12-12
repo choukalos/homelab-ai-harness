@@ -27,8 +27,12 @@ Gating (all must pass; any failure = silent skip, never an error):
      ``MEMORY_INJECT_IDENTITIES`` (the shared map; keys live there so
      rotation stays a one-line change). Service/extraction keys are
      absent from both → capture traffic can never recurse into itself.
-  5. No memory-echo guard: skip when any message already contains
-     ``<long_term_memory>`` (never recapture injected context).
+  5. No memory-echo guard: skip when a NON-SYSTEM request message or the
+     assistant response contains ``<long_term_memory>`` (never recapture
+     injected context or a model's echo of it). System messages are
+     skipped on the request side on purpose: the inject hook prepends the
+     memory block as a system message, and scanning it self-blocked
+     capture on every enrolled turn (2026-12-12 activation incident).
   6. User opt-out: the last user message starting with ``/nosync``
      (case-insensitive) skips that turn — the "don't sync" command.
   7. Turn size: combined user+assistant text within
@@ -196,7 +200,19 @@ def _last_user_message(messages: List[Any]) -> str:
 
 
 def _has_memory_echo(messages: List[Any]) -> bool:
+    """True when a NON-SYSTEM request message carries the memory marker.
+
+    System messages are skipped on purpose: the inject hook prepends the
+    ``<long_term_memory>`` block as a system message, and scanning it
+    self-blocked capture on exactly the enrolled+allowlisted traffic it
+    exists for (2026-12-12 activation incident: every turn rejected with
+    reason=memory-echo). User-pasted markers in user/assistant roles are
+    still caught (contamination guard); the hooks additionally check the
+    ASSISTANT RESPONSE for echoed memory.
+    """
     for msg in messages:
+        if isinstance(msg, dict) and msg.get("role") == "system":
+            continue
         if isinstance(msg, dict) and MEMORY_MARKER in _message_text(msg.get("content")):
             return True
     return False
@@ -223,45 +239,56 @@ def _assistant_text(response: Any) -> str:
         return ""
 
 
-def _capture_target(data: Any, user_api_key_dict: Any) -> Optional[str]:
-    """Gate chain → the runner key to capture with, or None (silent skip).
+def _gate_check(data: Any, user_api_key_dict: Any) -> tuple[Optional[str], str]:
+    """Gate chain → (runner key, rejection reason). reason == "" means allowed.
 
     Pure function of (request payload, litellm key auth) — unit-tested
-    directly. Never raises.
+    directly. Never raises. The reason string exists for observability:
+    the hooks log it for allowlisted models so "why wasn't this turn
+    captured?" is answerable from the proxy log alone.
     """
     try:
         if not _enabled():
-            return None
+            return None, "disabled"
         if not isinstance(data, dict):
-            return None
+            return None, "bad-data"
         messages = data.get("messages")
         if not isinstance(messages, list) or not messages:
-            return None
+            return None, "no-messages"
         meta = data.get("metadata")
         if isinstance(meta, dict) and meta.get("temp_chat"):
-            return None
+            return None, "temp-chat"
         model = str(data.get("model") or "")
         if model not in _allowlist("MEMORY_INJECT_MODELS"):
-            return None
+            return None, "model-not-allowlisted"
         ident = resolve_identity(user_api_key_dict)
         if not ident:
-            return None
+            return None, "identity-unresolved"
         if ident not in _capture_identities():
-            return None  # enrollment allowlist — fail-closed when unset
+            return None, "identity-not-enrolled"  # enrollment allowlist — fail-closed when unset
         runner_key = _identity_map().get(ident)
         if not runner_key:
-            return None
+            return None, "no-runner-key"
         if _has_memory_echo(messages):
-            return None
+            return None, "memory-echo"
         user_text = _last_user_message(messages)
         if not user_text:
-            return None
+            return None, "no-user-text"
         if user_text.lstrip().lower().startswith(NOSYNC_PREFIX):
-            return None  # per-turn opt-out
-        return runner_key
+            return None, "nosync"  # per-turn opt-out
+        return runner_key, ""
     except Exception:  # noqa: BLE001 - capture never breaks the proxy
         logger.warning("memory-capture: gate error (skipping)", exc_info=True)
-        return None
+        return None, "gate-error"
+
+
+def _capture_target(data: Any, user_api_key_dict: Any) -> Optional[str]:
+    """Gate chain → the runner key to capture with, or None (silent skip).
+
+    Thin wrapper over _gate_check for callers that only need the key.
+    Never raises.
+    """
+    return _gate_check(data, user_api_key_dict)[0]
 
 
 def _truncate(text: str, limit: int) -> str:
@@ -345,17 +372,31 @@ class MemoryCaptureGuard(CustomLogger):  # type: ignore[misc, valid-type]
     ) -> Any:
         ident = ""
         try:
-            runner_key = _capture_target(data, user_api_key_dict)
+            model = str(data.get("model") or "") if isinstance(data, dict) else ""
+            enrolled_model = bool(model) and model in _allowlist("MEMORY_INJECT_MODELS")
+            runner_key, reason = _gate_check(data, user_api_key_dict)
+            assistant_text = _assistant_text(response) if runner_key else ""
+            if runner_key and MEMORY_MARKER in assistant_text:
+                # The model echoed injected memory into its reply —
+                # capturing it would bake the memory back into memory.
+                runner_key, reason = None, "assistant-memory-echo"
+            if enrolled_model:
+                # Audit line for allowlisted (portal chat) models only —
+                # agent/extraction traffic stays silent. One line per turn.
+                logger.info("memory-capture: turn seen model=%s captured=%s%s",
+                            model, bool(runner_key),
+                            "" if runner_key else f" reason={reason}")
             if not runner_key:
                 return response
             messages = data.get("messages") or []
             user_text = _last_user_message(messages)
-            assistant_text = _assistant_text(response)
-            if not assistant_text:
-                return response
+            # Empty assistant text STILL captures: the user turn alone may
+            # carry durable facts, and degenerate/empty model output must
+            # not silently discard the turn (2026-12-12: gemma thinking
+            # models can burn the whole token budget on the thinking
+            # channel, leaving content=''). The runner validates.
             ident = resolve_identity(user_api_key_dict)
-            _schedule(runner_key, user_text, assistant_text,
-                      str(data.get("model") or ""), ident)
+            _schedule(runner_key, user_text, assistant_text, model, ident)
         except Exception as exc:  # noqa: BLE001 - capture never breaks the proxy
             logger.warning("memory-capture: post-call hook error (identity=%s): %s",
                            ident, exc)
@@ -370,12 +411,19 @@ class MemoryCaptureGuard(CustomLogger):  # type: ignore[misc, valid-type]
         model = ""
         user_text = ""
         try:
-            runner_key = _capture_target(request_data, user_api_key_dict)
+            model = str((request_data or {}).get("model") or "") if isinstance(request_data, dict) else ""
+            enrolled_model = bool(model) and model in _allowlist("MEMORY_INJECT_MODELS")
+            runner_key, reason = _gate_check(request_data, user_api_key_dict)
+            if enrolled_model:
+                # Audit line, allowlisted models only (mirrors the
+                # non-streaming hook).
+                logger.info("memory-capture: stream seen model=%s captured=%s%s",
+                            model, bool(runner_key),
+                            "" if runner_key else f" reason={reason}")
             if runner_key:
                 messages = (request_data or {}).get("messages") or []
                 user_text = _last_user_message(messages)
                 ident = resolve_identity(user_api_key_dict)
-                model = str((request_data or {}).get("model") or "")
         except Exception:  # noqa: BLE001 - gate errors disable capture, nothing else
             runner_key = None
 
@@ -405,12 +453,21 @@ class MemoryCaptureGuard(CustomLogger):  # type: ignore[misc, valid-type]
             # Only a normally-completed stream captures (a client
             # disconnect mid-stream leaves partial text = extraction
             # noise; GeneratorExit/CancelledError land here too, with
-            # completed=False → no capture).
-            if runner_key and completed and chunks:
-                try:
-                    _schedule(runner_key, user_text, "".join(chunks), model, ident)
-                except Exception as exc:  # noqa: BLE001
-                    logger.warning("memory-capture: streaming schedule error: %s", exc)
+            # completed=False → no capture). Empty accumulated text still
+            # captures — the user turn alone may carry durable facts
+            # (mirrors the non-streaming hook). An echoed memory marker
+            # in the response drops the turn (contamination guard).
+            if runner_key and completed:
+                text = "".join(chunks)
+                if MEMORY_MARKER in text:
+                    logger.info("memory-capture: stream dropped "
+                                "(assistant-memory-echo) model=%s identity=%s",
+                                model, ident)
+                else:
+                    try:
+                        _schedule(runner_key, user_text, text, model, ident)
+                    except Exception as exc:  # noqa: BLE001
+                        logger.warning("memory-capture: streaming schedule error: %s", exc)
 
 
 memory_capture = MemoryCaptureGuard()

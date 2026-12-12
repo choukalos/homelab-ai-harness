@@ -140,10 +140,23 @@ class TestGate(CaptureTestCase):
             mc._capture_target(data(), KeyDict(user_id="user-dylan")), "key-dylan")
 
     def test_memory_echo_guard(self):
+        # User/assistant-role markers are still caught (contamination).
+        for role in ("user", "assistant"):
+            msgs = [{"role": role, "content": "<long_term_memory>block</long_term_memory>"},
+                    {"role": "user", "content": "reply with a long enough sentence here"}]
+            self.assertIsNone(mc._capture_target(data(messages=msgs),
+                                                 KeyDict(user_id="user-chuck")),
+                              f"marker in {role} message not caught")
+
+    def test_injected_system_block_does_not_self_block(self):
+        # 2026-12-12 activation fix: the inject hook prepends the memory
+        # block as a SYSTEM message; scanning it self-blocked capture on
+        # every enrolled turn (live gate: reason=memory-echo). System-role
+        # markers must NOT reject the request side.
         msgs = [{"role": "system", "content": "<long_term_memory>block</long_term_memory>"},
                 {"role": "user", "content": "reply with a long enough sentence here"}]
-        self.assertIsNone(mc._capture_target(data(messages=msgs),
-                                             KeyDict(user_id="user-chuck")))
+        self.assertEqual(mc._capture_target(data(messages=msgs),
+                                            KeyDict(user_id="user-chuck")), "key-chuck")
 
     def test_nosync_opt_out(self):
         for text in ("/nosync remember this long enough turn",
@@ -259,12 +272,31 @@ class TestNonStreamingHook(CaptureTestCase):
         asyncio.run(run())
         self.assertEqual(self.captured, [])
 
-    def test_empty_assistant_not_captured(self):
+    def test_empty_assistant_still_captured(self):
+        # 2026-12-12 fix: degenerate/empty assistant output (e.g. a
+        # thinking model burning the token budget) must NOT discard the
+        # turn — the user text alone can carry durable facts.
+        self.record_post()
+        long_turn = data(messages=[{"role": "user", "content":
+            "hello there this is a long enough user turn on its own"}])
+
+        async def run():
+            await mc.memory_capture.async_post_call_success_hook(
+                long_turn, KeyDict(user_id="user-chuck"), self._resp(content=""))
+            await asyncio.gather(*mc._pending_tasks(), return_exceptions=True)
+        asyncio.run(run())
+        self.assertEqual(len(self.captured), 1)
+        self.assertEqual(self.captured[0][2], "")  # assistant text empty
+
+    def test_assistant_response_echo_drops_turn(self):
+        # The model echoing injected memory into its reply must not be
+        # captured (would bake memory back into memory).
         self.record_post()
 
         async def run():
             await mc.memory_capture.async_post_call_success_hook(
-                data(), KeyDict(user_id="user-chuck"), self._resp(content=""))
+                data(), KeyDict(user_id="user-chuck"),
+                self._resp(content="sure: <long_term_memory>leaked</long_term_memory>"))
             await asyncio.gather(*mc._pending_tasks(), return_exceptions=True)
         asyncio.run(run())
         self.assertEqual(self.captured, [])
@@ -323,6 +355,38 @@ class TestStreamingHook(CaptureTestCase):
         out = asyncio.run(run())
         self.assertEqual(len(out), 4)
         self.assertEqual(self.captured[0][2], "dict-chunk")
+
+    def test_stream_with_no_text_still_captures(self):
+        # Mirror of test_empty_assistant_still_captured for streaming:
+        # a completed stream with zero text deltas still captures the
+        # user turn (assistant text = "").
+        self.record_post()
+        long_turn = data(messages=[{"role": "user", "content":
+            "hello there this is a long enough user turn on its own"}])
+
+        async def stream():
+            for p in ("", "", None):
+                yield _Chunk(p)
+
+        async def run():
+            out = []
+            async for item in mc.memory_capture.async_post_call_streaming_iterator_hook(
+                KeyDict(user_id="user-chuck"), stream(), long_turn):
+                out.append(item)
+            await asyncio.gather(*mc._pending_tasks(), return_exceptions=True)
+            return out
+        out = asyncio.run(run())
+        self.assertEqual(len(out), 3)
+        self.assertEqual(len(self.captured), 1)
+        self.assertEqual(self.captured[0][2], "")
+
+    def test_stream_assistant_echo_drops_turn(self):
+        # Response-side contamination guard for streaming: an echoed
+        # marker anywhere in the accumulated text drops the turn.
+        self.record_post()
+        out = asyncio.run(self._consume(["safe text ", "<long_term_memory>x</long_term_memory>"]))
+        self.assertEqual(len(out), 2)
+        self.assertEqual(self.captured, [])
 
     def test_midstream_failure_captures_nothing(self):
         self.record_post()

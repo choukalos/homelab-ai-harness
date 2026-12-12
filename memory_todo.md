@@ -443,14 +443,19 @@ Chuck).
   inject). The `injected N chars` INFO receipt was invisible under
   litellm's logging config (lastResort = WARNING+ only) — module now
   attaches its own flushing handler; **lands at the next recreate,
-  batched with M6** (no dedicated restart). See IMPLEMENTATION_STATE
+  batched with M6** (no dedicated restart) — LANDED 2026-12-12 20:15Z
+  apply, receipt visible live ("injected 4985 chars for identity=chuck"). See IMPLEMENTATION_STATE
   2026-12-12 (b)+(c). Litellm virtual keys carry `user_id` (chuck,
   dylan, guest-gordon, service keys — sha256-hashed in the DB; `.env`
   LITELLM_KEY_* are the identity-carrying keys).
-- **M6 — NOT STARTED.** Model A/B run (the eval-suite arbiter itself is
-  built; the comparative run rides on this).
-- **Deferred (per plan, unchanged):** G11 async writeback (Q5), guest
-  scopes (M6/Q9), gateway capture (G13/M6).
+- **M6 — IN PROGRESS (2026-12-12): capture LIVE.** Activation receipts
+  in IMPLEMENTATION_STATE 2026-12-12 (i); capture suite 37/37; gemma A/B
+  CLOSED — keep matrix-coder (FINAL); guest unwind live (Step B rebuild
+  20:13Z). REMAINING: projects (G6) + MCP tools (G9).
+- **Deferred:** G11 async writeback (Q5) — queue with idle-time
+  processing = later phase per Chuck. ~~guest scopes (M6/Q9), gateway
+  capture (G13/M6)~~ — both LANDED (guest unwind live; capture live
+  2026-12-12).
 - **Genuinely blocked plan decisions: NONE** — Q1–Q13 are all decided.
   The open items are operational, not plan decisions, and need a human:
   (a) the nightly schedule entry + Step B image rebuild (Chuck's manual
@@ -741,7 +746,7 @@ artifact).
 record layer exposes projects and explainability.
 
 **Work:**
-- [ ] LiteLLM callback capture (precedent `homelab_guardrails.py`): chat
+- [x] LiteLLM callback capture (precedent `homelab_guardrails.py`): chat
       turns for enrolled clients → extraction pipeline, per-user via
       server-validated key. Consent registry (personal keys auto-enrolled
       per standing consent; exclusions: medical-tag sessions, one-command
@@ -793,7 +798,26 @@ record layer exposes projects and explainability.
       (1) skill-runner Step B rebuild+recreate (endpoint live; also
       activates unwind_user), (2) flip MEMORY_CAPTURE_ENABLED=true,
       (3) litellm-config-apply.sh (one recreate lands mount + callbacks
-      + the inject logging fix together).**
+      + the inject logging fix together). **ACTIVATED 2026-12-12
+      (Chuck's go, ~20:13–20:45Z) — all three steps done with receipts:
+      (1) Step B rebuild crash-looped first (Chuck's execution_metrics.py
+      missing from the Dockerfile COPY list — packaging gap, not a code
+      bug; fixed + rebuilt; endpoint live, bogus-key probe → 403);
+      (2) knob flipped; (3) apply SUCCESS (snapshot 201525Z.bak, md5
+      host==container, verifies passed). TWO REAL BUGS found + fixed
+      en route: empty-assistant turns were dropped (gemma4:31b is a
+      THINKING model — small max_tokens burns the budget on the thinking
+      channel, content='') and the memory-echo guard SELF-BLOCKED on the
+      injected system block (reason=memory-echo on every enrolled turn)
+      — request scan now skips system messages + response-side echo
+      check added to both hooks. Suite 33 → 37/37. LIVE RECEIPTS:
+      non-streaming + streaming captured turns (runner 200 + "turn
+      processed user=chuck stored=0"), fact probe stored=1 (searchable
+      via /api/memory/search, then deleted, count 0), and per-turn audit
+      lines ("turn seen ... captured=yes/no reason=...") that answer
+      "why wasn't this captured?" from the log alone (internal portal
+      calls correctly skipped: reason=no-user-text). Full chain in
+      IMPLEMENTATION_STATE 2026-12-12 (i).**
 - [x] Guest scopes (Q9 Option A): `guest-<name>` keys map to
       `user_id=guest-<name>` in `MEMORY_USER_KEYS`; guest memories private
       to the guest key; ~~**guest revoke runbook extended** to unwind guest
@@ -803,7 +827,8 @@ record layer exposes projects and explainability.
       stores; per-store counts in the endpoint response + CLI); runbook
       Step 4 rewritten; test_unit 194 green. Guest mapping already live
       (guest-gordon). Activation = Step B rebuild, batched with the rest
-      of M6 — see IMPLEMENTATION_STATE (d).**
+      of M6 — see IMPLEMENTATION_STATE (d). **Step B rebuild done
+      2026-12-12 20:13Z — unwind_user live in the running image.**
 - [ ] Projects (G6): type=project records + weekly summaries refreshed by
       the dreamer from kanban + sessions + git (inputs reflection already
       collects).

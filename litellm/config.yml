@@ -1,13 +1,16 @@
-# PROPOSED 2026-12-12 — long-term memory injection callback (memory_todo
-# §4 Phase M5 / harness_todo P2-3 / G12). Delta vs live config.yml:
-# + homelab_memory_inject.memory_inject in litellm_settings.callbacks.
-# The module (litellm/homelab_memory_inject.py) is file-mounted by
-# compose.ai-core.yml (/app/homelab_memory_inject.py, ro) and was
-# import-verified in the running container 2026-12-12; the apply script
-# pre-validates import + mount before the swap (2026-12-04 incident
-# class). The hook is INERT until .env sets MEMORY_INJECT_ENABLED=true
-# + MEMORY_INJECT_IDENTITIES + MEMORY_INJECT_MODELS (fail-closed on
-# every unknown — a memory outage can never break chat).
+# PROPOSED 2026-12-12 — long-term memory capture callback (memory_todo
+# §4 Phase M6 / G13). REGENERATED from live config.yml 2026-12-12 (post
+# recreate #2 — live already carries the inject callback below). Delta
+# vs live config.yml: + homelab_memory_capture.memory_capture in
+# litellm_settings.callbacks. The module
+# (litellm/homelab_memory_capture.py) is file-mounted by
+# compose.ai-core.yml (/app/homelab_memory_capture.py, ro); the mount
+# must exist BEFORE this config references it (2026-12-04 incident
+# class) — the apply script pre-validates import + mount (compose-
+# declared counts: the recreate lands it). The hook is INERT until .env
+# sets MEMORY_CAPTURE_ENABLED=true + MEMORY_CAPTURE_IDENTITIES
+# (fail-closed: empty allowlist = nobody captured; capture failures
+# never break chat).
 # NOTE: this file was REGENERATED from live config.yml on 2026-12-12 —
 # the previous proposed file was STALE (it predated the F-1
 # extra_headers fix 23c562b and would have rolled back
@@ -257,6 +260,19 @@ litellm_settings:
     # import verified in-container 2026-12-12. Names the INSTANCE
     # (memory_inject), not the class.
     - homelab_memory_inject.memory_inject
+    # Long-term memory capture (2026-12-12, memory_todo M6/G13): the WRITE
+    # counterpart of injection — for enrolled identities on allowlisted
+    # chat models, forwards (user, assistant) turns to skill-runner
+    # POST /api/memory/capture (consent choke point + medical fail-closed
+    # + learn_from_turn). Streaming-safe (chunks pass through unchanged;
+    # capture only on normally-completed streams), /nosync per-turn opt-
+    # out, fire-and-forget worker thread (deadlock lesson), in-flight cap
+    # (G11 queue = later phase). INERT unless MEMORY_CAPTURE_ENABLED=true
+    # AND identity in MEMORY_CAPTURE_IDENTITIES AND model in
+    # MEMORY_INJECT_MODELS. Unit-tested (33 tests,
+    # tests/test_homelab_memory_capture.py). Names the INSTANCE
+    # (memory_capture), not the class.
+    - homelab_memory_capture.memory_capture
   require_auth_for_metrics_endpoint: false
 
 router_settings:
