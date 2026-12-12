@@ -10,6 +10,15 @@
 #   3. config/code            -> git (this script verifies the working
 #      tree is clean so the git backup is complete)
 #
+# M1 extension (memory_todo §4 Phase M1 / Q11), 2026-12-12:
+#   4. user-model profile dir -> /home/chuck/data/backups/user-model-<stamp>.tar.gz
+#      (/home/chuck/data/user-model/ — the M3 profile files; skipped with a
+#      warning when the dir does not exist yet)
+#   5. memory_records dump    -> /home/chuck/data/backups/memory_records-<stamp>.sql
+#      (single-table mysqldump of the M1 structured record layer in the
+#      homelab MySQL; skipped with a warning when the table is absent —
+#      e.g. before the first backfill run)
+#
 # No cron in v1 — run manually: before any storage change and at every
 # phase gate (~10s).
 #
@@ -60,7 +69,7 @@ fi
 mkdir -p "$BACKUP_DIR"
 chmod 700 "$BACKUP_DIR"
 
-echo "==> [1/3] .env -> ${BACKUP_DIR}/env-${STAMP}.env"
+echo "==> [1/5] .env -> ${BACKUP_DIR}/env-${STAMP}.env"
 if [[ ! -f "$ENV_FILE" ]]; then
   echo "ERROR: $ENV_FILE not found" >&2
   exit 1
@@ -70,7 +79,7 @@ cp "$ENV_FILE" "$ENV_DEST"
 chmod 600 "$ENV_DEST"
 echo "    wrote $(stat -c%s "$ENV_DEST") bytes (mode 600)"
 
-echo "==> [2/3] Qdrant snapshot of '${COLLECTION}'"
+echo "==> [2/5] Qdrant snapshot of '${COLLECTION}'"
 HTTP_CODE="$(curl -s -o /tmp/qdrant-snap-resp.json -w '%{http_code}' \
   "${QDRANT_AUTH_HEADER[@]}" \
   -X POST "${QDRANT_URL}/collections/${COLLECTION}/snapshots")"
@@ -113,7 +122,59 @@ else
 fi
 rm -f /tmp/qdrant-snap-resp.json
 
-echo "==> [3/3] git working tree (config/code backup)"
+# --- M1 additions (Q11): profile dir + memory_records dump ---------------
+USER_MODEL_DIR="/home/chuck/data/user-model"
+echo "==> [3/5] user-model profile dir (${USER_MODEL_DIR})"
+UM_DEST="skipped"
+if [[ -d "$USER_MODEL_DIR" ]]; then
+  UM_DEST="${BACKUP_DIR}/user-model-${STAMP}.tar.gz"
+  if ! tar -czf "$UM_DEST" -C "$(dirname "$USER_MODEL_DIR")" "$(basename "$USER_MODEL_DIR")"; then
+    echo "ERROR: user-model tar failed" >&2
+    rm -f "$UM_DEST"
+    exit 1
+  fi
+  chmod 600 "$UM_DEST"
+  echo "    wrote $(stat -c%s "$UM_DEST") bytes"
+else
+  echo "    WARNING: ${USER_MODEL_DIR} does not exist yet — skipping (expected before M3 seed bootstrap)."
+fi
+
+echo "==> [4/5] memory_records dump (homelab MySQL)"
+MR_DEST="skipped"
+MR_DB="${AI_DB_NAME:-homelab}"
+MR_TABLE="memory_records"
+if [[ -z "${AI_DB_USER:-}" || -z "${AI_DB_PASS:-}" ]]; then
+  # Fall back to .env (the same file backed up in step 1).
+  MR_USER_FALLBACK="$(grep -E '^AI_DB_USER=' "$ENV_FILE" | head -1 | cut -d= -f2- || true)"
+  MR_PASS_FALLBACK="$(grep -E '^AI_DB_PASS=' "$ENV_FILE" | head -1 | cut -d= -f2- || true)"
+  AI_DB_USER="${AI_DB_USER:-$MR_USER_FALLBACK}"
+  AI_DB_PASS="${AI_DB_PASS:-$MR_PASS_FALLBACK}"
+fi
+if [[ -n "${AI_DB_USER:-}" && -n "${AI_DB_PASS:-}" ]]; then
+  MR_HOST="${MYSQL_DB_HOST:-thor.local}"
+  MR_PORT="${MYSQL_DB_PORT:-3306}"
+  if mysqldump -h "$MR_HOST" -P "$MR_PORT" -u "$AI_DB_USER" -p"$AI_DB_PASS" \
+       "$MR_DB" "$MR_TABLE" > /tmp/memory_records-dump.sql 2>/tmp/memory_records-dump.err; then
+    if grep -q "CREATE TABLE" /tmp/memory_records-dump.sql; then
+      MR_DEST="${BACKUP_DIR}/${MR_TABLE}-${STAMP}.sql"
+      mv /tmp/memory_records-dump.sql "$MR_DEST"
+      chmod 600 "$MR_DEST"
+      echo "    wrote $(stat -c%s "$MR_DEST") bytes"
+    else
+      echo "    WARNING: '${MR_DB}.${MR_TABLE}' is empty/absent — skipping dump (expected before the first M1 backfill)." >&2
+      rm -f /tmp/memory_records-dump.sql
+    fi
+  else
+    echo "    WARNING: mysqldump failed (MySQL unreachable or table absent) — skipping dump:" >&2
+    sed 's/^/      /' /tmp/memory_records-dump.err >&2 || true
+    rm -f /tmp/memory_records-dump.sql /tmp/memory_records-dump.err
+  fi
+else
+  echo "    WARNING: AI_DB_USER/AI_DB_PASS not set — skipping memory_records dump." >&2
+fi
+rm -f /tmp/memory_records-dump.err
+
+echo "==> [5/5] git working tree (config/code backup)"
 cd "$REPO_ROOT"
 DIRTY="$(git status --porcelain)"
 if [[ -n "$DIRTY" ]]; then
@@ -126,5 +187,7 @@ fi
 echo "    clean (HEAD $(git rev-parse --short HEAD))"
 
 echo "==> Backup complete: ${BACKUP_DIR}/"
-echo "    env:  env-${STAMP}.env"
-echo "    qdrant: ${SNAP_DEST}"
+echo "    env:     env-${STAMP}.env"
+echo "    qdrant:  ${SNAP_DEST}"
+echo "    user-model: ${UM_DEST}"
+echo "    memory_records: ${MR_DEST}"

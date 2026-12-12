@@ -15,11 +15,20 @@ services.
 Trigger: the first substantive request of a new session, or
 `/skill:session-memory` (force-load).
 
-1. Call `memory_search` for the topic(s) the user is working on
+1. Call `memory_get_profile` (no args) to load the user's profile — the
+   always-available core layer (memory plan M3 / Q13). Apply its bullets
+   silently as grounding (communication tone, decision style, known
+   interests/goals); do NOT dump the profile at the user. If the result
+   has `available: false`, note the consent reason internally and proceed
+   without profile grounding — never fabricate profile facts. If the user
+   corrects a profile bullet, tell them the field key and the one-command
+   revert (`memory_get_profile` shows keys; `cli/memory-profile.sh revert
+   <user> <field>` reverts).
+2. Call `memory_search` for the topic(s) the user is working on
    (top_k 5–10).
-2. If the session touches family, health, or projects, also run `kb_search`
+3. If the session touches family, health, or projects, also run `kb_search`
    (use `kb_medical` for medical) per `memory-conventions`.
-3. Surface retrieved context briefly, with provenance ("per your note
+4. Surface retrieved context briefly, with provenance ("per your note
    2026-11-02…"). If nothing relevant came back, say "no relevant memory
    found". Never fabricate memory.
 

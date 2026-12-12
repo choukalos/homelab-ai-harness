@@ -34,6 +34,7 @@ from typing import Any, Dict, List, Optional
 from . import context as _context
 from . import policy as _policy
 from . import metrics as _metrics
+from . import records as _records
 from . import spaces as _spaces
 from . import consent as _consent
 from .client import MemoryClient, MemoryTimeout
@@ -842,6 +843,9 @@ def learn_from_turn(
                 _metrics.get_metrics().record_writeback(
                     "dedupe", time.monotonic() - t0, 1
                 )
+                # M1 record sync: the refreshed entry is re-confirmed.
+                if cfg.records_enabled:
+                    _records.touch(str(hit["id"]))
                 return [str(hit["id"])]
             logger.warning(
                 "learn_from_turn dedupe refresh failed for %s (%s) — "
@@ -883,6 +887,18 @@ def learn_from_turn(
         # Truncation guard (proposal memory-fact-truncation-guard):
         # fix up any stored fact that was hard-cut mid-clause.
         _guard_truncated_facts(_extract_facts(res), user_id, source, run_id)
+        # M1 structured record sync (memory_todo §4 Phase M1): upsert a
+        # memory_records row per stored fact. NON-FATAL by construction
+        # (records.py swallows every DB error) — a records failure never
+        # blocks or rolls back the memory write that already succeeded.
+        # user_id = the Qdrant point owner (write_scope), so records
+        # reconcile 1:1 with the vector index.
+        if cfg.records_enabled:
+            for mid, ftext in _extract_facts(res):
+                _records.sync_add(
+                    mid, write_scope, ftext,
+                    metadata=metadata, infer=infer, run_id=run_id,
+                )
         if cfg.debug_logging:
             logger.debug("learn_from_turn stored %d fact(s) for %s: %s",
                          len(ids), user_id, ids)
@@ -897,6 +913,139 @@ def learn_from_turn(
         _metrics.get_metrics().record_writeback("error", time.monotonic() - t0, 0)
         _metrics.get_metrics().record_error("writeback")
         return []
+
+
+def write_dreamer_fact(
+    user_id: str,
+    text: str,
+    metadata: Optional[Dict[str, Any]] = None,
+) -> List[str]:
+    """DREAMER WRITE PATH (memory_todo §4 Phase M2) — the ONLY store-mutating
+    surface the dreaming loop uses. Deterministic (``infer=False`` — the
+    text is already synthesized; no LLM extraction on a write the dreamer
+    decided on).
+
+    Hard rules (code-enforced, memory_todo M2 — not prompt-only):
+      - FAMILY KEYS ONLY: refused for any user outside
+        ``MEMORY_DREAMER_FAMILY_KEYS`` (default chuck,dylan; agent/service
+        keys excluded, guest keys deferred to M6) and for
+        service/unknown principals;
+      - TOMBSTONE RESPECT: a fact whose text matches a tombstone is
+        NEVER written (``records.is_tombstoned`` — fail-closed: an
+        unreachable record index counts as tombstoned);
+      - NEVER assistant/quoted text as user statements: quoted-text and
+        hypothetical rejection + assistant/tool source rejection;
+      - every write carries evidence_refs (>=1) — a dreamer write
+        without evidence is refused;
+      - secret-like text is refused (same policy filter as the write
+        path); empty text is refused.
+
+    Returns the list of newly-stored memory IDs (``[]`` on refusal or
+    error — non-fatal, same contract as the other write functions).
+    """
+    from . import synthesis as _synth  # lazy: hard-rule helpers
+
+    cfg = _get_config()
+    if not cfg.enabled or not cfg.writeback_allowed:
+        return []
+    text = (text or "").strip()
+    meta = dict(metadata or {})
+    if not text:
+        logger.warning("write_dreamer_fact refused for %s: empty text", user_id)
+        return []
+    if not _synth.is_family_key(user_id):
+        logger.warning(
+            "write_dreamer_fact refused for %s: not a family key "
+            "(agent/service keys excluded; guests deferred to M6)", user_id)
+        return []
+    if not _valid_user(user_id):
+        return []
+    if _policy.is_secret_like(text):
+        logger.warning("write_dreamer_fact refused for %s: secret-like text",
+                       user_id)
+        return []
+    if _synth.looks_quoted(text):
+        logger.warning("write_dreamer_fact refused for %s: quoted-text "
+                       "rejection (never write quoted text as a user "
+                       "statement)", user_id)
+        return []
+    if _synth.looks_hypothetical(text):
+        logger.warning("write_dreamer_fact refused for %s: hypothetical "
+                       "rejection (hypotheticals never become facts)", user_id)
+        return []
+    if _synth.is_assistant_source(meta):
+        logger.warning("write_dreamer_fact refused for %s: assistant/tool-"
+                       "derived source rejected", user_id)
+        return []
+    evidence = [str(e) for e in (meta.get("evidence_refs") or []) if str(e)]
+    if not evidence:
+        logger.warning("write_dreamer_fact refused for %s: no evidence_refs "
+                       "(every dreamer write carries evidence)", user_id)
+        return []
+    # TOMBSTONE RESPECT — fail-closed (records.is_tombstoned returns True
+    # when the index is unreachable: a forgotten fact is never
+    # resurrected by the dreamer, even in degraded mode).
+    if _records.is_tombstoned(text):
+        logger.warning("write_dreamer_fact refused for %s: text matches a "
+                       "tombstone (never resurrect a forgotten fact)", user_id)
+        return []
+
+    client = _get_client()
+    write_meta = {
+        "source": str(meta.get("source") or "dreamer_synthesis"),
+        "importance": str(meta.get("importance") or "normal"),
+        "confidence": meta.get("confidence"),
+        "scope": str(meta.get("scope")
+                     or _consent.scope_tag(meta.get("space"), meta)),
+        "dreamer": True,
+        "evidence_refs": evidence,
+    }
+    for k in ("origin", "tier", "scope_tag", "session_id", "kind",
+              "pattern_name", "prompt_version"):
+        if meta.get(k) is not None:
+            write_meta[k] = meta[k]
+    if meta.get("inject") is False:
+        # Q2 Option A: episodic summaries are NOT injected by default —
+        # the retrieval/injection path filters ``inject: false`` hits;
+        # memory_search still reaches them.
+        write_meta["inject"] = False
+
+    def _add_op():
+        return client._ensure_client().add(
+            [{"role": "user", "content": text}],
+            user_id=user_id, metadata=write_meta, infer=False,
+        )
+
+    try:
+        res = client._with_timeout(_add_op, timeout_s=cfg.writeback_timeout_s)
+    except MemoryTimeout as e:
+        logger.warning("write_dreamer_fact timed out for %s: %s", user_id, e)
+        _metrics.get_metrics().record_error("writeback")
+        return []
+    except Exception as e:  # noqa: BLE001 - degrade
+        logger.warning("write_dreamer_fact failed for %s: %s", user_id, e)
+        _metrics.get_metrics().record_error("writeback")
+        return []
+    ids = _extract_ids(res)
+    if cfg.records_enabled:
+        rtype = ("episodic" if write_meta.get("kind") == "episodic"
+                 else "preference")
+        for mid, ftext in _extract_facts(res):
+            _records.upsert_record({
+                "memory_id": mid,
+                "user_id": user_id,
+                "text": ftext,
+                "metadata": write_meta,
+                "type": rtype,
+                "origin": str(write_meta.get("origin") or "inferred"),
+                "confidence": write_meta.get("confidence"),
+                "importance": write_meta.get("importance"),
+                "evidence_refs": evidence,
+            })
+    if cfg.debug_logging:
+        logger.info("write_dreamer_fact stored %d fact(s) for %s: %s",
+                    len(ids), user_id, ids)
+    return [str(i) for i in ids]
 
 
 def remember_direct(
@@ -956,7 +1105,7 @@ def forget_matching(
             mid = h.get("id")
             if not mid:
                 continue
-            if delete_memory(mid):
+            if delete_memory(mid, text=h.get("text")):
                 deleted.append(
                     {"id": mid, "text": h.get("text", ""), "score": h.get("score")}
                 )
@@ -1042,6 +1191,10 @@ def update_memory(memory_id: str, text: str) -> bool:
 
     Uses the admin budget (MEMORY_ADMIN_TIMEOUT_MS) — store ops, not the
     hot retrieval path (a single mem0 delete/update can take >1.5s).
+
+    M1 record sync: an in-place refresh re-confirms the record
+    (last_confirmed/updated_at bump) when the index is enabled —
+    non-fatal.
     """
     cfg = _get_config()
     if not cfg.enabled or not memory_id or not text:
@@ -1052,6 +1205,8 @@ def update_memory(memory_id: str, text: str) -> bool:
 
     try:
         client._with_timeout(_update_op, timeout_s=cfg.admin_timeout_s)
+        if cfg.records_enabled:
+            _records.touch(str(memory_id))
         return True
     except (MemoryTimeout, Exception) as e:  # noqa: BLE001 - degrade
         logger.warning("update_memory failed for %s: %s", memory_id, e)
@@ -1059,12 +1214,18 @@ def update_memory(memory_id: str, text: str) -> bool:
         return False
 
 
-def delete_memory(memory_id: str) -> bool:
+def delete_memory(memory_id: str, text: Optional[str] = None) -> bool:
     """Delete a single memory. Returns False on error/timeout.
 
     Uses the admin budget (MEMORY_ADMIN_TIMEOUT_MS): a single mem0 delete
     was measured at ~2.3s live — over the 1.5s retrieval budget, so the
     op would succeed in the background but the caller would get False.
+
+    M1 tombstone: when the record index is enabled the record status is
+    set to ``deleted``; when the fact ``text`` is known (the forget path)
+    its sha256 hash also lands in ``memory_tombstones`` so the M2 dreamer
+    can never resurrect it. Both are non-fatal (a records failure never
+    fails the delete).
     """
     cfg = _get_config()
     if not cfg.enabled or not memory_id:
@@ -1075,6 +1236,8 @@ def delete_memory(memory_id: str) -> bool:
 
     try:
         client._with_timeout(_delete_op, timeout_s=cfg.admin_timeout_s)
+        if cfg.records_enabled:
+            _records.mark_deleted(str(memory_id), text=text)
         return True
     except (MemoryTimeout, Exception) as e:  # noqa: BLE001 - degrade
         logger.warning("delete_memory failed for %s: %s", memory_id, e)
@@ -1115,6 +1278,10 @@ def delete_user_memories(user_id: str) -> int:
             client._ensure_client().delete_all(user_id=user_id)
 
         client._with_timeout(_delete_all_op, timeout_s=cfg.admin_timeout_s)
+        # M1: bulk-tombstone the user's records (status only — per-fact
+        # text is unavailable on this path). Non-fatal.
+        if cfg.records_enabled:
+            _records.mark_user_deleted(user_id)
         return count
     except (MemoryTimeout, Exception) as e:  # noqa: BLE001 - degrade
         logger.warning("delete_user_memories failed for %s: %s", user_id, e)
@@ -1143,23 +1310,86 @@ def warmup() -> bool:
     """
     try:
         _get_client()._ensure_client()
+        # M1: make sure the records index exists (idempotent, non-fatal —
+        # a DB failure here degrades record sync only, never memory).
+        if _get_config().records_enabled:
+            _records.init_db()
         return True
     except Exception as e:  # noqa: BLE001 - warmup must never raise
         logger.warning("memory warmup failed (non-fatal): %s", e)
         return False
 
 
-def render_context(user_id: str, query: str) -> str:
-    """Convenience: search + render the ``<long_term_memory>`` block.
+def _profile_layer(user_id: str, cfg: MemoryConfig, token_budget: int) -> str:
+    """M5 layer 1 — the always-on profile block (consent-gated).
 
-    Returns ``""`` when there is nothing to inject (no hits, below the
-    score threshold, error, timeout, disabled, or unknown user). Intended
-    for the system-prompt injection path (Phase 4) — the ONE place both
-    call sites (``_chat_direct`` and the ``siri_chat`` skill) use, so the
-    retrieval + rendering behavior stays identical.
+    Personal-enrolled family keys only (standing consent: personal keys
+    auto-sync; ``consent.personal_enrolled``). service/unknown/household
+    and guest principals never get a profile layer. Missing/corrupt/empty
+    profile degrades to "" (non-fatal — chat never breaks).
+    """
+    if not user_id or user_id in ("service", "unknown", "household"):
+        return ""
+    if user_id.startswith("guest-"):
+        return ""  # guest scopes land in M6 — never a profile layer
+    try:
+        if not _consent.personal_enrolled(user_id):
+            return ""
+        from . import profile as _profile  # lazy: keep import light
+        doc = _profile.load_profile(user_id)
+        if not (doc.get("bullets")):
+            return ""
+        return _profile.render_injectable(doc, token_budget)
+    except Exception as exc:  # noqa: BLE001 - profile layer never breaks chat
+        logger.warning("profile layer unavailable for %s: %s", user_id, exc)
+        return ""
+
+
+def _project_layer(user_id: str, query: str, token_budget: int,
+                   cfg: MemoryConfig) -> str:
+    """M5 layer 2 — project summary (when relevant), budget-capped.
+
+    PLUMBING LANDS IN M5; the CONTENT SOURCE lands in M6 (G6: project
+    records + dreamer-refreshed weekly summaries). The record layer
+    deliberately carries no fact text (M1 design), so a text-rendering
+    project summary needs the M6 source — until then this returns "" and
+    its budget flows to the memories layer. Deterministic, unit-tested.
+    """
+    return ""
+
+
+def render_context(user_id: str, query: str,
+                   budget_tokens: Optional[int] = None) -> str:
+    """Layered context injection (Phase 4 render path + M5 layering).
+
+    Returns ``""`` when there is nothing to inject (no profile, no hits
+    above the score threshold, error, timeout, disabled, or unknown
+    user). Intended for the system-prompt injection path (Phase 4) — the
+    ONE place both call sites (``_chat_direct`` and the ``siri_chat``
+    skill) use, so the retrieval + rendering behavior stays identical.
+
+    M5 layered budget (memory_todo §4 Q8): within ``budget_tokens``
+    (default ``cfg.max_context_tokens`` = 1500 — pi/coding stay lean)
+    the block is profile (always-on, consent-gated) + project summary
+    (when relevant; source lands in M6) + retrieved memories with the
+    remainder. Per-client hint: ``ChatRequest.memory.budget_tokens``
+    (chat clients scale 1500 → ~4000). Profile facts can render WITHOUT
+    a retrieval hit (always-on layer).
     """
     cfg = _get_config()
+    try:
+        budget = int(budget_tokens) if budget_tokens is not None else cfg.max_context_tokens
+    except (TypeError, ValueError):
+        budget = cfg.max_context_tokens
+    budget = max(200, min(budget, 8000))  # sanity clamp (hint is untrusted)
+
+    profile_budget, project_budget = _context.allocate_layer_budgets(budget, cfg)
+    profile_text = _profile_layer(user_id, cfg, profile_budget)
+    project_text = _project_layer(user_id, query, project_budget, cfg)
+
     hits = search_memory(user_id, query)
-    if not hits:
+    if not (profile_text or project_text or hits):
         return ""
-    return _context.render_memory_block(hits, cfg)
+    return _context.render_layered_block(
+        profile_text, project_text, hits, cfg, budget
+    )

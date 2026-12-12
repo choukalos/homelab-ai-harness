@@ -97,6 +97,18 @@ REFLECTION_POINTER_FILE = Path(
     )
 )
 REFLECTION_POINTER_MAX_AGE_DAYS = 7  # weekly cadence + margin
+# Weekly memory-review digest pointer (memory_todo §4 Phase M4/G7):
+# the memory_review skill writes a one-line pointer (counts + digest
+# path only — never fact text) under its private artifact dir; while
+# fresh the brief appends it to the LLM context. Same pattern as the
+# harness_reflection pointer above.
+MEMORY_REVIEW_POINTER_FILE = Path(
+    os.environ.get(
+        "MEMORY_REVIEW_POINTER_FILE",
+        str(ARTIFACT_DIR / "memory_review" / "latest_pointer.txt"),
+    )
+)
+MEMORY_REVIEW_POINTER_MAX_AGE_DAYS = 7  # weekly cadence + margin
 MAX_RUNTIME_SECS = int(os.environ.get("MORNING_BRIEF_MAX_RUNTIME", "300"))
 
 # Freshness / volume defaults
@@ -988,6 +1000,36 @@ def _reflection_pointer_block() -> str:
         return ""
 
 
+def _memory_review_pointer_block() -> str:
+    """Surface the latest weekly memory-review digest pointer (Phase M4).
+
+    Same contract as _reflection_pointer_block: the memory_review skill
+    writes a one-line pointer (counts + artifact path, never fact text)
+    to ``MEMORY_REVIEW_POINTER_FILE``; while fresh (< 7 days old) the
+    brief appends it to the LLM context so Chuck sees the transparency
+    digest landed without hunting. Non-fatal: any error / missing / stale
+    file degrades to "" so the brief is never broken by it.
+    """
+    try:
+        if not MEMORY_REVIEW_POINTER_FILE.is_file():
+            return ""
+        age_s = time.time() - MEMORY_REVIEW_POINTER_FILE.stat().st_mtime
+        if age_s > MEMORY_REVIEW_POINTER_MAX_AGE_DAYS * 86400:
+            return ""
+        text = MEMORY_REVIEW_POINTER_FILE.read_text(
+            encoding="utf-8", errors="replace"
+        ).strip()
+        if not text:
+            return ""
+        return (
+            "<memory_review>\n"
+            f"{text[:500]}\n"
+            "</memory_review>"
+        )
+    except Exception:  # noqa: BLE001 — never break the brief
+        return ""
+
+
 def _strip_code_fence(text: str) -> str:
     """Strip a wrapping ```markdown ... ``` fence if the LLM added one."""
     text = text.strip()
@@ -1031,6 +1073,16 @@ def _synthesize_digest(
         messages[0] = {
             "role": "system",
             "content": messages[0]["content"] + "\n\n" + refl_block,
+        }
+
+    # Phase M4 — weekly memory-review digest pointer: surface the
+    # transparency digest pointer (fresh < 7d) in the next morning brief.
+    # Non-fatal.
+    memrev_block = _memory_review_pointer_block()
+    if memrev_block:
+        messages[0] = {
+            "role": "system",
+            "content": messages[0]["content"] + "\n\n" + memrev_block,
         }
 
     def _call_once() -> tuple[Optional[str], str]:

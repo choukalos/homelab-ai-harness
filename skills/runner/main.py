@@ -1350,7 +1350,11 @@ def memory_delete_user(
     export: bool = False,
     x_api_key: Optional[str] = Header(None),
 ) -> dict:
-    """Delete ALL of a user's private memories (admin).
+    """Delete ALL of a user's private data (admin).
+
+    Clean unwind (M6 guest gate): mem0 memories + records-layer rows
+    (tombstoned, incl. episodic summaries) + profile files — each
+    best-effort and independent; per-store counts in the response.
 
     With ``?export=true`` the memories are returned (exported) before
     deletion.
@@ -1360,10 +1364,12 @@ def memory_delete_user(
     exported = None
     if export:
         exported = admin.list_user(user_id, limit=1000, scope="private")
-    deleted = admin.delete_user(user_id)
+    unwind = admin.unwind_user(user_id)
     return {
         "user_id": user_id,
-        "deleted": deleted,
+        "deleted": unwind["mem0"],
+        "records_tombstoned": unwind["records_tombstoned"],
+        "profile_files_removed": unwind["profile_files"],
         "exported": exported if export else None,
     }
 
@@ -1515,6 +1521,144 @@ def memory_remember_scoped(
         "scope": "household" if household else "private",
         "stored": len(ids),
         "memory_ids": ids,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Profile endpoints (memory_todo.md Phase M3 — pulled forward from M4
+# per Q13): the caller's own auto-learned profile. Same per-user auth
+# model as /api/memory/search — the caller's X-API-Key resolves to a
+# user_id and reads/writes are scoped TO THAT user, never cross-user.
+# The profile store lives OUTSIDE the repo (MEMORY_PROFILE_DIR, 0700,
+# 0600 files) with an append-only change log; every mutation is
+# revertible (see /api/memory/profile/revert).
+# ---------------------------------------------------------------------------
+
+
+class MemoryProfileRevertRequest(BaseModel):
+    field: str
+
+
+def _resolve_caller_user(x_api_key: Optional[str]) -> str:
+    """Shared user-key guard for the scoped /api/memory/* routes.
+
+    503 when the key allow-list is unconfigured; 403 on a bad key or a
+    key not mapped to a real user (service/unknown never qualify).
+    """
+    if not SKILL_RUNNER_API_KEY:
+        raise HTTPException(status_code=503, detail="API keys not configured")
+    allowed = [k.strip() for k in SKILL_RUNNER_API_KEY.split(",") if k.strip()]
+    if x_api_key not in allowed:
+        raise HTTPException(status_code=403, detail="Invalid API key")
+    user_id = resolve_user_id(x_api_key)
+    if user_id == USER_UNKNOWN:
+        raise HTTPException(status_code=403, detail="Key not mapped to a user")
+    return user_id
+
+
+@app.post("/api/memory/profile")
+def memory_profile_get(
+    x_api_key: Optional[str] = Header(None),
+) -> dict:
+    """The CALLER's profile (memory_todo.md Phase M3 / Q13).
+
+    Returns the auto-learned bullet set grouped by the M3 section
+    vocabulary, the most recent change-log entries, and the rendered
+    markdown view. Personal scope only — a profile read is itself a
+    personal derivation, so it routes through the standing-consent
+    choke point (memory.consent): unenrolled/unknown principals get an
+    explicit ``consent`` block, never another user's bullets.
+    """
+    user_id = _resolve_caller_user(x_api_key)
+    from memory import consent as _consent, profile as _profile
+    decision = _consent.check(_consent.SCOPE_PERSONAL, user_id)
+    if not decision.allowed:
+        return {
+            "user_id": user_id,
+            "available": False,
+            "consent": decision.as_dict(),
+            "bullets": {},
+            "sections": {},
+            "history": [],
+            "history_total": 0,
+            "markdown": None,
+        }
+    doc = _profile.load_profile(user_id)
+    bullets = doc.get("bullets") or {}
+    sections: dict = {}
+    for key, b in bullets.items():
+        sections.setdefault(str(b.get("section") or "general"), {})[key] = b
+    history = list(doc.get("history") or [])
+    return {
+        "user_id": user_id,
+        "available": True,
+        "consent": decision.as_dict(),
+        "updated_at": doc.get("updated_at"),
+        "version": doc.get("version"),
+        "bullet_count": len(bullets),
+        "bullets": bullets,
+        "sections": sections,
+        "history": history[-20:],
+        "history_total": len(history),
+        "markdown": _profile.render_markdown(doc),
+    }
+
+
+@app.post("/api/memory/profile/revert")
+def memory_profile_revert(
+    body: MemoryProfileRevertRequest,
+    x_api_key: Optional[str] = Header(None),
+) -> dict:
+    """One-command revert of ONE auto-learned bullet (Q13 mitigation).
+
+    Restores the bullet's prior value from the append-only change log
+    (a created bullet is removed — "no bullet" was the prior state).
+    The revert itself is logged (op=revert). Consent-gated exactly
+    like the auto-learn pass. ``field`` names one bullet key; use
+    ``/api/memory/profile`` to list them.
+    """
+    user_id = _resolve_caller_user(x_api_key)
+    field = (body.field or "").strip()
+    if not field:
+        raise HTTPException(status_code=400, detail="field is required")
+    from memory import profile as _profile
+    result = _profile.revert_field(user_id, field)
+    status = 200 if result.get("reverted") else 404
+    return JSONResponse(status_code=status, content={
+        "user_id": user_id,
+        "field": field,
+        **result,
+    })
+
+
+class MemoryContextRequest(BaseModel):
+    query: str = ""
+    budget_tokens: Optional[int] = None
+
+
+@app.post("/api/memory/context")
+def memory_context_render(
+    body: MemoryContextRequest,
+    x_api_key: Optional[str] = Header(None),
+) -> dict:
+    """The CALLER's layered memory context (memory_todo.md Phase M5).
+
+    Renders the same layered block the chat path injects — profile
+    (always-on, consent-gated) + project summary (content source M6) +
+    retrieved memories — under an optional budget hint (Q8). Used by the
+    portal gateway injection callback (litellm/homelab_memory_inject.py)
+    and for budget verification. Personal scope only: the caller's
+    X-API-Key resolves to a user_id; no cross-user reads.
+    """
+    user_id = _resolve_caller_user(x_api_key)
+    query = (body.query or "").strip()
+    block = interface.render_context(user_id, query,
+                                     budget_tokens=body.budget_tokens)
+    return {
+        "user_id": user_id,
+        "block": block,
+        "budget_tokens": body.budget_tokens,
+        "has_content": bool(block.strip()),
     }
 
 
@@ -1891,7 +2035,10 @@ class ChatRequest(BaseModel):
         description=(
             "Optional per-request memory controls, e.g. "
             "{'enabled': false} disables retrieval/writeback for this "
-            "request (debugging/privacy)."
+            "request (debugging/privacy); {'budget_tokens': 4000} scales "
+            "the layered injection budget (M5/Q8 — chat clients may ask "
+            "for more than the lean 1500 default; pi/coding sessions stay "
+            "lean; clamped server-side 200..8000)."
         ),
     )
 
@@ -2556,6 +2703,17 @@ async def api_chat(
     mem_on = not (
         isinstance(body.memory, dict) and body.memory.get("enabled") is False
     )
+    # Per-request layered-injection budget hint (M5/Q8): chat clients may
+    # scale 1500 → ~4000; absent/invalid → the lean default. Clamped in
+    # interface.render_context (200..8000); pi/coding send no hint.
+    mem_budget = None
+    if isinstance(body.memory, dict):
+        try:
+            _b = body.memory.get("budget_tokens")
+            if _b is not None:
+                mem_budget = int(_b)
+        except (TypeError, ValueError):
+            mem_budget = None
 
     logger.info(
         "Chat request: intent=%s user_id=%s text=%s model=%s",
@@ -2572,7 +2730,8 @@ async def api_chat(
 
     # --- Direct chat (no tools) ---
     if intent == "chat":
-        return await _chat_direct(body.text, model, memory_enabled=mem_on)
+        return await _chat_direct(body.text, model, memory_enabled=mem_on,
+                                  memory_budget=mem_budget)
 
     # --- Siri chat with tool calling (async skill dispatch) ---
     if intent in ("siri-chat", "ask-siri"):
@@ -2600,7 +2759,8 @@ async def api_chat(
     skill_name = _INTENT_SKILL_MAP.get(intent)
     if not skill_name:
         # Unknown intent — fall back to direct chat
-        return await _chat_direct(body.text, model, memory_enabled=mem_on)
+        return await _chat_direct(body.text, model, memory_enabled=mem_on,
+                                  memory_budget=mem_budget)
 
     # demo_workflow + the Phase 2 skills (business_analyst, content_writer,
     # marketing_strategy) expect 'prompt'; the others expect 'query'
@@ -2697,11 +2857,14 @@ async def _handle_forget(user_id: str, text: str, mem_on: bool) -> ChatResponse:
     )
 
 
-async def _chat_direct(text: str, model: str, memory_enabled: bool = True) -> ChatResponse:
+async def _chat_direct(text: str, model: str, memory_enabled: bool = True,
+                       memory_budget: Optional[int] = None) -> ChatResponse:
     """Simple direct chat via LiteLLM (no tool calling).
 
     Phase 4: long-term memory block is injected between the system prompt
     and the user message (ONE render path: ``interface.render_context``).
+    M5: ``memory_budget`` is the per-request layered-injection hint
+    (ChatRequest.memory.budget_tokens); None → the lean default (1500).
     Non-fatal: on error/timeout/flag-off/unknown user the block is empty and
     the chat proceeds normally (graceful degradation).
     """
@@ -2715,7 +2878,9 @@ async def _chat_direct(text: str, model: str, memory_enabled: bool = True) -> Ch
         user_id = _ctx.user_id if _ctx else USER_UNKNOWN
         t0 = time.time()
         try:
-            mem_block = interface.render_context(user_id, text)
+            mem_block = interface.render_context(
+                user_id, text, budget_tokens=memory_budget
+            )
             mem_hits = mem_block.count("- ") if mem_block else 0
         except Exception as exc:  # noqa: BLE001 — never take chat down
             logger.warning("memory context build failed: %s", exc)

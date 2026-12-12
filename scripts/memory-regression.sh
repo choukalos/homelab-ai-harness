@@ -57,11 +57,15 @@ CODE="$(curl -s -o /dev/null -w '%{http_code}' \
   -H "api-key: $QDRANT_ADMIN_API_KEY" "$QDRANT_HOST_URL/collections")"
 [[ "$CODE" == "200" ]] || fail "Qdrant not reachable/authorized (HTTP $CODE)"
 
-# Host unit tests (fast, no live services).
+# Host unit tests (fast, no live services). The suites are standalone
+# scripts (no pytest dependency on this host — PEP 668 env); each exits
+# non-zero on failure and prints "RESULT: ALL PASS (N checks)".
 log "    host unit tests..."
-python3 -m pytest "$REPO_ROOT/skills/runner/memory/tests/test_unit.py" \
-  "$REPO_ROOT/skills/runner/memory/tests/test_identity.py" -q >/dev/null \
-  || fail "host unit tests failed"
+for _t in test_unit test_identity test_records test_synthesis \
+          test_layered_injection; do
+  python3 "$REPO_ROOT/skills/runner/memory/tests/${_t}.py" -q >/dev/null \
+    || fail "host unit tests failed: ${_t}"
+done
 echo "    unit tests green"
 
 # --- [1/3] live integration suite in a throwaway container -----------------

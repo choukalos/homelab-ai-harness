@@ -1,6 +1,6 @@
 name: memory_review
 version: "1.0"
-description: "Weekly memory review digest — lists the caller's new/updated private + household memories (with IDs + dates) so the user can correct or delete anything wrong. Private artifact, never published."
+description: "Weekly memory review digest — lists the caller's new/updated private + household memories (with IDs + dates), the profile auto-learn changes of the window, and the M4 transparency view (stated vs inferred auto-applied writes with confidence/evidence/one-command veto, superseded changes, Q7 decay flags, proposed-not-applied items, session-sync count) so the user sees everything the system learned or changed. Private artifact, never published."
 inputs:
   - name: user
     type: string

@@ -79,14 +79,27 @@ curl -s -o /dev/null -w '%{http_code}\n' -X POST http://${THOR_IP:-192.168.4.54}
 
 ## Step 4 — Wipe the guest private-memory scope
 
-Admin-key endpoint; deletes ALL private memories for `user_id` `coworker`.
-Shared spaces (public/household) are untouched. **Irreversible** — if anything
-must be kept first, re-run with `?export=true` and save the export.
+Admin-key endpoint; **clean-unwinds ALL of the guest's private data** for
+`user_id` `coworker` across three independent stores (M6 guest gate, landed
+2026-12-12): mem0 memories, records-layer rows (tombstoned — includes
+episodic session summaries), and profile files (`{uid}.json` + `.md` under
+`MEMORY_PROFILE_DIR`). Shared spaces (public/household) are untouched.
+**Irreversible** — if anything must be kept first, re-run with `?export=true`
+and save the export.
 
 ```bash
 curl -s -X DELETE http://${THOR_IP:-192.168.4.54}:8091/api/memory/users/coworker \
   -H "X-API-Key: $(grep '^MEMORY_ADMIN_API_KEY=' .env | cut -d= -f2- | tr -d '\"')"
-# → {"user_id": "coworker", "deleted": <n>, ...}
+# → {"user_id": "coworker", "deleted": <n>, "records_tombstoned": <n>,
+#    "profile_files_removed": <n|0>, ...}
+# `deleted` = mem0 memories; `records_tombstoned` = -1 when the records
+# layer was unavailable at call time — investigate before trusting the
+# unwind. Each store is unwound best-effort and independently (a failure
+# in one never skips the others).
+
+# Or via the CLI (same endpoint, prettified response — the new keys print
+# automatically):
+./cli/memory-admin.sh delete-user coworker
 ```
 
 **Verify**:
@@ -95,6 +108,13 @@ curl -s -X DELETE http://${THOR_IP:-192.168.4.54}:8091/api/memory/users/coworker
 curl -s http://${THOR_IP:-192.168.4.54}:8091/api/memory/users/coworker \
   -H "X-API-Key: $(grep '^MEMORY_ADMIN_API_KEY=' .env | cut -d= -f2- | tr -d '\"')"
 # → {"user_id": "coworker", "count": 0, "memories": []}
+
+# Records tombstone + profile removal, per the server log:
+docker logs skill-runner 2>&1 | grep "admin unwind coworker"
+# → "admin unwind coworker: mem0=<n> records_tombstoned=<n> profile_files=<n>"
+
+# Profile files gone from the store (host path):
+ls /home/chuck/data/user-model/ | grep -i coworker   # → no output
 ```
 
 ## Step 5 — Confirm via key inventory

@@ -8,9 +8,14 @@ Thin client over skill-runner's SCOPED memory endpoints:
   - memory_list(limit?)            List the caller's stored memories.
   - memory_remember(text, importance?, household?)  Store a durable fact
                                     for the caller (Phase 12 write path).
+  - memory_get_profile(section?)   The caller's auto-learned profile
+                                    (memory_todo M3, pulled forward from
+                                    M4 per Q13): evidence-backed bullets
+                                    with provenance + one-command revert.
 
 Backend: skill-runner (FastAPI, :8091) — ``POST /api/memory/search``,
-``POST /api/memory/list`` and ``POST /api/memory/remember``. All are
+``POST /api/memory/list``, ``POST /api/memory/remember`` and
+``POST /api/memory/profile``. All are
 user-key authenticated: the caller's LiteLLM key is resolved by
 skill-runner's IdentityResolver to a user_id, and reads/writes are scoped
 TO THAT user (+ household). This MCP server therefore can never return or
@@ -99,7 +104,10 @@ mcp = FastMCP(
         "Long-term memory for the authenticated user (Mem0 via skill-runner). "
         "memory_search(query) semantically searches the user's own stored "
         "memories (private + household); memory_list() lists stored memories; "
-        "memory_remember(text) stores a durable fact for the user. "
+        "memory_remember(text) stores a durable fact for the user; "
+        "memory_get_profile(section?) returns the user's auto-learned "
+        "profile (identity/communication/decision_style/interests/goals) "
+        "with per-bullet evidence + revert instructions. "
         "Use memory_search to answer 'what do you know about me / what have I "
         "been doing recently' — combine with kb_search (mcp_knowledge) for the "
         "family knowledge base. Use memory_remember when the user shares "
@@ -209,6 +217,54 @@ def memory_remember(
         ctx,
         timeout_s=REMEMBER_TIMEOUT_S,
     )
+
+
+@mcp.tool(
+    name="memory_get_profile",
+    description=(
+        "Fetch the authenticated user's auto-learned profile: evidence-"
+        "backed bullets grouped by section (identity, communication, "
+        "decision_style, interests, goals, general) with origin (stated/"
+        "inferred), scope, source-memory evidence refs, and the recent "
+        "change log. Use at session start (with the session-memory skill) "
+        "to ground responses in known preferences, and whenever the user "
+        "asks 'what do you know about me / what have you learned about "
+        "me'. Each bullet shows its field key so the user can revert a "
+        "wrong inference with one command. "
+        "section filters to one section (e.g. 'communication')."
+    ),
+)
+def memory_get_profile(
+    section: Optional[str] = None,
+    ctx: Context = None,
+) -> dict:
+    """Return the caller's profile document.
+
+    Args:
+        section: Optional section filter (identity, communication,
+            decision_style, interests, goals, general). Omit for all.
+
+    Returns:
+        {user_id, available, consent, updated_at, bullet_count,
+         sections: {section: {field: bullet}}, history, history_total,
+         markdown}. available=false (with a consent reason) means the
+        profile could not be read for this caller — say so, never
+        fabricate profile facts.
+    """
+    out = _post("/api/memory/profile", {}, ctx)
+    if not out.get("available"):
+        return out
+    if section:
+        want = str(section).strip().lower()
+        sections = out.get("sections") or {}
+        if want in sections:
+            out["sections"] = {want: sections[want]}
+            out["section_filter"] = want
+        else:
+            out["sections"] = {}
+            out["section_filter"] = want
+            out["note"] = f"no such section (known: {', '.join(sorted(sections))})"
+    return out
 
 
 # ---------------------------------------------------------------------------

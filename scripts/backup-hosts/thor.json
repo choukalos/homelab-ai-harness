@@ -1,6 +1,6 @@
 {
   "host_id": "thor",
-  "description": "Thor \u2014 AI homelab host (192.168.4.54). Single source of truth for what thor backs up to the shared NAS share (docs/backup-audit-2026-09-26.md v3).",
+  "description": "Thor — AI homelab host (192.168.4.54). Single source of truth for what thor backs up to the shared NAS share (docs/backup-audit-2026-09-26.md v3).",
   "env_file": "/home/chuck/homelab/.env",
   "nas": {
     "server": "lego.local",
@@ -164,6 +164,13 @@
       "user_env": "KANBAN_DB_USER",
       "password_env": "KANBAN_DB_PASS",
       "host_env": "MYSQL_DB_HOST"
+    },
+    {
+      "type": "tar",
+      "name": "user-model",
+      "sources": [
+        "/home/chuck/data/user-model"
+      ]
     }
   ]
 }

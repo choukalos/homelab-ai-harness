@@ -35,6 +35,24 @@ services:
       - MATRIX_IP=192.168.4.55
       - THOR_IP=192.168.4.54
       - TZ=America/Chicago
+      # M5 portal memory injection (memory_todo §4 Phase M5 / harness_todo
+      # P2-3): litellm callback that injects the caller's layered memory
+      # context for chat-class clients. INERT until ALL of: (1) this
+      # compose change is applied (recreate — the module must be mounted
+      # BEFORE the config references it, the 2026-12-04 incident class),
+      # (2) the callbacks entry is added via the proposed-config runbook
+      # (scripts/litellm-config-apply.sh), (3) MEMORY_INJECT_ENABLED=true
+      # with a populated identity map. Fail-closed: unknown identity / empty
+      # map / empty model allowlist -> no injection. Every fetch failure
+      # degrades to "no injection" — a memory outage can never break chat.
+      - MEMORY_INJECT_ENABLED=${MEMORY_INJECT_ENABLED:-false}
+      # "<litellm user_id>=<runner api key>,..." — server-validated
+      # identities only; secrets live in .env, never in this file.
+      - MEMORY_INJECT_IDENTITIES=${MEMORY_INJECT_IDENTITIES:-}
+      # Chat-class model allowlist (pi/coding models stay lean/skill-driven).
+      - MEMORY_INJECT_MODELS=${MEMORY_INJECT_MODELS:-}
+      - MEMORY_INJECT_BUDGET=${MEMORY_INJECT_BUDGET:-4000}
+      - MEMORY_SERVICE_URL=${MEMORY_SERVICE_URL:-http://skill-runner:8091}
     networks:
       - ai-net
     ports:
@@ -48,6 +66,13 @@ services:
       # config dir (/app) — the file must be mounted here or proxy startup
       # dies with ModuleNotFoundError (config incident 2026-12-04).
       - ../litellm/homelab_guardrails.py:/app/homelab_guardrails.py:ro
+      # M5 memory-injection callback module (memory_todo Phase M5): the
+      # config callbacks entry homelab_memory_inject.memory_inject resolves
+      # against the config dir (/app) — same mount-before-reference rule as
+      # the guardrails module above (2026-12-04 incident class). Apply =
+      # force recreate via scripts/litellm-config-apply.sh (Chuck, explicit
+      # ask only).
+      - ../litellm/homelab_memory_inject.py:/app/homelab_memory_inject.py:ro
       - /home/chuck/data/litellm:/app/data
       - ../mcp:/home/chuck/homelab/mcp
     extra_hosts:

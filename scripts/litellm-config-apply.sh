@@ -11,10 +11,10 @@
 #   2. Snapshot  — current live config -> litellm/backups/ (this change's
 #                  rollback source).
 #   3. Pre-validate — proposed config parses as YAML; if it references the
-#                  homelab_guardrails callback, the module must import in
-#                  the running container AND the .py mount must exist
-#                  (the 2026-12-04 incident was exactly this: missing mount
-#                  -> ModuleNotFoundError at startup).
+#                  homelab_guardrails or homelab_memory_inject callback,
+#                  the module must import in the running container AND the
+#                  .py mount must exist (the 2026-12-04 incident was exactly
+#                  this: missing mount -> ModuleNotFoundError at startup).
 #   4. Swap      — atomic (tmp + rename, same directory) copy proposed ->
 #                  live.
 #   5. Recreate   — docker compose up -d --force-recreate litellm. A plain
@@ -98,6 +98,19 @@ print(f'  ok: {type(hg.cf_guard).__name__} (max_images={hg.MAX_IMAGES}, max_byte
   docker inspect "$CONTAINER" --format '{{json .Mounts}}' | grep -q '/app/homelab_guardrails.py' \
     || die "homelab_guardrails.py is not mounted in the running container — STOP (2026-12-04 incident class)"
   log "validate: guardrail module + mount ok"
+fi
+
+if grep -q 'homelab_memory_inject' "$PROPOSED"; then
+  log "validate: memory-inject module import in container (same incident class)..."
+  docker exec "$CONTAINER" python3 -c "
+import sys; sys.path.insert(0, '/app')
+import homelab_memory_inject as mi
+assert hasattr(mi, 'memory_inject'), 'memory_inject instance missing'
+print(f'  ok: {type(mi.memory_inject).__name__}')
+" || die "homelab_memory_inject does not import in the container — STOP (2026-12-04 incident class)"
+  docker inspect "$CONTAINER" --format '{{json .Mounts}}' | grep -q '/app/homelab_memory_inject.py' \
+    || die "homelab_memory_inject.py is not mounted in the running container — STOP (2026-12-04 incident class)"
+  log "validate: memory-inject module + mount ok"
 fi
 
 # --- 3b. Context sync — refresh model_info from upstream max_model_len --------

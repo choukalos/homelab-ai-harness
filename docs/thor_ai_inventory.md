@@ -41,7 +41,10 @@
   **in-process long-term memory** (Mem0 OSS → Qdrant `mem0_memories`, identity
   map, retrieval/writeback, admin REST + CLI, `/metrics`) — see
   `docs/memory/IMPLEMENTATION_STATE.md` (Phases 0–9 complete 2026-08-28;
-  current state 2026-10-21 — retrieval quality, mcp_memory, cold-start flag). Admin endpoints use the `X-Api-Key` header.
+  current state 2026-10-21 — retrieval quality, mcp_memory, cold-start flag;
+  memory-plan M1–M3 landed 2026-12-12 — record layer, dreamer write
+  passes, profile pipeline incl. `memory_get_profile` MCP tool +
+  `/api/memory/profile` endpoints). Admin endpoints use the `X-Api-Key` header.
 - **LiteLLM:** 6 live aliases (2026-11-26) — `matrix-coder` (+
   router-level fallback → `studio-inkling-mini` via `router_settings.fallbacks`,
   2026-11-26 — the per-entry `fallbacks:` idiom bypasses the router and 500s

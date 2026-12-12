@@ -1,6 +1,6 @@
 name: memory_dreamer
-version: "0.1"
-description: "Nightly dreaming gap-analysis pass (memory_todo M2/M3) — reads the target user's memories through the existing memory interface, flags gap / duplication / staleness findings, persists a private JSON + markdown artifact, and auto-learns the user's profile (delta-only, provenance + revertible, Q13). Never mutates memory, harness, or behavior."
+version: "0.2"
+description: "Nightly dreaming pass (memory_todo M2/M3) — reads the target user's memories through the existing memory interface, flags gap / duplication / staleness findings, executes the M2 write passes within the P1-4 autonomy ladder (Option C hybrid pattern synthesis, episodic summaries Q2-A, dedupe MERGE + Q7 confidence-decay writes, weekly contradiction/supersede-repair), persists private JSON + markdown artifacts, auto-learns the user's profile (delta-only, Q13), and routes harness-flavored findings propose-only through proposals/. Never mutates harness or behavior."
 inputs:
   - name: user
     type: string
@@ -11,8 +11,29 @@ inputs:
     required: false
     default: true
     description: "Write the JSON + markdown artifacts (false = dry-run, report only)."
+  - name: mode
+    type: string
+    required: false
+    default: dream
+    description: "'dream' = the nightly gap-analysis pass; 'seed' = the M3 profile seed bootstrap (idempotent auto-learn pass for the family keys; params.users overrides the default family list)."
+  - name: users
+    type: string
+    required: false
+    description: "mode=seed only: comma-separated family keys to seed (default: MEMORY_DREAMER_FAMILY_KEYS, else chuck,dylan). Non-family keys are refused."
 config:
   artifact_dir: /home/chuck/data/media/homelab_reports/memory_dreamer
+  # Autonomy ladder (P1-4) — tier declared per operation (memory_todo M2):
+  #   A (automatic): episodic summary writes, dedupe merges, decay/expiry,
+  #     supersede-chain repairs — always logged with evidence + revert path.
+  #   B (auto + digest-flagged): inferred-preference synthesis writes
+  #     (origin=inferred, confidence 0.3-0.5 cap 0.9).
+  #   C (nothing): harness/behavior changes — propose-only via proposals/,
+  #     never applied here.
+  autonomy_tiers:
+    "A": [episodic_summary_write, dedupe_merge, confidence_decay, supersede_repair]
+    "B": [inferred_preference_write]
+    "C": []
+  prompts_dir: /app/skills/memory_dreamer/prompts
 tools: []
 approval_gates: []
 channels: [cli, scheduler]

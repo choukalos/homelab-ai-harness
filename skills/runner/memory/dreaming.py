@@ -10,7 +10,17 @@ on top of mem0/Qdrant — no new service, no forked store):
   consolidate      existing write-time dedupe/supersede (policy +
                    interface) — reused. The dream pass adds store-wide
                    DUPLICATE DETECTION (flag-only; merges are a later
-                   phase per the autonomy ladder).
+                   phase per the autonomy ladder). Tuned 2026-12-12
+                   (TODO 1): the first live run on a 200-memory corpus
+                   produced 2038 duplication findings — one lesson's
+                   explicit supersede wording (or an empty event key)
+                   matched against EVERYTHING. Fixes: the stem/restatement
+                   signals now REQUIRE content similarity (jaccard >=
+                   dup_threshold) on top of the policy match; pairs per
+                   stem cluster are capped; and a findings-count sanity
+                   ceiling truncates + ranks overflow. Findings stay
+                   flag-only — candidate merges are recorded, never
+                   executed here.
   dream            ``run_dream_pass`` — the gap-analysis pass. Pure
                    DATA-ARTIFACT output: findings of type
                    gap / duplication / staleness / consent-denied,
@@ -84,6 +94,20 @@ class DreamConfig:
     staleness_flag_days: int = 90
     dup_threshold: float = 0.85
     max_memories: int = 200
+    # TODO 1 (2026-12-12) dedupe tuning — signal, not noise:
+    # stem/restatement signals REQUIRE jaccard content similarity >=
+    # stem_similarity_floor in addition to the policy match (an exact
+    # stem match trivially passes; the explicit-supersede-wording and
+    # empty-event-key arms of policy.is_supersede/snapshot_is_restatement
+    # no longer match everything).
+    stem_similarity_floor: float = 0.5
+    # Max duplicate-pair findings emitted per stem cluster (same normalized
+    # stem) — a 6-row lesson variant only needs ~5 edges.
+    max_pairs_per_stem: int = 5
+    # Sanity ceiling on duplication findings per pass: rank overflow by
+    # similarity (best candidates kept) and emit ONE truncation summary
+    # finding instead of thousands.
+    max_dup_findings: int = 200
 
     @classmethod
     def from_env(cls) -> "DreamConfig":
@@ -103,6 +127,9 @@ class DreamConfig:
             staleness_flag_days=_i("MEMORY_STALENESS_FLAG_DAYS", 90),
             dup_threshold=_f("MEMORY_DREAMER_DUP_THRESHOLD", 0.85),
             max_memories=_i("MEMORY_DREAMER_MAX_MEMORIES", 200),
+            stem_similarity_floor=_f("MEMORY_DREAMER_STEM_SIM_FLOOR", 0.5),
+            max_pairs_per_stem=_i("MEMORY_DREAMER_MAX_PAIRS_PER_STEM", 5),
+            max_dup_findings=_i("MEMORY_DREAMER_MAX_DUP_FINDINGS", 200),
         )
 
 
@@ -213,11 +240,27 @@ def _pass_duplication(report: DreamReport, memories: List[dict],
     deterministic stand-in for embedding similarity (the dreamer runs
     without the embedding endpoint; a flagged pair is evidence for a
     human/LLM merge decision in a later phase, never an auto-merge).
+
+    Tuning (TODO 1, 2026-12-12 — live baseline: 2038 findings on a
+    200-memory corpus, one stem matched against everything):
+      - stem/restatement signals require content similarity (jaccard >=
+        cfg.stem_similarity_floor) BEYOND the policy match, so the
+        explicit-wording / empty-event-key arms no longer explode;
+      - pairs per stem cluster capped at cfg.max_pairs_per_stem;
+      - duplication findings truncated at cfg.max_dup_findings (ranked
+        by similarity; a single truncation-summary finding replaces
+        the overflow).
+    Still FLAG ONLY: candidate merges are findings, never executed.
     """
     n = len(memories)
     if n < 2:
         return
+    floor = getattr(cfg, "stem_similarity_floor", 0.5)
+    cap = max(1, int(getattr(cfg, "max_pairs_per_stem", 5) or 5))
+    ceiling = max(1, int(getattr(cfg, "max_dup_findings", 200) or 200))
     normed = [(m, _norm_text(str(m.get("text") or ""))) for m in memories]
+    pairs: List[dict] = []
+    per_stem: Dict[str, int] = {}
     for i in range(n):
         mi, ti = normed[i]
         if not ti:
@@ -226,25 +269,95 @@ def _pass_duplication(report: DreamReport, memories: List[dict],
             mj, tj = normed[j]
             if not tj:
                 continue
-            pair = _duplicate_evidence(ti, tj, mi, mj, cfg.dup_threshold)
-            if pair is not None:
-                # supersede-stem / snapshot-restatement signals mean the
-                # write-time dedupe GUARD missed a pair -> harness flavor
-                # (propose-only). Pure token-overlap is statistical — a
-                # later-phase merge DECISION input, not a harness gap.
-                harness = bool(pair.get("harness_implication"))
-                finding = {
-                    "type": FINDING_DUPLICATION,
-                    "detail": pair["detail"],
-                    "evidence": [str(mi.get("id") or ""), str(mj.get("id") or "")],
-                    "scope": str(mi.get("source") or "private"),
-                    "similarity": pair["similarity"],
-                    "signal": pair["signal"],
-                    "propose_only": harness,
-                }
-                if harness:
-                    finding["harness_implication"] = pair["harness_implication"]
-                report.findings.append(finding)
+            stem = _stem_key(ti, tj)
+            if stem is not None:
+                # Cluster cap — applied BEFORE signal classification so a
+                # same-stem pair that ALSO clears the token-overlap
+                # threshold cannot bypass the cap via its overlap signal.
+                # One lesson variant only needs a handful of edges; beyond
+                # that the stem match is the signal and the pair list is
+                # noise.
+                used = per_stem.get(stem, 0)
+                if used >= cap:
+                    continue
+                per_stem[stem] = used + 1
+            pair = _duplicate_evidence(
+                ti, tj, mi, mj, cfg.dup_threshold, floor)
+            if pair is None:
+                continue
+            pair["_mi"], pair["_mj"] = mi, mj
+            pairs.append(pair)
+    # Sanity ceiling: keep the most-similar candidates, record one
+    # truncation summary instead of emitting the overflow.
+    emitted = pairs
+    truncated = 0
+    if len(pairs) > ceiling:
+        ranked = sorted(pairs, key=lambda p: -float(p.get("similarity") or 0.0))
+        emitted, truncated = ranked[:ceiling], len(pairs) - ceiling
+    for pair in emitted:
+        mi, mj = pair.pop("_mi"), pair.pop("_mj")
+        # supersede-stem / snapshot-restatement signals mean the
+        # write-time dedupe GUARD missed a pair -> harness flavor
+        # (propose-only). Pure token-overlap is statistical — a
+        # later-phase merge DECISION input, not a harness gap.
+        harness = bool(pair.get("harness_implication"))
+        finding = {
+            "type": FINDING_DUPLICATION,
+            "detail": pair["detail"],
+            "evidence": [str(mi.get("id") or ""), str(mj.get("id") or "")],
+            "scope": str(mi.get("source") or "private"),
+            "similarity": pair["similarity"],
+            "signal": pair["signal"],
+            "propose_only": harness,
+        }
+        if harness:
+            finding["harness_implication"] = pair["harness_implication"]
+        report.findings.append(finding)
+    if truncated:
+        report.findings.append({
+            "type": FINDING_DUPLICATION,
+            "detail": (
+                f"duplication findings truncated: {truncated} lower-"
+                f"similarity candidate pair(s) omitted (sanity ceiling "
+                f"{ceiling} — the artifact is signal, not noise; raise "
+                f"MEMORY_DREAMER_MAX_DUP_FINDINGS to see more)"
+            ),
+            "evidence": [],
+            "scope": "private",
+            "signal": "truncation_summary",
+            "propose_only": False,
+        })
+
+
+def _stem_key(ti: str, tj: str) -> Optional[str]:
+    """Cluster key for stem-family pairs (None for pure overlap pairs).
+
+    A pair belongs to the same stem cluster when the write-time dedupe
+    would treat it as the same lesson/fact (the policy arms):
+      - the normalized stems are textually equal (the is_supersede
+        stem arm) — the cluster key is the normalized stem;
+      - the policy event keys match (the snapshot-restatement arm) —
+        the cluster key is the event key.
+
+    Used to cap pairs per stem cluster so one lesson variant cannot
+    emit O(n) edges — the 2038-finding live failure mode.
+    """
+    if ti == tj:
+        return "stem:" + ti
+    try:
+        if _policy.lesson_date(ti) and _policy.lesson_date(tj):
+            if _policy._normalize_stem(
+                    _policy.lesson_stem(ti)) == _policy._normalize_stem(
+                    _policy.lesson_stem(tj)):
+                return "stem:" + _policy._normalize_stem(
+                    _policy.lesson_stem(ti))
+        ki = _policy.event_key(ti)
+        kj = _policy.event_key(tj)
+        if ki is not None and ki == kj:
+            return "key:" + repr(ki)
+    except Exception:  # noqa: BLE001 - clustering is best-effort
+        pass
+    return None
 
 
 def _token_set(text: str) -> set:
@@ -252,20 +365,38 @@ def _token_set(text: str) -> set:
 
 
 def _duplicate_evidence(ti: str, tj: str, mi: dict, mj: dict,
-                        threshold: float) -> Optional[dict]:
+                        threshold: float, stem_floor: float = 0.5) -> Optional[dict]:
     """Deterministic duplicate signals between two normalized texts.
 
     Returns {detail, similarity, signal} when the pair looks duplicated:
       - policy.is_supersede (same lesson stem, newer date / explicit
-        supersede wording) — the write-time dedupe's own signal;
-      - policy.snapshot_is_restatement (same event key, no new detail);
+        supersede wording) — the write-time dedupe's own signal — but
+        ONLY when content similarity (jaccard) also clears
+        ``stem_floor`` (TODO 1 tuning: the explicit-supersede-wording
+        arm of is_supersede fires on ONE phrase and, unbounded, matched
+        every fact in the corpus);
+      - policy.snapshot_is_restatement (same event key, no new detail),
+        same jaccard floor gate — the ("", action) event key fires on
+        ANY action-verb text pair ("failed" vs "fixed" both actions),
+        so the key match alone is not evidence of duplication;
       - jaccard token overlap >= threshold (0.85 default — same knob as
         MEMORY_DEDUPE_THRESHOLD).
+
+    ``similarity`` for stem/restatement signals is the MEASURED jaccard
+    (no longer a hardcoded 1.0 — the ranking input for the ceiling).
     """
-    if _policy.is_supersede(str(mi.get("text") or ""), str(mj.get("text") or "")) \
-            or _policy.is_supersede(str(mj.get("text") or ""), str(mi.get("text") or "")):
-        return {"detail": "supersede-stem pair still both stored (write-time dedupe missed it)",
-                "similarity": 1.0, "signal": "supersede_stem",
+    ti_raw = str(mi.get("text") or "")
+    tj_raw = str(mj.get("text") or "")
+    a, b = _token_set(ti), _token_set(tj)
+    if not a or not b:
+        return None
+    jac = len(a & b) / float(len(a | b))
+    if _policy.is_supersede(ti_raw, tj_raw) or _policy.is_supersede(tj_raw, ti_raw):
+        if jac >= stem_floor:
+            return {"detail": (
+                "supersede-stem pair still both stored (write-time dedupe "
+                f"missed it; content similarity {jac:.2f} >= {stem_floor:.2f})"),
+                "similarity": round(jac, 3), "signal": "supersede_stem",
                 # Harness flavor: the write-time dedupe GUARD (policy.py)
                 # missed a pair it should catch -> a detection-logic review
                 # is a behavior change -> propose-only (TODO 4).
@@ -274,19 +405,20 @@ def _duplicate_evidence(ti: str, tj: str, mi: dict, mj: dict,
                     "a stored pair — review the dedupe policy; any change is "
                     "propose-only via proposals/"
                 )}
-    if _policy.snapshot_is_restatement(str(mi.get("text") or ""), str(mj.get("text") or "")) \
-            or _policy.snapshot_is_restatement(str(mj.get("text") or ""), str(mi.get("text") or "")):
-        return {"detail": "same event restated without new detail",
-                "similarity": 1.0, "signal": "snapshot_restatement",
+        return None
+    if _policy.snapshot_is_restatement(ti_raw, tj_raw) \
+            or _policy.snapshot_is_restatement(tj_raw, ti_raw):
+        if jac >= stem_floor:
+            return {"detail": (
+                "same event restated without new detail "
+                f"(content similarity {jac:.2f} >= {stem_floor:.2f})"),
+                "similarity": round(jac, 3), "signal": "snapshot_restatement",
                 "harness_implication": (
                     "write-time dedupe detection (policy.snapshot_is_restatement) "
                     "missed a stored restatement — review the dedupe policy; "
                     "any change is propose-only via proposals/"
                 )}
-    a, b = _token_set(ti), _token_set(tj)
-    if not a or not b:
         return None
-    jac = len(a & b) / float(len(a | b))
     if jac >= threshold:
         return {"detail": f"token overlap {jac:.2f} >= {threshold:.2f}",
                 "similarity": round(jac, 3), "signal": "token_overlap"}

@@ -1,3 +1,23 @@
+# PROPOSED 2026-12-12 — long-term memory injection callback (memory_todo
+# §4 Phase M5 / harness_todo P2-3 / G12). Delta vs live config.yml:
+# + homelab_memory_inject.memory_inject in litellm_settings.callbacks.
+# The module (litellm/homelab_memory_inject.py) is file-mounted by
+# compose.ai-core.yml (/app/homelab_memory_inject.py, ro) and was
+# import-verified in the running container 2026-12-12; the apply script
+# pre-validates import + mount before the swap (2026-12-04 incident
+# class). The hook is INERT until .env sets MEMORY_INJECT_ENABLED=true
+# + MEMORY_INJECT_IDENTITIES + MEMORY_INJECT_MODELS (fail-closed on
+# every unknown — a memory outage can never break chat).
+# NOTE: this file was REGENERATED from live config.yml on 2026-12-12 —
+# the previous proposed file was STALE (it predated the F-1
+# extra_headers fix 23c562b and would have rolled back
+# caller-Authorization forwarding on all 17 mcp_servers). Rule:
+# regenerate proposed from live before every apply; the diff must show
+# only intended deltas.
+# Apply: scripts/litellm-config-apply.sh — force-recreate severs active
+# proxy sessions (pi, mcp_vision, agents): run in an idle window, on
+# explicit ask only.
+#
 # PROPOSED 2026-12-05 (2nd) — reasoning_effort normalization guard
 # (proposals/2026-12-05-tier1-litellm-reasoning-effort-normalize.md).
 # Delta vs the live config: + homelab_guardrails.reasoning_guard in
@@ -226,6 +246,17 @@ litellm_settings:
     # OMLX/Ollama backends untouched. Unit-tested (31 tests in
     # tests/test_homelab_guardrails.py).
     - homelab_guardrails.reasoning_guard
+    # Long-term memory injection (2026-12-12, memory_todo M5/G12): for
+    # enrolled chat clients, prepends the caller's layered
+    # <long_term_memory> block (profile + project + relevant memories,
+    # token-budgeted) fetched from skill-runner POST /api/memory/context.
+    # Augments, never rejects. INERT unless MEMORY_INJECT_ENABLED=true
+    # AND the model is in MEMORY_INJECT_MODELS AND the caller identity
+    # (end_user_id/user_id) maps via MEMORY_INJECT_IDENTITIES. Unit-
+    # tested (23 tests, tests/test_homelab_memory_inject.py); mount +
+    # import verified in-container 2026-12-12. Names the INSTANCE
+    # (memory_inject), not the class.
+    - homelab_memory_inject.memory_inject
   require_auth_for_metrics_endpoint: false
 
 router_settings:

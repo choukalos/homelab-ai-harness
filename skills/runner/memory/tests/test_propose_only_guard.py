@@ -339,6 +339,7 @@ def test_skill_wiring():
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)
         env["MEMORY_DREAMER_PROPOSALS_DIR"] = str(tmp / "proposals")
+        env["MEMORY_DREAMER_ARTIFACT_DIR"] = str(tmp / "artifacts")
         skill_path = Path(REPO_ROOT) / "skills" / "memory_dreamer" / "skill.py"
         spec = importlib.util.spec_from_file_location("memory_dreamer_skill", skill_path)
         mod = importlib.util.module_from_spec(spec)
@@ -410,6 +411,7 @@ PIPELINE_MODULES = (
     Path(RUNNER_ROOT) / "memory" / "profile.py",
     Path(RUNNER_ROOT) / "memory" / "consent.py",
     Path(RUNNER_ROOT) / "memory" / "proposal_bridge.py",
+    Path(RUNNER_ROOT) / "memory" / "synthesis.py",
     Path(REPO_ROOT) / "skills" / "memory_dreamer" / "skill.py",
 )
 

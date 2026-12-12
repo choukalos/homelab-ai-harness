@@ -141,10 +141,34 @@ services:
       # M2 dreaming gap-analysis (memory_todo.md Phase M2 / TODO 1):
       # read-only dream pass; artifacts are private data, never behavior.
       - MEMORY_DREAMER_ENABLED=${MEMORY_DREAMER_ENABLED:-true}
+      # M1 structured record layer (memory_todo §4 Phase M1): the
+      # memory_records sync in the homelab MySQL (non-fatal; the vector
+      # store is unaffected). Apply = container recreate (Chuck).
+      - MEMORY_RECORDS_ENABLED=${MEMORY_RECORDS_ENABLED:-true}
       - MEMORY_STALENESS_FLAG_DAYS=${MEMORY_STALENESS_FLAG_DAYS:-90}
       - MEMORY_DREAMER_DUP_THRESHOLD=${MEMORY_DREAMER_DUP_THRESHOLD:-0.85}
+      - MEMORY_DREAMER_STEM_SIM_FLOOR=${MEMORY_DREAMER_STEM_SIM_FLOOR:-0.5}
+      - MEMORY_DREAMER_MAX_PAIRS_PER_STEM=${MEMORY_DREAMER_MAX_PAIRS_PER_STEM:-5}
+      - MEMORY_DREAMER_MAX_DUP_FINDINGS=${MEMORY_DREAMER_MAX_DUP_FINDINGS:-200}
       - MEMORY_DREAMER_MAX_MEMORIES=${MEMORY_DREAMER_MAX_MEMORIES:-200}
       - MEMORY_DREAMER_ARTIFACT_DIR=${MEMORY_DREAMER_ARTIFACT_DIR:-/home/chuck/data/media/homelab_reports/memory_dreamer}
+      # M2 dreamer WRITE passes (Phase M2 completion, Option C + Q2/Q7):
+      # Tier A/B writes within the P1-4 autonomy ladder. Family keys only
+      # (chuck,dylan; agent/service excluded, guests deferred to M6).
+      # Apply = container recreate (Chuck's manual Step B).
+      - MEMORY_DREAMER_SYNTHESIS_ENABLED=${MEMORY_DREAMER_SYNTHESIS_ENABLED:-true}
+      - MEMORY_DREAMER_EPISODIC_ENABLED=${MEMORY_DREAMER_EPISODIC_ENABLED:-true}
+      - MEMORY_DREAMER_MERGE_ENABLED=${MEMORY_DREAMER_MERGE_ENABLED:-true}
+      - MEMORY_DREAMER_MIN_OBSERVATIONS=${MEMORY_DREAMER_MIN_OBSERVATIONS:-2}
+      - MEMORY_DREAMER_INIT_CONFIDENCE=${MEMORY_DREAMER_INIT_CONFIDENCE:-0.4}
+      - MEMORY_DREAMER_CONFIDENCE_STEP=${MEMORY_DREAMER_CONFIDENCE_STEP:-0.1}
+      - MEMORY_DREAMER_CONFIDENCE_CAP=${MEMORY_DREAMER_CONFIDENCE_CAP:-0.9}
+      - MEMORY_DREAMER_DECAY_FLAG_DAYS=${MEMORY_DREAMER_DECAY_FLAG_DAYS:-60}
+      - MEMORY_DREAMER_DECAY_EXPIRE_DAYS=${MEMORY_DREAMER_DECAY_EXPIRE_DAYS:-120}
+      - MEMORY_DREAMER_MAX_MERGES=${MEMORY_DREAMER_MAX_MERGES:-10}
+      - MEMORY_DREAMER_MAX_WRITES=${MEMORY_DREAMER_MAX_WRITES:-10}
+      - MEMORY_DREAMER_FAMILY_KEYS=${MEMORY_DREAMER_FAMILY_KEYS:-chuck,dylan}
+      - MEMORY_DREAMER_PROMPTS_DIR=${MEMORY_DREAMER_PROMPTS_DIR:-/app/skills/memory_dreamer/prompts}
       # TODO 4 — propose-only bridge: harness-flavored dream findings
       # become OPEN proposal records in proposals/ (never applied).
       - MEMORY_DREAMER_PROPOSALS_ENABLED=${MEMORY_DREAMER_PROPOSALS_ENABLED:-true}

@@ -97,17 +97,32 @@ def delete(memory_id: str) -> bool:
     return _interface.delete_memory(memory_id)
 
 
-def delete_user(user_id: str) -> int:
-    """Delete ALL private memories for a user (admin).
+def unwind_user(user_id: str) -> Dict[str, int]:
+    """Clean-unwind ALL of a user's private data (admin).
 
-    Bypasses the ``_valid_user`` gate. Returns the count deleted
-    (best-effort; 0 on error/timeout).
+    M6 guest gate ("clean unwind on revoke"): three independent,
+    best-effort stores — a failure in one must NOT skip the others:
+      1. mem0 memories (private scope only; ``delete_all``),
+      2. records-layer rows — tombstoned via ``mark_user_deleted``
+         (incl. type=episodic summaries; records.py swallows DB errors
+         itself, double-guarded here),
+      3. profile files (``{uid}.json`` + ``{uid}.md`` under
+         MEMORY_PROFILE_DIR).
+
+    Returns ``{"mem0": n, "records_tombstoned": n, "profile_files": n}``
+    (-1 = records tombstone did not happen / layer unavailable; 0 =
+    nothing found or the step failed). Bypasses the ``_valid_user`` gate.
     """
     cfg = load_config()
     if not cfg.enabled or not user_id:
-        return 0
-    client = _get_client()
+        return {"mem0": 0, "records_tombstoned": -1, "profile_files": 0}
+    result = {"mem0": 0, "records_tombstoned": -1, "profile_files": 0}
+
+    # 1. mem0 memories (private scope — household excluded; see
+    #    interface.delete_user_memories for the over-count note).
     try:
+        client = _get_client()
+
         def _count_op():
             return client._ensure_client().get_all(
                 filters={"user_id": user_id}, top_k=1000
@@ -119,11 +134,51 @@ def delete_user(user_id: str) -> int:
             client._ensure_client().delete_all(user_id=user_id)
         client._with_timeout(_delete_all_op, timeout_s=cfg.admin_timeout_s)
         _metrics.get_metrics().set_user_count(user_id, 0)
-        return count
+        result["mem0"] = count
     except Exception as e:  # noqa: BLE001 - degrade
-        logger.warning("admin delete_user failed for %s: %s", user_id, e)
+        logger.warning("admin unwind: mem0 failed for %s: %s", user_id, e)
         _metrics.get_metrics().record_error("delete_user")
-        return 0
+
+    # 2. records-layer rows (tombstone; covers episodic summaries — they
+    #    are records with type=episodic).
+    try:
+        from . import records as _records
+        if _records.available():
+            result["records_tombstoned"] = _records.mark_user_deleted(user_id)
+    except Exception as e:  # noqa: BLE001 - degrade
+        logger.warning("admin unwind: records tombstone failed for %s: %s",
+                       user_id, e)
+
+    # 3. profile files, if any (same uid-sanitization as the write path).
+    try:
+        from . import profile as _profile
+        for p in _profile.profile_paths(user_id).values():
+            try:
+                p.unlink()
+                result["profile_files"] += 1
+            except FileNotFoundError:
+                pass
+    except Exception as e:  # noqa: BLE001 - degrade
+        logger.warning("admin unwind: profile removal failed for %s: %s",
+                       user_id, e)
+
+    logger.info(
+        "admin unwind %s: mem0=%d records_tombstoned=%d profile_files=%d",
+        user_id, result["mem0"], result["records_tombstoned"],
+        result["profile_files"],
+    )
+    return result
+
+
+def delete_user(user_id: str) -> int:
+    """Delete ALL private memories for a user (admin).
+
+    Backward-compatible wrapper over :func:`unwind_user` returning the
+    mem0 count (best-effort; 0 on error/timeout). The full clean unwind
+    (mem0 + records tombstone + profile files) happens inside
+    ``unwind_user`` — M6 guest gate. Bypasses the ``_valid_user`` gate.
+    """
+    return unwind_user(user_id)["mem0"]
 
 
 def seed_space(

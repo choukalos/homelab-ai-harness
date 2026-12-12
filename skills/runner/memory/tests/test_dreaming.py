@@ -54,6 +54,8 @@ ENV_KEYS = (
     "MEMORY_USER_KEYS", "MEMORY_HOUSEHOLD_ENABLED",
     "MEMORY_STALENESS_FLAG_DAYS", "MEMORY_DREAMER_DUP_THRESHOLD",
     "MEMORY_DREAMER_MAX_MEMORIES",
+    "MEMORY_DREAMER_STEM_SIM_FLOOR", "MEMORY_DREAMER_MAX_PAIRS_PER_STEM",
+    "MEMORY_DREAMER_MAX_DUP_FINDINGS",
 )
 
 
@@ -302,6 +304,137 @@ def test_staleness_boundary():
 
 
 # ── Artifact persistence ─────────────────────────────────────────────
+# ── Dedupe tuning (TODO 1 — 2026-12-12: 2038-finding live baseline) ──
+def _dup_findings(rep):
+    return [f for f in rep.findings if f["type"] == dreaming.FINDING_DUPLICATION]
+
+
+def test_dedupe_similarity_gate():
+    print("dream pass: dedupe tuning — similarity gate on stem signals:")
+    now = datetime(2026, 12, 12, 3, 0, tzinfo=timezone.utc)
+    # is_supersede's explicit-wording arm fires on ONE phrase ("supersedes
+    # the earlier ..."); unbounded it matched every fact in the corpus.
+    # With the content-similarity floor these unrelated pairs must NOT be
+    # flagged as supersede_stem.
+    memories = [
+        _mem("m1", "Lesson (2026-11-01): backup job failed twice -> "
+                    "supersedes the earlier retry guidance, tighten guard "
+                    "and extend the retry window on the storage node",
+             days_old=30, now=now),
+        _mem("m2", "User prefers executive-summary-first deliverables "
+                    "in all written reports", days_old=5, now=now),
+        _mem("m3", "User drives a gray Ford F-150 and parks it near the "
+                    "side gate on cold mornings", days_old=5, now=now),
+        _mem("m4", "Lesson (2026-12-01): backup job failed twice -> "
+                    "tighten guard and extend the retry window on the "
+                    "storage node", days_old=1, now=now),
+    ]
+    with _env_patch(_consent_env()):
+        rep = dreaming.run_dream_pass(
+            "chuck", lister=_lister(memories),
+            cfg=dreaming.DreamConfig(), persist=False, now=now,
+        )
+    dups = _dup_findings(rep)
+    stem_pairs = {tuple(f["evidence"]) for f in dups
+                  if f.get("signal") == "supersede_stem"}
+    check("unrelated facts NOT flagged by supersede wording alone",
+          ("m1", "m2") not in stem_pairs and ("m1", "m3") not in stem_pairs
+          and ("m2", "m3") not in stem_pairs, str(stem_pairs))
+    check("genuine same-stem pair still flagged (m1,m4)",
+          ("m1", "m4") in stem_pairs or ("m4", "m1") in stem_pairs,
+          str(stem_pairs))
+    check("stem findings carry MEASURED similarity (not hardcoded 1.0)",
+          all(0.0 < f["similarity"] <= 1.0 for f in dups))
+
+
+def test_dedupe_restatement_gate():
+    print("dream pass: dedupe tuning — restatement gate (empty event key):")
+    now = datetime(2026, 12, 12, 3, 0, tzinfo=timezone.utc)
+    # snapshot_is_restatement's ("", action) key fires on ANY two texts
+    # sharing an action verb ("failed"/"fixed") with no component or
+    # date — unrelated pairs must NOT be flagged.
+    memories = [
+        _mem("m1", "the deploy failed overnight and rolled back",
+             days_old=2, now=now),
+        _mem("m2", "user fixed the sink leak with a new washer",
+             days_old=2, now=now),
+        _mem("m3", "the backup job failed again and rolled back cleanly",
+             days_old=2, now=now),
+    ]
+    with _env_patch(_consent_env()):
+        rep = dreaming.run_dream_pass(
+            "chuck", lister=_lister(memories),
+            cfg=dreaming.DreamConfig(), persist=False, now=now,
+        )
+    restatement_pairs = {tuple(f["evidence"])
+                         for f in _dup_findings(rep)
+                         if f.get("signal") == "snapshot_restatement"}
+    check("unrelated action-verb pair NOT flagged as restatement",
+          not any(set(p) <= {"m1", "m2"} or set(p) <= {"m2", "m3"}
+                  for p in restatement_pairs), str(restatement_pairs))
+
+
+def test_dedupe_stem_cap():
+    print("dream pass: dedupe tuning — per-stem pair cap:")
+    now = datetime(2026, 12, 12, 3, 0, tzinfo=timezone.utc)
+    stem = "Lesson (2026-12-{:02d}): nightly sync ran long -> raise timeout"
+    memories = [_mem(f"m{i:02d}", stem.format(i), days_old=i, now=now)
+                for i in range(1, 9)]  # 8 same-stem lessons -> 28 pairs raw
+    with _env_patch(_consent_env()):
+        rep = dreaming.run_dream_pass(
+            "chuck", lister=_lister(memories),
+            cfg=dreaming.DreamConfig(max_pairs_per_stem=3),
+            persist=False, now=now,
+        )
+    stem_dups = [f for f in _dup_findings(rep)
+                 if f.get("signal") in ("supersede_stem",
+                                        "snapshot_restatement")]
+    check("pairs per stem cluster capped at 3 (raw would be 28)",
+          len(stem_dups) == 3, str(len(stem_dups)))
+
+
+def test_dedupe_sanity_ceiling():
+    print("dream pass: dedupe tuning — findings-count sanity ceiling:")
+    now = datetime(2026, 12, 12, 3, 0, tzinfo=timezone.utc)
+    stem = "Lesson (2026-12-{:02d}): nightly sync ran long -> raise timeout"
+    memories = [_mem(f"m{i:02d}", stem.format(i), days_old=i, now=now)
+                for i in range(1, 11)]  # 10 same-stem -> 45 pairs raw
+    with _env_patch(_consent_env()):
+        rep = dreaming.run_dream_pass(
+            "chuck", lister=_lister(memories),
+            cfg=dreaming.DreamConfig(max_pairs_per_stem=50,
+                                     max_dup_findings=10),
+            persist=False, now=now,
+        )
+    dups = _dup_findings(rep)
+    real = [f for f in dups if f.get("signal") != "truncation_summary"]
+    check("duplication findings truncated at ceiling", len(real) == 10,
+          str(len(real)))
+    check("truncation summary finding emitted",
+          any(f.get("signal") == "truncation_summary" for f in dups))
+    trun = [f for f in dups if f.get("signal") == "truncation_summary"]
+    check("summary reports the omitted count",
+          trun and "35" in trun[0]["detail"],
+          trun[0]["detail"] if trun else "")
+    check("kept findings are the highest-similarity ones",
+          all(f["similarity"] >= real[-1]["similarity"] for f in real))
+
+
+def test_dedupe_env_knobs():
+    print("dream pass: dedupe tuning — env knobs:")
+    saved = _env_guard()
+    os.environ["MEMORY_DREAMER_STEM_SIM_FLOOR"] = "0.42"
+    os.environ["MEMORY_DREAMER_MAX_PAIRS_PER_STEM"] = "7"
+    os.environ["MEMORY_DREAMER_MAX_DUP_FINDINGS"] = "33"
+    try:
+        cfg = dreaming.DreamConfig.from_env()
+        check("stem sim floor from env", cfg.stem_similarity_floor == 0.42)
+        check("stem pair cap from env", cfg.max_pairs_per_stem == 7)
+        check("dup ceiling from env", cfg.max_dup_findings == 33)
+    finally:
+        _env_restore(saved)
+
+
 def test_artifact_persistence():
     print("dream pass: artifact persistence (JSON + markdown, private):")
     now = datetime(2026, 12, 12, 3, 0, tzinfo=timezone.utc)
@@ -339,6 +472,11 @@ def main():
     test_empty_corpus()
     test_consent_denied()
     test_staleness_boundary()
+    test_dedupe_similarity_gate()
+    test_dedupe_restatement_gate()
+    test_dedupe_stem_cap()
+    test_dedupe_sanity_ceiling()
+    test_dedupe_env_knobs()
     test_artifact_persistence()
     print()
     if FAILURES:

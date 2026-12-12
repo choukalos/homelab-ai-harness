@@ -22,7 +22,20 @@ Purpose:
        the user's profile auto-learns (delta-only, memory/profile.py —
        provenance + scope-checked + revertible; no approval gate per
        Q13). The sub-pass never mutates memories or harness/behavior.
-    6. Propose-only bridge (TODO 4): harness-flavored findings
+    6. M2 write passes (Phase M2 completion, memory/synthesis.py —
+       Tier A/B within the P1-4 autonomy ladder): Option C hybrid
+       pattern synthesis (deterministic candidates + LLM naming via the
+       runner's LiteLLM client, >=2 evidence refs, min-observation
+       floor, confidence 0.3-0.5 cap 0.9, Q7 decay 60d flag / 120d
+       expire), episodic summaries (Q2 Option A, inject:false), dedupe
+       MERGE execution + confidence-decay writes, and the weekly (Sun)
+       contradiction/supersede-repair sub-pass. Writes go through
+       interface.write_dreamer_fact (hard rules code-enforced: family
+       keys only, tombstone respect, no assistant/quoted text, evidence
+       refs on every write); every write lands in a digest with evidence
+       + revert path. Harness/behavior implications STILL go propose-only
+       through proposals/ — the write passes never touch those.
+    7. Propose-only bridge (TODO 4): harness-flavored findings
        (``propose_only: true`` — capture-coverage / dedupe-detection
        gaps) and any harness suggestions attached by the auto-learn
        pass are emitted as OPEN proposal records (markdown file in
@@ -56,6 +69,7 @@ skill-runner as a scheduled/CLI job. See skill.yml for the manifest.
 import logging
 import os
 import sys
+from pathlib import Path
 from typing import Any
 
 logger = logging.getLogger("memory_dreamer")
@@ -86,8 +100,122 @@ def _known_users() -> list:
     return users
 
 
+def _make_namer(client: Any):
+    """Build the Option-C LLM naming hook from the runner's LiteLLM client.
+
+    The LLM only NAMES/SCOPES a deterministically-generated candidate —
+    it never generates facts. Returns None when no client is available
+    (synthesis then falls back to the deterministic statement builder;
+    a naming failure degrades the same way — synthesis never dies on the
+    LLM).
+    """
+    if client is None or not hasattr(client, "chat_completion"):
+        return None
+
+    def namer(candidate: dict, prompt_text: str, prompt_version: str) -> dict:
+        import json as _json
+        from memory.config import load_config
+        cfg = load_config()
+        evidence = "\n".join(
+            f"- [memory:{i}] {t}" for i, t in zip(
+                candidate.get("evidence") or [], candidate.get("texts") or []))
+        messages = [
+            {"role": "system", "content": prompt_text},
+            {"role": "user", "content": (
+                f"Candidate pattern (scope hint: {candidate.get('scope')}).\n"
+                f"Evidence ({len(candidate.get('evidence') or [])} memories):\n"
+                f"{evidence}\n\nReturn the JSON object only."
+            )},
+        ]
+        resp = client.chat_completion(
+            cfg.extraction_model, messages, temperature=0.1, max_tokens=300)
+        content = (resp.get("choices") or [{}])[0].get("message", {}).get(
+            "content", "") or ""
+        m = _json_search(content)
+        if not m:
+            return {}
+        try:
+            obj = _json.loads(m)
+        except ValueError:
+            return {}
+        return obj if isinstance(obj, dict) else {}
+
+    return namer
+
+
+def _json_search(text: str) -> str:
+    """First {...} block in an LLM response (tolerates prose around it)."""
+    start = text.find("{")
+    end = text.rfind("}")
+    if start == -1 or end <= start:
+        return ""
+    return text[start:end + 1]
+
+
+def seed(params: dict, job: Any = None) -> dict:
+    """M3 seed bootstrap: (re)run the profile auto-learn pass for users.
+
+    memory_todo.md Phase M3: "chuck.md seed: bootstrapped from ... the
+    existing memories; from then on the dreamer updates it
+    automatically (delta-only, weekly sub-pass)." The seed IS a profile
+    pass — the pass is delta-only, so this is idempotent (a second run
+    is a no-op except for updated_at; identical memories merge evidence).
+
+    The ChatGPT-example-profile referenced in the plan does not exist as
+    a file; the seed is derived from the existing memory corpus through
+    the consent-gated auto-learn core (memory.profile.run_profile_pass),
+    which applies the full Q13 rules (stated overrides inferred, medical
+    fail-closed, household gate, provenance + revert).
+
+    Params:
+      users: comma-separated family keys (default MEMORY_DREAMER_FAMILY_KEYS,
+             else chuck,dylan). Non-family/service keys are refused.
+
+    Never writes memories or harness config; the only writes are the
+    per-user profile files (0600, outside the repo). Consent-gated per
+    user inside run_profile_pass.
+    """
+    from memory import profile as _profile  # lazy: needs the memory package
+
+    raw = str(params.get("users") or "").strip()
+    if not raw:
+        raw = os.environ.get("MEMORY_DREAMER_FAMILY_KEYS", "chuck,dylan")
+    allowed = {k.strip() for k in raw.split(",") if k.strip()}
+    results = {}
+    for user in sorted(allowed):
+        if user in ("service", "unknown", "household", "guest"):
+            results[user] = {"error": "refusing non-family key"}
+            continue
+        try:
+            results[user] = _profile.run_profile_pass(user)
+        except Exception as exc:  # noqa: BLE001 - per-user isolation
+            logger.warning("profile seed failed for %s: %s", user, exc)
+            results[user] = {"errors": [str(exc)]}
+    ok = all(
+        not v.get("error") and not v.get("errors")
+        for v in results.values()
+    )
+    summary = (
+        "profile seed: " + "; ".join(
+            f"{u}: +{len(r.get('created') or [])} "
+            f"~{len(r.get('updated') or [])} "
+            f"={len(r.get('unchanged') or [])}"
+            + (f" denied" if r.get("denied") else "")
+            + (f" errors={len(r.get('errors') or [])}" if r.get("errors") else "")
+            for u, r in results.items()
+        )
+    )
+    logger.info(summary)
+    return {"summary": summary, "results": results, "ok": ok}
+
+
 def run(params: dict, job: Any = None, client: Any = None) -> dict:
     """One dreaming gap-analysis pass for one user (read-only)."""
+    # M3 seed bootstrap mode (memory_todo Phase M3): mode='seed' runs the
+    # idempotent profile auto-learn pass for the family keys instead of
+    # the dream pass (bootstraps chuck.md/dylan.md from the corpus).
+    if str(params.get("mode") or "dream").strip().lower() == "seed":
+        return seed(params, job)
     from memory import dreaming  # lazy: needs the runner's memory package
 
     # 1. Resolve the target user (same identity rules as memory_review).
@@ -166,6 +294,55 @@ def run(params: dict, job: Any = None, client: Any = None) -> dict:
     except Exception as exc:  # noqa: BLE001 - proposal failure never breaks the dream
         proposal_summary = f"proposal bridge failed: {exc}"
         logger.warning("proposal bridge failed for %s: %s", user, exc)
+    # M2 write passes (Phase M2 completion): Tier A/B writes within the
+    # P1-4 autonomy ladder — synthesis (Option C), episodic summaries
+    # (Q2 Option A), dedupe MERGE + decay (Q7), weekly sub-pass on Sun.
+    # Hard rules are code-enforced inside memory/synthesis.py +
+    # interface.write_dreamer_fact (family keys only, tombstone respect,
+    # no assistant/quoted text, evidence refs on every write).
+    m2_summary = None
+    try:
+        from memory import synthesis as _synth
+        m2_cfg = _synth.SynthConfig.from_env()
+        memories = []
+        try:
+            from memory import interface as _iface
+            memories = _iface.list_memories(user, m2_cfg_max(user)) or []
+        except Exception as exc:  # noqa: BLE001 - corpus read is best-effort
+            logger.warning("m2 write pass: list_memories failed: %s", exc)
+        m2 = _synth.run_m2_write_pass(
+            user, memories, report=report, namer=_make_namer(client),
+            cfg=m2_cfg, weekly=None)
+        n_written = (
+            len((m2.get("synthesis") or {}).get("written") or [])
+            + len((m2.get("episodic") or {}).get("written") or [])
+            + len((m2.get("merge") or {}).get("merged") or [])
+            + len((m2.get("decay") or {}).get("expired") or [])
+        )
+        m2_summary = (
+            f"m2-writes: synthesis={len((m2.get('synthesis') or {}).get('written') or [])} "
+            f"reconfirmed={len((m2.get('synthesis') or {}).get('reconfirmed') or [])} "
+            f"episodic={len((m2.get('episodic') or {}).get('written') or [])} "
+            f"merges={len((m2.get('merge') or {}).get('merged') or [])} "
+            f"decay_flagged={len((m2.get('decay') or {}).get('flagged') or [])} "
+            f"decay_expired={len((m2.get('decay') or {}).get('expired') or [])}"
+        )
+        summary += f" | {m2_summary}"
+        if persist:
+            try:
+                from memory import dreaming as _dreaming
+                _ad = os.environ.get("MEMORY_DREAMER_ARTIFACT_DIR", "").strip()
+                wdir = Path(_ad or _dreaming.DEFAULT_ARTIFACT_DIR) / user
+                wdir.mkdir(parents=True, exist_ok=True)
+                wp = wdir / f"dream_writes_{now_stamp()}.md"
+                wp.write_text(_synth.render_write_digest(user, m2))
+                wp.chmod(0o600)
+            except Exception as exc:  # noqa: BLE001 - digest failure non-fatal
+                logger.warning("m2 write digest failed: %s", exc)
+        logger.info("m2 write pass done (writes=%d)", n_written)
+    except Exception as exc:  # noqa: BLE001 - write-pass failure never breaks the dream
+        m2_summary = f"m2 write pass failed: {exc}"
+        logger.warning("m2 write pass failed for %s: %s", user, exc)
     logger.info(summary)
     if job is not None and hasattr(job, "add_log"):
         job.add_log(summary)
@@ -176,8 +353,23 @@ def run(params: dict, job: Any = None, client: Any = None) -> dict:
         "errors": report.errors,
         "profile": profile_summary,
         "proposals": proposal_summary,
+        "m2_writes": m2_summary,
         "report": report.to_dict(),
     }
+
+
+def m2_cfg_max(user: str) -> int:
+    """Corpus cap for the write-pass read (same knob as the dream pass)."""
+    import os as _os
+    try:
+        return int(_os.environ.get("MEMORY_DREAMER_MAX_MEMORIES", "").strip() or 200)
+    except ValueError:
+        return 200
+
+
+def now_stamp() -> str:
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
 
 
 if __name__ == "__main__":

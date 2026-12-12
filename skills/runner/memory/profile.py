@@ -279,6 +279,74 @@ def render_markdown(profile: Dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+def render_injectable(profile: Dict[str, Any], token_budget: int) -> str:
+    """Compact, budgeted profile block for the M5 layered injection.
+
+    Unlike ``render_markdown`` (human view — headings, evidence refs,
+    footer), this is the system-prompt layer: section-grouped one-line
+    bullets, no provenance chrome, capped at ``token_budget`` (rough
+    ~4 chars/token estimate). Deterministic ordering: SECTIONS order
+    first, then any extra sections alphabetically; bullets sorted by
+    field key within a section. Lines that do not fit the budget are
+    DROPPED (never truncated mid-bullet — a half bullet reads like an
+    instruction); the caller (interface._profile_layer) is responsible
+    for the always-on wrapper. Returns "" when the profile is empty or
+    nothing fits.
+    """
+    bullets = profile.get("bullets") or {}
+    if not bullets or token_budget <= 0:
+        return ""
+    by_section: Dict[str, List[tuple]] = {}
+    for key, b in bullets.items():
+        by_section.setdefault(str(b.get("section") or "general"), []).append(
+            (str(key), b if isinstance(b, dict) else {})
+        )
+    ordered_sections = [s for s in SECTIONS if s in by_section]
+    ordered_sections += sorted(s for s in by_section if s not in SECTIONS)
+
+    out: List[str] = []
+    used = 0
+    for section in ordered_sections:
+        header = f"[{section.replace('_', ' ')}]"
+        sec_lines: List[str] = []
+        sec_used = used + (len(header) + 1) // 4
+        if sec_used > token_budget:
+            break  # budget exhausted — later sections drop entirely
+        items = sorted(by_section[section])
+        for key, b in items:
+            text = str(b.get("text") or "").strip()
+            if not text:
+                continue
+            line = f"- {key}: {text}"
+            cand = sec_used + (len(line) + 1) // 4
+            if cand > token_budget:
+                continue  # try shorter bullets later in the section
+            sec_lines.append(line)
+            sec_used = cand
+        if not sec_lines:
+            continue  # nothing fit in this section — skip its header too
+        out.append(header)
+        out += sec_lines
+        used = sec_used
+    if not out:
+        return ""
+    # Final whole-text cap: per-line rounding can drift a token or two;
+    # drop trailing lines until the ESTIMATE the caller measures fits.
+    text = "\n".join(out)
+    while out and max(1, len(text) // 4) > token_budget:
+        out.pop()
+        text = "\n".join(out)
+    # Drop section headers left without bullets by the trailing drop.
+    cleaned: List[str] = []
+    for i, line in enumerate(out):
+        if line.startswith("["):
+            if i + 1 < len(out) and out[i + 1].startswith("- "):
+                cleaned.append(line)
+        else:
+            cleaned.append(line)
+    return "\n".join(cleaned)
+
+
 # ── The auto-learn core (deterministic; delta-only) ─────────────────
 def _now_iso(now: Optional[datetime] = None) -> str:
     return (now or datetime.now(timezone.utc)).isoformat()

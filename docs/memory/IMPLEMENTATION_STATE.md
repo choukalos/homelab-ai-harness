@@ -467,6 +467,572 @@
   profile changes); a concrete auto-learn → harness-suggestion source
   (the bridge input is wired, empty until decided); nightly schedule
   ships with Step B.
+- **2026-12-12 (dreaming dedupe-detector tuning — follow-up TODO 1,
+  chuck-approved):** the first live dream run on the 200-memory corpus
+  produced **2038 duplication findings** — the supersede-stem heuristic
+  was combinatorially explosive: `policy.is_supersede`'s explicit-
+  supersede-wording arm fires on ONE phrase ("supersedes the earlier …")
+  and matched every fact; `snapshot_is_restatement`'s ("", action) event
+  key fires on any action-verb text pair ("failed" vs "fixed"). Tuned
+  in `memory/dreaming.py` (uncommitted, commits disabled):
+  - **Similarity gate:** stem/restatement signals now REQUIRE jaccard
+    content similarity ≥ `MEMORY_DREAMER_STEM_SIM_FLOOR` (default 0.5)
+    IN ADDITION to the policy match — the deterministic stand-in for
+    embedding similarity. Finding `similarity` is the MEASURED jaccard
+    (no longer hardcoded 1.0), which feeds the ranking below.
+  - **Per-stem cap:** pairs emitted per stem cluster capped at
+    `MEMORY_DREAMER_MAX_PAIRS_PER_STEM` (default 5). Cluster = same
+    normalized lesson stem (date-prefix-stripped) or same policy event
+    key; the cap is applied BEFORE signal classification so a same-stem
+    pair cannot bypass it via its token-overlap signal.
+  - **Sanity ceiling:** duplication findings truncated at
+    `MEMORY_DREAMER_MAX_DUP_FINDINGS` (default 200) — overflow ranked by
+    similarity, kept-best truncated, replaced by ONE truncation-summary
+    finding (`signal: truncation_summary`, reports the omitted count).
+  - **Flag-only unchanged:** candidate merges are findings only; no
+    merge execution path was touched (propose-only guard still green).
+  - **Verification:** same 200-memory corpus re-run (live Qdrant via
+    skill-runner, read-only): **2038 → 46 duplication findings**
+    (25 restatement / 16 supersede-stem / 5 token-overlap); 8 random
+    spot-checks all genuine duplicates (re-worded same-event facts,
+    same-stem lessons). Tests: `test_dreaming.py` 44 → **56 checks**
+    (supersede-wording-alone gate, empty-event-key restatement gate,
+    per-stem cap 28→3, ceiling 45→10 + ranking + summary, env knobs).
+    Full host memory suites green with `.env` sourced: unit 188, dedupe
+    40, identity 39, spaces 79, truncation 33, dreaming 56,
+    consent-enforcement 51, profile 63, propose-only-guard 74.
+    Knobs plumbed through `memory/config.py` + compose passthrough
+    (apply = Chuck's manual step; defaults need no .env change).
+- **2026-12-12 (M1 structured record layer — memory_todo §4 Phase M1,
+  FOUNDATION; uncommitted, commits disabled):** every memory now mirrors
+  into a structured record in the EXISTING homelab MySQL (no new
+  services/containers). Landed:
+  - `skills/runner/memory/records.py` — the record layer: `memory_records`
+    (memory_id PK = Qdrant point id, user_id, type, scope_tag, origin,
+    confidence, importance, status, supersedes_id, evidence_count/refs,
+    first_observed/last_confirmed/expires_at, created/updated) +
+    `memory_tombstones` (memory_id, user_id, sha256 text_hash). Pure
+    stdlib + lazy pymysql (same env vars/pattern as proposals.py):
+    degraded latch with 60s self-healing reprobe; every function
+    non-fatal. `classify()` is deterministic (Lesson prefix /
+    harness_reflection → lesson; infer → origin=inferred confidence 0.4
+    per the Q7 lifecycle, else stated 0.9; project/space → scope tag).
+    `is_tombstoned()` FAILS CLOSED (DB error/unavailable = tombstoned —
+    the M2 dreamer can never resurrect a forgotten fact by accident).
+  - Write-path sync in `interface.py` (all gated on the new
+    `MEMORY_RECORDS_ENABLED` knob, default true; compose passthrough
+    added): sync_add after every successful add (user_id = the Qdrant
+    point owner / write scope → 1:1 reconciliation), touch on
+    update_memory + the dedupe-refresh path, mark_deleted tombstone on
+    delete_memory (text-hash when the caller knows the text — the
+    forget path does), bulk tombstone on delete_user_memories.
+    `warmup()` idempotently ensures the tables exist.
+  - Backfill `scripts/backfill-memory-records.py` (runs in the
+    skill-runner container — needs the mem0 stack + pymysql; enumerates
+    Qdrant points PER SCOPE via get_all so the service scope is covered
+    and counts reconcile 1:1). Ran once 2026-12-12: **272 records**
+    (chuck 196 / dylan 25 / household 51 active; service 0 points)
+    matching the Qdrant point counts exactly. 0 supersede links — no
+    same-stem lesson pairs exist in the live corpus (12 lesson groups,
+    all singletons); the chain-linking logic is unit-tested instead.
+    Idempotent (ON DUPLICATE KEY UPDATE; lifecycle fields
+    status/supersedes/created are first-write-wins).
+  - `scripts/backup-memory.sh` extended (Q11): step [3/5] tar of
+    `/home/chuck/data/user-model/` (skips with a warning when absent —
+    pre-M3-seed) + step [4/5] single-table mysqldump of
+    `memory_records` (skips when the table is empty/absent). Both
+    artifacts produced + restore-verified 2026-12-12: the dump restored
+    into a scratch table (196/25/51 rows intact, dropped after) and the
+    user-model tar extracted cleanly (chuck.md + chuck.json).
+  - Tests: `tests/test_records.py` — **43 checks** (classify rules,
+    upsert SQL/params, sync_add non-fatal with the DB down, tombstone
+    write + sha256 hash + fail-closed check, interface integration: sync
+    on learn / touch on update / tombstone on delete + forget /
+    bulk on delete_user, writes survive a dead MySQL, kill switch emits
+    zero SQL, backfill supersede-links + idempotency). Wired into
+    `scripts/memory-regression.sh` host suite. Live in-container smoke
+    tests (throwaway user `memory_test_m1`, cleaned up): learn → record
+    synced; delete-with-text → tombstoned; DB pointed at a dead port →
+    writes/deletes still succeeded, tombstone check fail-closed.
+    Full host suites green with `.env` sourced: unit 188, records 43,
+    dedupe 40, identity 39, spaces 79, truncation 33, dreaming 56,
+    consent-enforcement 51, profile 63, propose-only-guard 74,
+    skills-yaml/guardrails/egress/key-threading OK.
+  **Manual pending (Chuck): Step B image rebuild** — the running
+  skill-runner serves the pre-M1 image; the write-path sync goes live
+  at the next recreate (tables + backfill are already live in MySQL and
+  the mounted tree). Regression-suite e2e (`memory-regression.sh`)
+  needs a clean tree (commits disabled this run) — run after commit.
+- **2026-12-12 (M2 dreamer write-pass completion — memory_todo §4 Phase
+  M2 remaining scope, TODO 3; uncommitted, commits disabled):** the
+  dreamer now WRITES within the P1-4 autonomy ladder (still no new
+  services/containers; standing-consent rules unchanged; harness/
+  behavior stays propose-only via proposals/). Landed:
+  - `skills/runner/memory/synthesis.py` — the M2 write-pass module:
+    * **Option C hybrid pattern synthesis:** deterministic candidate
+      generation first (greedy jaccard ≥0.34 token-overlap clusters over
+      user-attributed, non-medical, non-episodic, non-dreamer memories;
+      min-observation floor `MEMORY_DREAMER_MIN_OBSERVATIONS`=2 —
+      one-off requests never become preferences), then the LLM only
+      NAMES/SCOPES pre-computed candidates (`_make_namer` in the skill
+      via LiteLLM `client.chat_completion`; deterministic fallback
+      statement when no client/namer is available). Every write carries
+      ≥2 evidence refs (machine-checked, `memory:<id>` list). LLM output
+      is never trusted blindly — quoted/hypothetical/assistant-source
+      namings are rejected in code.
+    * **Confidence lifecycle (Q7):** inferred writes start clamped to
+      the 0.3–0.5 band (`MEMORY_DREAMER_INIT_CONFIDENCE`, default 0.4);
+      re-confirmation (corpus already carries the synthesized fact,
+      matched by token containment ≥0.6) bumps +0.1 per observation,
+      capped at `MEMORY_DREAMER_CONFIDENCE_CAP`=0.9.
+    * **Episodic summaries (Q2 Option A):** session-grouped (session_id
+      metadata, else calendar-day group), ≥3 memories per group,
+      `kind=episodic` + `inject: false` (not injected by default —
+      reachable via memory_search only), session back-link + memory
+      evidence refs; idempotent via corpus check for an existing
+      dreamer-episodic record for the session.
+    * **Dedupe MERGE execution (Tier A):** consumes `duplication`
+      findings from the dream pass; evidence must resolve to stored
+      memories (no phantom merges); tombstoned text → merge refused;
+      keeper = newer record (importance recency tiebreak); delete via
+      the interface forget path (tombstone-emitting) + `supersedes_id`
+      chain link in the record layer; per-run cap
+      `MEMORY_DREAMER_MAX_MERGES`=10; kill switch
+      `MEMORY_DREAMER_MERGE_ENABLED`.
+    * **Decay writes (Q7, inferred-only):** record-layer scan
+      (`origin='inferred' AND status='active'` — stated facts NEVER
+      auto-expire): ≥60d unconfirmed → flagged for digest; ≥120d →
+      `status=expired` + `expires_at` (soft — rows retained, restorable).
+      Windows: `MEMORY_DREAMER_DECAY_FLAG_DAYS`/`_EXPIRE_DAYS`.
+    * **Weekly sub-pass (Sun):** supersede-chain repair (pairwise
+      `policy.is_supersede`, direction chosen by record recency; links
+      `supersedes_id` + `status=superseded` via `records.mark_superseded`)
+      + contradiction sweep (same event key + contradiction markers →
+      FLAG ONLY, never auto-resolved).
+    * **Orchestrator `run_m2_write_pass(user_id, memories, ...)`** —
+      consent choke point + FAMILY-KEYS-ONLY gate
+      (`MEMORY_DREAMER_FAMILY_KEYS=chuck,dylan`; agent/service keys and
+      non-enrolled users refused); writes capped
+      `MEMORY_DREAMER_MAX_WRITES`=10/run; `render_write_digest` lists
+      every write with evidence + revert path (`interface.delete_memory`
+      / backup snapshot) + the autonomy-ladder note.
+    * All passes non-fatal (per-pass try/except; empty result valid).
+    * Versioned prompts: `load_prompt` reads the skill-dir files with
+      embedded fallbacks; every artifact/digest carries the
+      `prompt-version:` marker.
+  - `skills/runner/memory/interface.py` — new `write_dreamer_fact`
+    (the ONLY store-mutating dreamer surface): family-key check,
+    secret/quoted/hypothetical/assistant-source rejection, evidence_refs
+    required (≥1), tombstone check FAIL-CLOSED (index down = refused),
+    stored `infer=False` (deterministic — no re-extraction), record-layer
+    sync with origin/confidence/tier/evidence metadata.
+  - `skills/runner/memory/records.py` — extended for M2:
+    `mark_superseded`, `bump_confidence` (cap-clamped),
+    `expire_record`/`mark_active` (decay + revert), `fetch_records`
+    (dict-or-tuple rows); `upsert_record` accepts explicit evidence_refs
+    + type/origin/confidence/importance overrides.
+  - `skills/runner/memory/config.py` + `compose/compose.skill-runner.yml`:
+    13 new `MEMORY_DREAMER_*` knobs + prompts-dir passthrough (synthesis/
+    episodic/merge enable flags, min-observations, init/step/cap
+    confidence, decay windows, per-run caps, family keys) — parsed +
+    passthrough; **apply = Chuck's manual Step B**.
+  - `skills/memory_dreamer/` — skill.yml v0.2 (autonomy_tiers A/B/C
+    declared per operation, prompts_dir), prompt files
+    `prompts/extract.md` / `dream.md` / `profile.md` (versioned, changes
+    reviewed like code), `_make_namer` LiteLLM hook, M2 write-pass
+    invocation + digest artifact persistence (`m2_writes` in the return
+    dict; artifact dir resolved from env at call time).
+  - Tests: `tests/test_synthesis.py` — **67 checks** (candidate
+    generation + min-obs floor + quoted/hypothetical/assistant/dreamer
+    exclusion; Tier B write metadata; namer path + namer-output
+    rejection; confidence lifecycle incl. 0.9 cap; decay 59/61/121-day
+    boundaries; merge execution incl. tombstone refusal, unresolvable
+    evidence, kill switch, supersede link; episodic inject:false +
+    session back-link + idempotency + too-few skip; weekly repair
+    direction-by-recency + flag-only contradiction sweep; hard rules at
+    the interface incl. fail-closed tombstone + family-key refusal;
+    orchestrator consent/family gates; versioned prompt files; digest
+    evidence + revert). `test_propose_only_guard.py` extended: the whole
+    pipeline (incl. `synthesis.py`) is AST-guarded for store-write
+    primitives — synthesis writes flow EXCLUSIVELY through
+    `interface.write_dreamer_fact` (harness/behavior mutation remains
+    propose-only). Full offline host suites green: synthesis 67,
+    dreaming 56, records 43, consent-enforcement 51, dedupe 40,
+    identity 39, spaces 79, profile 63, truncation 33, unit 188,
+    propose-only-guard 76.
+  **Manual pending (Chuck): Step B** — skill-runner image rebuild /
+  container recreate for the new `MEMORY_DREAMER_*` env passthroughs
+  (defaults work without .env changes); nightly schedule entry in
+  `scheduler/schedules.json` (02:00–05:00 CT window, durable cursor);
+  throwaway-container gate run (Tier A/B writes only, digest review,
+  3-night tombstone-resurrection test). The dreamer is NOT scheduled
+  yet — nothing runs unattended until Chuck adds the schedule entry.
+- **2026-12-12 (M3 profile pipeline completion — memory_todo §4 Phase
+  M3 remaining scope, TODO 4; uncommitted, commits disabled):** the
+  profile is now queryable, revertible, backed up, guarded, digested,
+  and seeded end-to-end. Landed:
+  - **API:** `POST /api/memory/profile` + `POST /api/memory/profile/
+    revert` in `skills/runner/main.py` — same user-key auth model as
+    `/api/memory/search` (caller's key → resolve_user_id; unmapped keys
+    403); the GET routes through the consent choke point (personal
+    scope) and returns bullets grouped by section + recent change log +
+    rendered markdown (`available: false` + consent reason instead of
+    data when unenrolled). Revert is field-scoped, consent-gated, and
+    logged (op=revert); 404 on unknown field, 400 on empty.
+  - **MCP tool:** `memory_get_profile(section?)` in
+    `mcp/servers/memory/server.py` (M4 pull-forward per Q13) — same
+    caller-key forwarding as the other memory tools; server
+    instructions updated. Session-start grounding wired into
+    `agents-skills/session-memory/SKILL.md` (step 1: load profile,
+    apply silently, never dump; corrections → field key + revert).
+  - **Seed bootstrap:** `memory_dreamer` skill gained `seed()` +
+    `mode=seed` (skill.yml inputs `mode`/`users`): idempotent
+    `run_profile_pass` over the family keys (default
+    `MEMORY_DREAMER_FAMILY_KEYS`; service/unknown/household/guest
+    refused). The ChatGPT-example profile referenced in the plan does
+    not exist as a file — the seed derives chuck.md from the existing
+    memory corpus through the consent-gated auto-learn core (Q13 rules
+    apply). chuck.json/chuck.md already live (178 bullets, 195 history
+    entries, 0600, dir 0700, outside the repo); dylan.md materializes
+    on his first pass with enrolled memories.
+  - **Digest section:** `skills/memory_review/skill.py` gained
+    `_profile_entries` (window-filtered create/update/revert change-log
+    entries; skip_denied noise excluded) + a "Profile changes" section
+    in `render_digest` (field key, op, origin/scope, REVERTED marker,
+    prior-value restore line, one-command revert footer); summary line
+    now carries the profile-change count. This is the Q13 safety net:
+    auto-applied bullet changes are visible weekly and revertible.
+  - **CLI:** `cli/memory-profile.sh` — show / history [--n N] /
+    fields / revert <field> over the user-scoped endpoints (user-key
+    auth via MEMORY_PROFILE_API_KEY / MEMORY_PROFILE_KEY_FILE; the key
+    decides the user, never the argument).
+  - **Guard test:** `tests/test_profile_repo_guard.py` — **10 checks**:
+    no profile-content pattern (rendered header/bullet/footer, profile
+    JSON doc shape) in any repo file (allowlist covers the renderer,
+    endpoint source, tests, docs); no profile dir inside the repo; live
+    dir 0700 + files 0600; SELF-CHECK plants a dirty profile md+json in
+    a fake repo root and proves the scanner FLAGS both (the gate
+    requirement: the test fails on a deliberately dirty profile dir).
+  - **Backup:** already covered by M1 (`scripts/backup-memory.sh`
+    step [3/5] tars the profile dir; artifact produced + restore-
+    verified 2026-12-12 — see the M1 entry above). Verified, not
+    duplicated.
+  - **Verification (throwaway container, skill-runner:local, working
+    tree mounted):** endpoint matrix — bad key 403, unmapped key 403,
+    valid key → 200 with the live 178-bullet profile; revert missing
+    field 404, empty field 400; full revert lifecycle over HTTP —
+    create bullet → HTTP revert → bullet removed + op=revert logged +
+    visible via the profile GET; update-restore path (stated update →
+    HTTP revert → prior text restored from the change log). Scratch
+    test bullet cleaned up afterwards (history retains the audit
+    trail). MCP tool verified in the mcp_memory container: tool
+    registration (4 tools incl. `memory_get_profile`), full/filtered/
+    bad-section/consent-denied output shapes via a stubbed backend.
+    Seed re-run against the LIVE corpus (read-only): chuck +2 created
+    / ~28 updated / =170 unchanged — delta-only as designed (the +2
+    are genuine NEW memories stored since the last dream pass: the
+    corrected birth-date fact + the 2026-12-11 content preference;
+    NOT a duplication artifact). Full host suites green with `.env`
+    sourced: unit 188, dedupe 40, identity 39, spaces 79, truncation
+    33, dreaming 56, consent-enforcement 51, profile 63, records 43,
+    synthesis 67, propose-only-guard 76, profile-repo-guard 10,
+    memory_review 25 (was 15), skills-yaml/egress/guardrails/
+    key-threading/litellm-context-sync/portal-browse OK.
+  **Manual pending (Chuck): Step B container recreate** — the new
+  routes/tool are code-mounted (no image change), but the running
+  skill-runner process must be recreated to serve `/api/memory/profile`
+  and mcp_memory must be recreated for the `memory_get_profile` tool;
+  `MEMORY_PROFILE_*` env passthroughs already exist in compose.
+  Nightly NAS backup: `scripts/backup-hosts/thor.json` weekly now
+  includes a `user-model` tar item (profile dir) — restore via
+  `scripts/backup-restore.sh --item user-model`. Regression-suite
+  e2e (`memory-regression.sh`) needs a clean tree (commits disabled
+  this run) — run after commit.
+- **2026-12-12 (M4 transparency digest — memory_todo §4 Phase M4/G7,
+  TODO 5; uncommitted, commits disabled):** the weekly review digest is
+  now a full "auto-applied vs didn't" transparency view. Landed:
+  - **Digest sections** (`skills/memory_review/skill.py`): new
+    "## Transparency — auto-applied vs proposed" block with all §4
+    M4 sections — new **stated** facts, new **inferred** facts
+    (confidence + evidence refs + one-command veto), **superseded/
+    applied** changes (keeper link shown, never silently dropped),
+    **decay-flagged** items (Q7 ≥60d unconfirmed inferred — recomputed
+    read-only, mirroring `synthesis.run_decay` which flags WITHOUT
+    mutating the record), **expired** (Q7 ≥120d), **proposed — NOT
+    applied** (scanned read-only from the propose-only `proposals/`
+    lifecycle dir; non-proposal files like README.md skipped; the
+    digest never creates/applies/transitions a proposal — review is
+    human-only via `cli/proposals.sh list`), **session-sync count**
+    (`sessions.list_ingests` in window, one idempotent `init_db()`
+    retry for fresh processes), **household writes** this week.
+    Every memory item carries its full memory id, evidence ref where
+    the record has one, and the revert command
+    `cli/memory-admin.sh delete <id>`; id→fact-text map is best-
+    effort (records table carries no text by design; a broader
+    `list_memories` fetch fills the map, records gone from the store
+    render id-only).
+  - **Morning_brief pointer** (existing pattern): memory_review writes
+    `latest_pointer.txt` (counts + digest path + veto hint — NEVER
+    fact text, since the pointer can surface in the published brief
+    context); `skills/morning_brief/skill.py` gained
+    `_memory_review_pointer_block` (mirror of the harness-reflection
+    hook: `MEMORY_REVIEW_POINTER_FILE`, 7d freshness, 500-char cap,
+    non-fatal) appended to the brief's system context.
+  - **Private-only:** artifact + pointer stay under the private
+    `homelab_reports/memory_review/` tree; the digest is never
+    published to the public drop zone.
+  - **Tests:** `skills/memory_review/test_skill.py` 25 → **55 checks**
+    (bucketing incl. Q7 59/61d decay boundary + superseded/expired/
+    deleted handling; proposal scan open-only + README skip + missing
+    dir; all transparency sections + veto/evidence/keeper rendering;
+    degraded record-layer + session-index notes; pointer write).
+    skill.yml + agents-skills/memory-review SKILL.md descriptions
+    synced (skills-yaml match).
+  - **Verification (throwaway container, live tree mounted, live
+    Qdrant+MySQL):** real digest for chuck from the live corpus —
+    stated 196 (real ids + fact text + 196 veto commands) / inferred
+    0 / superseded 0 / decay-flagged 0 / expired 0 (corpus is young:
+    M1 backfill is all stated, no inferred record is 60d old yet —
+    sections render `_none_` with real ids where data exists),
+    proposals-open 2 (both real open proposals; README excluded),
+    session-sync 2, household 0; pointer written + read back by the
+    morning_brief block renderer (missing-file → ""). **Revert command
+    verified on a test item** per the gate: scratch memory created →
+    `cli/memory-admin.sh delete <id>` → `{"deleted": true}` + gone
+    from the store; new-code delete path verified in-container
+    (record status → deleted); the running runner is still the old
+    baked image (no records module), so its deletes don't touch the
+    record layer yet — one orphan record reconciled to `deleted`.
+    Scratch items removed from the store; tombstones/status retained
+    as audit trail. Full host suites green with `.env` sourced:
+    unit 188, dedupe 40, identity 39, spaces 79, truncation 33,
+    dreaming 56, consent-enforcement 51, profile 63, records 43,
+    synthesis 67, propose-only-guard 76, profile-repo-guard 10,
+    memory_review 55 (was 25), harness_reflection 106,
+    monthly_org_review 124, publish_file 32, weekly_agent_reviews 89,
+    runner proposals 67 + sessions 41, skills-yaml/egress/guardrails/
+    key-threading/litellm-context-sync/portal-browse OK.
+  **Manual pending (Chuck): Step B image rebuild/recreate** — the
+    digest code is volume-mounted (skill-runner loads skills from the
+    tree), but the transparency sections need `memory.records` in the
+    RUNNING process: the baked `/app/memory` predates M1, so until the
+    image is rebuilt the scheduled digest degrades those sections with
+    an explicit note (verified behavior). Skill + morning_brief changes
+    need no image change; the scheduler entry already exists
+    (`weekly-memory-review`, Sun 18:00 CT).
+- **2026-12-12 (b) (post-rebuild verification + portal-injection staging —
+  memory_todo §4 M5 closeout; uncommitted, commits disabled):** Chuck's
+  Step B rebuilds (skill-runner + litellm images) landed; verification
+  sweep + the apply-script repair:
+  - **Rebuild verified:** skill-runner image == working tree (tar-diff of
+    `/app/memory` clean — no baked drift); eval suite re-run **10/10
+    PASS** (artifact `memory_eval_20261212_144301_post-rebuild-
+    verify.json`); `/api/memory/health` green (admin key); layered
+    `/api/memory/context` 200 with the profile layer; nightly dreamer
+    schedule loaded (0 4 * * *, America/Chicago — tonight is the first
+    write-path run on the rebuilt image); all `MEMORY_DREAMER*` tuning
+    knobs present in-container (`STEM_SIM_FLOOR=0.5`, `MERGE_ENABLED=true`,
+    …).
+  - **Apply-script trap found + repaired:** `litellm/config.proposed.yml`
+    was STALE — it predated the F-1 `extra_headers: Authorization` fix
+    (23c562b, 2026-12-10, all 17 `mcp_servers`) and applying it would
+    have silently rolled that fix back. Regenerated from live + staged
+    `homelab_memory_inject.memory_inject` in `litellm_settings.callbacks`
+    (comment-stripped live-vs-proposed diff = that single entry; YAML
+    re-parse OK: 6 models, 17 mcp servers, 4 callbacks). The proposed
+    file's header now carries the regenerate-before-apply rule.
+    `scripts/litellm-config-apply.sh` pre-validates the memory-inject
+    module import + `memory_inject` instance + mount alongside the
+    guardrails check (2026-12-04 incident class); `bash -n` clean.
+  - **Injection data path dry-run green inside litellm-proxy** (process-
+    scoped env only — no persistent change): enrolled identity +
+    allowlisted model → runner key resolved → `fetch_context` returned a
+    4659-char `<long_term_memory>` block; recursion guard, off-allowlist
+    model (`matrix-coder-fast`), and unknown identity all fail closed.
+    Litellm virtual keys carry `user_id` (chuck, dylan, guest-gordon +
+    service keys) — the identity space for `MEMORY_INJECT_IDENTITIES`.
+  - **Enablement (Chuck, one recreate):** `.env` gets
+    `MEMORY_INJECT_ENABLED=true`, `MEMORY_INJECT_IDENTITIES=<litellm
+    identity>=<runner key VALUE>` (literal value — unlike
+    `MEMORY_USER_KEYS`, the module does not deref env-var names; rotate
+    both lines together on key rotation), `MEMORY_INJECT_MODELS=<chat-
+    class allowlist>` — then `scripts/litellm-config-apply.sh` in an
+    idle window (force-recreate severs active proxy sessions; explicit
+    ask only; the script snapshots, pre-validates, swaps atomically, and
+    waits up to 150 s for health). Prerequisite note for the model A/B
+    (G10/G11): `MEMORY_LITELLM_KEY` lacks `matrix-copywriter` access
+    (403 `key_model_access_denied`); `LITELLM_KEY_INTERNAL` has it.
+  - **Enablement executed 2026-12-12 ~17:19 UTC (Chuck ran the apply;
+    `.env` lines written by the assistant, values masked):** live config
+    carries the callbacks entry, container env live (`ENABLED=true`,
+    2 identities, allowlist `matrix-copywriter,studio-inkling-mini`,
+    budget 4000), snapshot `config.yml.2026-12-12T171927Z.bak`,
+    live == proposed. litellm stores keys as sha256 hashes in
+    `LiteLLM_VerificationToken` (verified: sha256(LITELLM_KEY_CHUCK) →
+    the `user_id=chuck` row), so raw keys are unrecoverable from the DB;
+    `.env` LITELLM_KEY_* vars are the identity-carrying keys.
+  - **Live-path self-deadlock found + fixed (2026-12-12 ~17:25–17:30
+    UTC, post-apply e2e):** the callback's blocking urllib fetch ran
+    directly on litellm's event loop — and `/api/memory/context` calls
+    BACK into litellm to embed the query — so every live injection
+    timed out at 3 s (evidence: skips at 17:25:32.801Z / 17:29:58.841Z
+    vs out-of-process dry runs succeeding in 0.16 s; runner search
+    WARNINGs with empty errors at the same ms = collateral starvation
+    of other clients' embedding calls). Fix: `await
+    asyncio.to_thread(fetch_context, …)` — the loop stays free to serve
+    the runner's embedding call. Regression test added (fetch must run
+    off the event-loop thread; fails on the old pattern): suite 23 →
+    **24, all green**; container import re-verified (mount serves the
+    fixed file; the RUNNING process still has the old code — **needs
+    one more litellm force-recreate**, pending, then the M5 e2e gate
+    closes with an `injected N chars for identity=…` receipt).
+  - Noted (infrastructure, unrelated to memory): `macstudio:8000`
+    (studio-inkling-mini backend) DOWN/unreachable from the proxy —
+    completions on that model hang until timeout; allowlist entry is
+    harmless meanwhile.
+- **2026-12-12 (c) (portal injection LIVE — e2e receipted; deadlock fix
+  verified; INFO-receipt logging fix staged; model A/B DONE — keep
+  matrix-coder; memory_todo §4 M5 gate CLOSED; uncommitted, commits
+  disabled):**
+  - **Recreate #2 applied 17:34:31 UTC** (snapshot `config.yml.
+    2026-12-12T173411Z.bak`): healthy; in-container `/app/config.yaml`
+    md5 == host `litellm/config.yml`; mount + env intact (`ENABLED=true`,
+    allowlist `matrix-copywriter,studio-inkling-mini`, budget 4000, 2
+    identities).
+  - **M5 e2e gate closed with receipts:** chuck-key ×
+    `matrix-copywriter` → **`prompt_tokens: 1513`** vs **25** pre-fix =
+    the ~1500-token `<long_term_memory>` block prepended for the right
+    identity. Negative control: chuck-key × `matrix-coder` (off-
+    allowlist) → `prompt_tokens: 27` (no injection) — the allowlist gate
+    is proven live, and coding surfaces stay lean. The reasoning-guard
+    callback logged a rewrite in the same container → callbacks
+    registered fine. (The `injected N chars` receipt line was invisible
+    until the logging fix below — receipts established via token
+    accounting instead.)
+  - **Invisible-receipt root cause: INFO-level drop.** litellm/uvicorn
+    configure handlers only for their own namespaces; a bare module
+    logger falls to `logging.lastResort` (WARNING+ only). `homelab_
+    guardrails` logs solely at WARNING (visible); the inject success
+    receipt is INFO (dropped); the deadlock-era *skip* lines were
+    WARNINGs (hence visible then). Fixed: module attaches its own
+    `StreamHandler` (flush-per-emit, stderr → docker logs),
+    `setLevel(INFO)`, `propagate=False`. Verified: suite **24/24** (the
+    receipt line now emits during test runs), handler confirmed on
+    container import. **Takes effect at the next litellm recreate —
+    batch with the M6 capture-callback change; no dedicated restart.**
+  - **Model A/B complete — verdict: KEEP matrix-coder for extraction:**
+    `scripts/memory-eval.sh` gained a `MEMORY_EVAL_LITELLM_KEY` override
+    (the default `MEMORY_LITELLM_KEY` 403s on `matrix-copywriter`); gemma
+    arm (`--label ab-gemma`, under `LITELLM_KEY_INTERNAL`) scored
+    **9/10** vs baseline (matrix-coder) **10/10**: gemma FAILED
+    `implicit_preference_3conv` (extraction miss — could not synthesize
+    the bullet preference across 3 convos) and ran LLM-heavy scenarios
+    4–10× slower (31.9s vs 2.9s; 12.3s vs 1.6s) = more GPU-seconds, not
+    fewer, plus the quality regression. The "cheaper model" premise
+    fails on both axes; retrieval/scoring scenarios were identical
+    (same pipeline). Artifacts: `memory_eval_20261212_174058_ab-
+    gemma.json` vs `…_144301_post-rebuild-verify.json`; `latest.json`
+    now points at the gemma run (stamped copies are authoritative).
+    Future arm candidate if ever needed: matrix-coder-fast (thinking
+    disabled).
+  - **M6 recon (guest-unwind slice):** gap found — `admin.delete_user`
+    unwinds mem0 memories only (`delete_all(user_id=…)`); record rows
+    (incl. type=episodic summaries) survive. `records.mark_user_deleted`
+    already tombstones every active row for a user — wiring it into
+    `admin.delete_user` closes the M6 guest gate's "clean unwind on
+    revoke" (plus runbook + CLI wrapper + tests).
+- **2026-12-12 (d) (M6 started — guest-unwind slice LANDED; uncommitted,
+  commits disabled):** `admin.unwind_user(user_id)` — the M6 guest gate's
+  "clean unwind on revoke": three **independent best-effort** stores
+  (a failure in one never skips the others): mem0 memories; records-layer
+  rows tombstoned via `mark_user_deleted` (incl. type=episodic summaries);
+  profile files `{uid}.json`+`.md` under `MEMORY_PROFILE_DIR`. Per-store
+  counts in the return; `records_tombstoned=-1` signals the records layer
+  was unavailable. `delete_user` kept as a backward-compatible wrapper
+  (mem0 count). `DELETE /api/memory/users/{id}` response gains additive
+  keys `records_tombstoned` + `profile_files_removed` (the CLI prints
+  them automatically — no CLI change needed). Runbook Step 4 rewritten
+  (unwind semantics + log-line and profile-file verification).
+  Motivation (recon gap): the old `delete_user` unwound mem0 ONLY —
+  records rows (incl. episodic) and profile files survived a revoke.
+  Tests: test_unit 188 → **194, all green** (mem0 count, tombstone
+  capture, profile removal, mem0-failure independence, records-
+  unavailable → -1, wrapper compat). **Activation = Step B skill-runner
+  rebuild (batch with the rest of M6 — capture callback, projects, MCP
+  tools); no live guest has been unwound yet.**
+- **2026-12-12 (M5 eval suite + layered injection + portal injection —
+  memory_todo §4 Phase M5; uncommitted, commits disabled):** the
+  "prove it works, then inject more of it" phase, code-complete.
+  Landed:
+  - **Eval suite (G10):** `scripts/memory-eval.sh` +
+    `skills/runner/memory/eval/{run_eval.py,scenarios.py}` — the frozen
+    10-scenario suite (explicit recall · implicit preference learned
+    across 3 simulated conversations · preference applied in a new chat ·
+    contextual scoping (invest-hub rule does not leak) · contradiction
+    latest-wins · hypothetical ≠ actual · forgotten-not-resurrected ·
+    relevance (no irrelevant injection) · user isolation (both
+    directions) · graceful failure) runs against THROWAWAY users
+    (`memory_eval`/`memory_eval2`) in a throwaway container on ai-net
+    (working tree mounted ro, no published ports, self-cleaning before +
+    after). Deterministic scorers only. Baseline artifact:
+    `homelab_reports/memory_eval/latest.json` + stamped copies.
+    **Baseline RECORDED 2026-12-12: 10/10 PASS** (matrix-coder extraction,
+    threshold 0.5, budget 1500/750/1250). Model A/B harness built in
+    (`--extraction-model` + `--label`, override applied before the memory
+    package imports); the comparative run itself is pending.
+  - **Layered injection (G8/Q8):** `context.py` gains `estimate_tokens`
+    (public alias), `allocate_layer_budgets` (profile ≤ min(750, 25%),
+    project ≤ min(1250, 25%), memories = remainder — deterministic),
+    `render_memory_block(budget_tokens=...)`, and `render_layered_block`
+    (pure: order profile → project → memories, cap each layer, hard-cap
+    the whole block at ~4 chars/token). `interface.render_context` takes
+    the hint and composes the profile layer (`_profile_layer` —
+    consent-gated, guest scopes never get one, degrades to "");
+    `main.py` adds `POST /api/memory/context` (caller's own layered block
+    for the portal callback + budget verification; personal scope only)
+    and the `ChatRequest.memory.budget_tokens` per-client hint (pi/coding
+    stays lean: no hint → 1500 default). Tests:
+    `tests/test_layered_injection.py` **44 checks**, wired into
+    `scripts/memory-regression.sh` host suite.
+  - **Portal gateway injection (G12 / harness_todo P2-3):**
+    `litellm/homelab_memory_inject.py` — LiteLLM CustomLogger callback
+    (`memory_inject` instance): server-validated identity only
+    (`MEMORY_INJECT_IDENTITIES` map `<litellm identity>=<runner key>`,
+    fail-closed when empty/unknown), chat-model allowlist
+    (`MEMORY_INJECT_MODELS`; empty → no injection; pi/coding surfaces
+    never injected), recursion guard (skip when any message already
+    carries `<long_term_memory>`), temp-chat exclusion
+    (`metadata.temp_chat`), non-chat call types skipped, `MEMORY_INJECT_
+    BUDGET` (default 4000, Q8) passed to the runner as the per-client
+    hint; EVERY failure path logs and returns None — a memory outage can
+    never break a chat completion. Fetches the caller's layered block
+    from `POST /api/memory/context` with the mapped runner key. Tests:
+    `tests/test_homelab_memory_inject.py` **23 tests** (pure decision
+    logic, fetch monkeypatched, no litellm/network). Compose:
+    `compose.ai-core.yml` gains the `/app/homelab_memory_inject.py:ro`
+    mount (mount-before-reference rule — the 2026-12-04 incident class)
+    + `MEMORY_INJECT_ENABLED/IDENTITIES/MODELS/BUDGET` +
+    `MEMORY_SERVICE_URL` passthroughs. **INERT by default**
+    (`MEMORY_INJECT_ENABLED=false`).
+  - **Verification (this session):** full host suites green — unit 188,
+    identity 39, records 43, synthesis 67, dreaming 56, layered
+    injection 44, dedupe 40, spaces 79, truncation 33,
+    consent-enforcement 51, propose-only-guard 76, profile-repo-guard 10,
+    profile 63, memory_review 55, harness_reflection 106; repo tests
+    memory_inject 23 / guardrails / context-sync / egress / key-threading
+    / skills-yaml / portal-browse all OK; `compose.ai-core.yml` validates
+    (`docker compose config`).
+  **Manual pending (Chuck):** (1) **Step B image rebuild/recreate** —
+  `render_context` layering + `/api/memory/context` are baked-code
+  (memory/ is COPY'd into skill-runner:local); live gate checks
+  (profile facts used without retrieval hit; budget respected; portal
+  e2e) need it. (2) **Portal injection enablement** — add the callbacks
+  entry (`homelab_memory_inject.memory_inject`) via the proposed-config
+  runbook (`scripts/litellm-config-apply.sh`; the module must be mounted
+  first — compose change above ships with the recreate), set
+  `MEMORY_INJECT_ENABLED=true` + `MEMORY_INJECT_IDENTITIES` +
+  `MEMORY_INJECT_MODELS` in `.env`; explicit ask only, severs active
+  proxy sessions. (3) Model A/B comparative run when desired.
 - **2026-11-14 (current state):** (1) **Hybrid (BM25) search live** — the
   Phase 13 eval found retrieval was dense-only (mem0 logged "fastembed not
   installed"); `skills/runner/Dockerfile` now installs `fastembed==0.9.1`

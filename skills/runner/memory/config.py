@@ -111,6 +111,22 @@ class MemoryConfig:
     # retrieval budget). 10s is generous headroom for store ops.
     admin_timeout_ms: int = 10000
     max_context_tokens: int = 1500
+    # M5 layered injection (memory_todo §4 Phase M5 / Q8): the total
+    # chat budget scales 1500 → ~4000 via the per-client hint
+    # (ChatRequest.memory.budget_tokens); within a budget the layers are
+    # profile (always-on, capped at context_profile_tokens) + project
+    # summary (when relevant, capped at context_project_tokens) +
+    # memories with the remainder. pi/coding sessions stay lean at the
+    # default 1500 (no hint).
+    context_profile_tokens: int = 750
+    context_project_tokens: int = 1250
+    # M1 structured record layer (memory_todo §4 Phase M1): the
+    # memory_records table in the existing homelab MySQL mirrors every
+    # stored fact (type/scope/origin/confidence/status/evidence).
+    # Write-path sync is NON-FATAL — a records failure never blocks a
+    # memory write. Kill switch for the sync (the vector store is
+    # unaffected either way).
+    records_enabled: bool = True
     # Dreaming gap-analysis (memory_todo.md M2 / TODO 1): the dreamer is
     # READ + ANALYZE ONLY — it persists gap/duplication/staleness findings
     # as data artifacts and never mutates memories, the harness, or any
@@ -123,6 +139,36 @@ class MemoryConfig:
     # marks a likely-duplicate pair (same knob as write-time dedupe by
     # default; the dreamer only FLAGS — merges are a later phase).
     dreamer_dup_threshold: float = 0.85
+    # Dedupe tuning (TODO 1, 2026-12-12 — the first live run produced
+    # 2038 findings on a 200-memory corpus): stem/restatement signals
+    # require content similarity >= this floor BEYOND the policy match;
+    # pairs per stem cluster capped; duplication findings truncated at
+    # the sanity ceiling (ranked by similarity + one summary finding).
+    # Flag-only in all cases — no merge execution anywhere.
+    dreamer_stem_sim_floor: float = 0.5
+    dreamer_max_pairs_per_stem: int = 5
+    dreamer_max_dup_findings: int = 200
+    # M2 dreamer WRITE passes (Phase M2 completion, Option C + Q2/Q7):
+    # Tier A/B writes within the P1-4 autonomy ladder — episodic summary
+    # records (Q2 Option A, inject:false), dedupe MERGE execution +
+    # confidence-decay writes (Q7: 60d flag / 120d expire, inferred only),
+    # hybrid pattern synthesis (deterministic candidates + LLM naming,
+    # >=2 evidence refs, min-observation floor, confidence 0.3-0.5 cap
+    # 0.9), weekly contradiction/supersede-repair sub-pass. Kill switches
+    # + family-key scope (chuck,dylan; agent/service excluded, guests M6).
+    dreamer_synthesis_enabled: bool = True
+    dreamer_episodic_enabled: bool = True
+    dreamer_merge_enabled: bool = True
+    dreamer_min_observations: int = 2
+    dreamer_init_confidence: float = 0.4
+    dreamer_confidence_step: float = 0.1
+    dreamer_confidence_cap: float = 0.9
+    dreamer_decay_flag_days: int = 60
+    dreamer_decay_expire_days: int = 120
+    dreamer_max_merges: int = 10
+    dreamer_max_writes: int = 10
+    dreamer_family_keys: str = "chuck,dylan"
+    dreamer_prompts_dir: str = ""
     # Propose-only bridge (TODO 4): harness-flavored dream findings become
     # OPEN proposal records in proposals/ (file + best-effort DB row).
     # The bridge never applies a proposal — applying is a human decision
@@ -205,12 +251,33 @@ def load_config() -> MemoryConfig:
         writeback_timeout_ms=_env_int("MEMORY_WRITEBACK_TIMEOUT_MS", 30000),
         admin_timeout_ms=_env_int("MEMORY_ADMIN_TIMEOUT_MS", 10000),
         max_context_tokens=_env_int("MEMORY_MAX_CONTEXT_TOKENS", 1500),
+        context_profile_tokens=_env_int("MEMORY_CONTEXT_PROFILE_TOKENS", 750),
+        context_project_tokens=_env_int("MEMORY_CONTEXT_PROJECT_TOKENS", 1250),
         extraction_instructions=os.environ.get(
             "MEMORY_EXTRACTION_INSTRUCTIONS", ""
         ).strip(),
         dreamer_enabled=_env_bool("MEMORY_DREAMER_ENABLED", True),
+        records_enabled=_env_bool("MEMORY_RECORDS_ENABLED", True),
         staleness_flag_days=_env_int("MEMORY_STALENESS_FLAG_DAYS", 90),
         dreamer_dup_threshold=_env_float("MEMORY_DREAMER_DUP_THRESHOLD", 0.85),
+        dreamer_stem_sim_floor=_env_float("MEMORY_DREAMER_STEM_SIM_FLOOR", 0.5),
+        dreamer_max_pairs_per_stem=_env_int("MEMORY_DREAMER_MAX_PAIRS_PER_STEM", 5),
+        dreamer_max_dup_findings=_env_int("MEMORY_DREAMER_MAX_DUP_FINDINGS", 200),
+        dreamer_synthesis_enabled=_env_bool("MEMORY_DREAMER_SYNTHESIS_ENABLED", True),
+        dreamer_episodic_enabled=_env_bool("MEMORY_DREAMER_EPISODIC_ENABLED", True),
+        dreamer_merge_enabled=_env_bool("MEMORY_DREAMER_MERGE_ENABLED", True),
+        dreamer_min_observations=_env_int("MEMORY_DREAMER_MIN_OBSERVATIONS", 2),
+        dreamer_init_confidence=_env_float("MEMORY_DREAMER_INIT_CONFIDENCE", 0.4),
+        dreamer_confidence_step=_env_float("MEMORY_DREAMER_CONFIDENCE_STEP", 0.1),
+        dreamer_confidence_cap=_env_float("MEMORY_DREAMER_CONFIDENCE_CAP", 0.9),
+        dreamer_decay_flag_days=_env_int("MEMORY_DREAMER_DECAY_FLAG_DAYS", 60),
+        dreamer_decay_expire_days=_env_int("MEMORY_DREAMER_DECAY_EXPIRE_DAYS", 120),
+        dreamer_max_merges=_env_int("MEMORY_DREAMER_MAX_MERGES", 10),
+        dreamer_max_writes=_env_int("MEMORY_DREAMER_MAX_WRITES", 10),
+        dreamer_family_keys=os.environ.get(
+            "MEMORY_DREAMER_FAMILY_KEYS", "chuck,dylan"
+        ).strip() or "chuck,dylan",
+        dreamer_prompts_dir=os.environ.get("MEMORY_DREAMER_PROMPTS_DIR", "").strip(),
         dreamer_proposals_enabled=_env_bool(
             "MEMORY_DREAMER_PROPOSALS_ENABLED", True
         ),

@@ -25,6 +25,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 RUNNER_ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 sys.path.insert(0, RUNNER_ROOT)
 
+# M5 isolation: the layered render_context reads the profile layer from
+# MEMORY_PROFILE_DIR — point it at a nonexistent path so these tests never
+# touch the live user-model dir (profile behavior is test_profile.py's job).
+os.environ["MEMORY_PROFILE_DIR"] = os.path.join(
+    os.environ.get("TMPDIR", "/tmp"), "memory-test-unit-no-profile"
+)
+
 from memory import (  # noqa: E402
     context,
     policy,
@@ -816,6 +823,85 @@ def test_phase8_admin():
         n = admin.delete_user("service")
         check("admin delete_user: service (bypass)", n == 1, f"n={n}")
         check("admin delete_user: routed", fake._mem.deleted_users == ["service"])
+
+        # ── unwind_user: clean unwind across all three stores (M6 gate) ──
+        # Redirect the profile store to a temp dir (unit tests must never
+        # touch the real MEMORY_PROFILE_DIR) and stub the records layer
+        # (no DB in unit tests), capturing the tombstone call.
+        import shutil
+        import tempfile
+        from pathlib import Path
+        from memory import profile as _profile_mod, records as _records_mod
+        _tmp = tempfile.mkdtemp(prefix="unwind_test_")
+        _orig_dir = _profile_mod.DEFAULT_PROFILE_DIR
+        _orig_avail = _records_mod.available
+        _orig_mark = _records_mod.mark_user_deleted
+        _tombstoned = []
+        try:
+            _profile_mod.DEFAULT_PROFILE_DIR = Path(_tmp)
+            (Path(_tmp) / "unwindtest.json").write_text("{}")
+            (Path(_tmp) / "unwindtest.md").write_text("# unwindtest")
+            _records_mod.available = lambda: True
+            _records_mod.mark_user_deleted = lambda uid: (
+                _tombstoned.append(uid), 7)[1]
+
+            fake._mem._data["unwindtest"] = [
+                {"id": "u1", "memory": "unwind target fact", "score": 0.5},
+            ]
+            res = admin.unwind_user("unwindtest")
+            check("unwind: mem0 count",
+                  res["mem0"] == 1 and fake._mem.deleted_users == ["service", "unwindtest"],
+                  str(res))
+            check("unwind: records tombstoned (uid captured)",
+                  _tombstoned == ["unwindtest"] and res["records_tombstoned"] == 7,
+                  str(res))
+            check("unwind: profile files removed",
+                  res["profile_files"] == 2
+                  and not (Path(_tmp) / "unwindtest.json").exists()
+                  and not (Path(_tmp) / "unwindtest.md").exists(),
+                  str(res))
+
+            # Independence: a mem0 failure must NOT skip records/profile.
+            class _BoomClient:
+                def _ensure_client(self):
+                    raise RuntimeError("boom")
+
+                def _with_timeout(self, fn, timeout_s=None):
+                    return fn()
+
+            _orig_client = interface._client
+            interface._client = _BoomClient()
+            try:
+                res2 = admin.unwind_user("unwindtest")
+            finally:
+                interface._client = _orig_client
+            check("unwind: mem0 failure does not skip records/profile",
+                  res2["mem0"] == 0 and _tombstoned == ["unwindtest", "unwindtest"]
+                  and res2["profile_files"] == 0,  # files already gone
+                  str(res2))
+
+            # records layer unavailable (no DB) → tombstone skipped (-1),
+            # other stores still unwound.
+            _records_mod.available = lambda: False
+            fake._mem._data["unwindtest3"] = [
+                {"id": "u3", "memory": "x", "score": 0.4},
+            ]
+            res3 = admin.unwind_user("unwindtest3")
+            check("unwind: records unavailable → -1, mem0 still unwound",
+                  res3["records_tombstoned"] == -1 and res3["mem0"] == 1,
+                  str(res3))
+
+            # delete_user wrapper: backward-compatible mem0 count.
+            fake._mem._data["wraptest"] = [
+                {"id": "w1", "memory": "x", "score": 0.5},
+            ]
+            check("unwind: delete_user wrapper returns mem0 count",
+                  admin.delete_user("wraptest") == 1)
+        finally:
+            _profile_mod.DEFAULT_PROFILE_DIR = _orig_dir
+            _records_mod.available = _orig_avail
+            _records_mod.mark_user_deleted = _orig_mark
+            shutil.rmtree(_tmp, ignore_errors=True)
 
         # ── health ──
         h = admin.health()
