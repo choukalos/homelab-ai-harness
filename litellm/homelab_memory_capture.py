@@ -53,10 +53,12 @@ and never affects the response.
 
 Cost profile: one captured turn = one extraction LLM call on the runner
 (matrix-coder per the 2026-12-12 A/B). The identity map + model
-allowlist + enrollment allowlist + min-size gate bound the volume; the
-async writeback queue (G11) remains deferred. NOTE (approved 2026-12-12):
-portal/Siri chats that ALSO offer an explicit remember button are
-captured too — both write surfaces coexist by design.
+allowlist + enrollment allowlist + min-size gate + in-flight cap bound
+the volume; the async writeback queue (G11 — bounded worker with
+idle-time processing, Chuck's stated direction) remains a later phase.
+NOTE (approved 2026-12-12): portal/Siri chats that ALSO offer an
+explicit remember button are captured too — both write surfaces coexist
+by design.
 
 Unit-tested: ``tests/test_homelab_memory_capture.py`` (host-side,
 standalone ``python3`` runner — no litellm import needed).
@@ -125,6 +127,16 @@ def _max_chars() -> int:
         return max(1, int(_env("MEMORY_CAPTURE_MAX_TURN_CHARS", str(DEFAULT_MAX_TURN_CHARS))))
     except ValueError:
         return DEFAULT_MAX_TURN_CHARS
+
+
+DEFAULT_MAX_INFLIGHT = 2
+
+
+def _max_inflight() -> int:
+    try:
+        return max(1, int(_env("MEMORY_CAPTURE_MAX_INFLIGHT", str(DEFAULT_MAX_INFLIGHT))))
+    except ValueError:
+        return DEFAULT_MAX_INFLIGHT
 
 
 def _allowlist(name: str) -> List[str]:
@@ -297,6 +309,14 @@ def _schedule(runner_key: str, user_text: str, assistant_text: str,
     size = len(user_text) + len(assistant_text)
     if size < _min_chars():
         return  # noise turn — no extraction spend
+    if len(_TASKS) >= _max_inflight():
+        # v1 stopgap for bounded downstream concurrency (Chuck 2026-12-12:
+        # "only run so many concurrent connections"). The dropped turn is
+        # logged, not buffered — the real queue (G11: bounded worker +
+        # idle-time processing) is the planned later phase.
+        logger.warning("memory-capture: dropped turn (in-flight cap %d reached) identity=%s",
+                       _max_inflight(), ident)
+        return
     user_text = _truncate(user_text, _max_chars())
     assistant_text = _truncate(assistant_text, _max_chars())
     task = asyncio.create_task(

@@ -777,10 +777,23 @@ record layer exposes projects and explainability.
       digest auto-capture tagging = **LATER** (source=litellm_capture
       already in metadata; add filter/bulk-reject only if noise
       appears). (e) Guests never captured via litellm — **CONFIRMED**.
-      OPEN: `/nosync` keep/drop/rename — Chuck asked what it is for;
-      explained as the real-time per-turn "don't save this" escape hatch
-      (zero state, works from any client), decision pending. Then: build
-      the runner endpoint + wiring (one batched recreate).**
+      RESOLVED: `/nosync` KEEP as built (Chuck 2026-12-12). Queueing
+      direction recorded: **G11 = later phase** (Chuck: bounded
+      concurrent connections + idle-time processing is ideal); v1
+      stopgap = MEMORY_CAPTURE_MAX_INFLIGHT cap (default 2, drops
+      logged). **Implementation LANDED 2026-12-12: runner endpoint
+      POST /api/memory/capture (auth like remember → consent choke
+      point → is_medical_text fail-closed both sides → learn_from_turn
+      with the new conservative CAPTURE_EXTRACT_PROMPT; endpoint tests
+      27/27 in-container) + wiring staged INERT (compose mount+envs;
+      proposed-config diff = one callbacks entry, live-diff clean;
+      apply-script validation extended for single-recreate activation;
+      .env knobs ENABLED=false / IDENTITIES=chuck). ACTIVATION (Chuck
+      explicit ask, idle window, NOT the 04:00 CT dreamer window):
+      (1) skill-runner Step B rebuild+recreate (endpoint live; also
+      activates unwind_user), (2) flip MEMORY_CAPTURE_ENABLED=true,
+      (3) litellm-config-apply.sh (one recreate lands mount + callbacks
+      + the inject logging fix together).**
 - [x] Guest scopes (Q9 Option A): `guest-<name>` keys map to
       `user_id=guest-<name>` in `MEMORY_USER_KEYS`; guest memories private
       to the guest key; ~~**guest revoke runbook extended** to unwind guest

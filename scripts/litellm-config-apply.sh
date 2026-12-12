@@ -113,6 +113,27 @@ print(f'  ok: {type(mi.memory_inject).__name__}')
   log "validate: memory-inject module + mount ok"
 fi
 
+if grep -q 'homelab_memory_capture' "$PROPOSED"; then
+  log "validate: memory-capture module import (host-side; same incident class)..."
+  (cd "$REPO/litellm" && python3 -c "
+import homelab_memory_capture as mc
+assert hasattr(mc, 'memory_capture'), 'memory_capture instance missing'
+print(f'  ok: {type(mc.memory_capture).__name__}')
+") || die "homelab_memory_capture does not import — STOP (2026-12-04 incident class)"
+  # The mount must exist in the running container OR be declared in the
+  # compose file: a compose-declared mount lands in the recreated
+  # container BEFORE the proxy starts (single-recreate activation; the
+  # incident class is config referencing a module absent at STARTUP).
+  if docker inspect "$CONTAINER" --format '{{json .Mounts}}' | grep -q '/app/homelab_memory_capture.py'; then
+    log "validate: memory-capture mount present in running container"
+  elif grep -q 'homelab_memory_capture.py' "$COMPOSE_FILE"; then
+    log "validate: memory-capture mount declared in compose (lands at the recreate below)"
+  else
+    die "homelab_memory_capture.py is neither mounted in the container nor declared in $COMPOSE_FILE — STOP (2026-12-04 incident class)"
+  fi
+  log "validate: memory-capture module + mount ok"
+fi
+
 # --- 3b. Context sync — refresh model_info from upstream max_model_len --------
 # model_info.max_input_tokens is static config; the real window lives upstream
 # (OMLX/vLLM report max_model_len at /v1/models). Sync the proposed config so

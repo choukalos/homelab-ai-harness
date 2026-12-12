@@ -53,6 +53,30 @@ services:
       - MEMORY_INJECT_MODELS=${MEMORY_INJECT_MODELS:-}
       - MEMORY_INJECT_BUDGET=${MEMORY_INJECT_BUDGET:-4000}
       - MEMORY_SERVICE_URL=${MEMORY_SERVICE_URL:-http://skill-runner:8091}
+      # M6 memory capture (memory_todo Phase M6 / G13): litellm callback
+      # that forwards (user, assistant) turns for enrolled identities on
+      # allowlisted chat models to skill-runner POST /api/memory/capture
+      # (consent choke point + medical fail-closed + learn_from_turn).
+      # INERT until ALL of: (1) this compose change is applied (recreate —
+      # the module must be mounted BEFORE the config references it, the
+      # 2026-12-04 incident class), (2) the callbacks entry is added via
+      # the proposed-config runbook (scripts/litellm-config-apply.sh),
+      # (3) the runner endpoint is live (skill-runner rebuild), (4)
+      # MEMORY_CAPTURE_ENABLED=true + MEMORY_CAPTURE_IDENTITIES populated.
+      # Fail-open for chat: capture failures log a WARNING and never affect
+      # the response.
+      - MEMORY_CAPTURE_ENABLED=${MEMORY_CAPTURE_ENABLED:-false}
+      # Enrollment allowlist (identity NAMES only, e.g. "chuck"); runner
+      # keys resolve via MEMORY_INJECT_IDENTITIES (shared map, one
+      # rotation point). Empty = nobody captured (fail-closed). v1 = chuck
+      # only (Chuck 2026-12-12; dylan/guests a later phase).
+      - MEMORY_CAPTURE_IDENTITIES=${MEMORY_CAPTURE_IDENTITIES:-}
+      - MEMORY_CAPTURE_MIN_TURN_CHARS=${MEMORY_CAPTURE_MIN_TURN_CHARS:-40}
+      - MEMORY_CAPTURE_MAX_TURN_CHARS=${MEMORY_CAPTURE_MAX_TURN_CHARS:-4000}
+      # v1 in-flight cap (bounded downstream concurrency — Chuck 2026-
+      # 12-12: "only run so many concurrent connections"); the G11 queue
+      # (bounded worker + idle-time processing) is the planned later phase.
+      - MEMORY_CAPTURE_MAX_INFLIGHT=${MEMORY_CAPTURE_MAX_INFLIGHT:-2}
     networks:
       - ai-net
     ports:
@@ -73,6 +97,7 @@ services:
       # force recreate via scripts/litellm-config-apply.sh (Chuck, explicit
       # ask only).
       - ../litellm/homelab_memory_inject.py:/app/homelab_memory_inject.py:ro
+      - ../litellm/homelab_memory_capture.py:/app/homelab_memory_capture.py:ro
       - /home/chuck/data/litellm:/app/data
       - ../mcp:/home/chuck/homelab/mcp
     extra_hosts:

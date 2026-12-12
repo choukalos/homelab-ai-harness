@@ -1049,6 +1049,38 @@ defeated; the miss + 4–10× latency are intrinsic to gemma4:31b-on-Ollama**
   zero state, any client; medical is separately fail-closed); his call.
   Earlier same day: task-40 board removal + pre-warm infra (entry (f)),
   committed+pushed as 5c61321.
+- **2026-12-12 (h) (M6 capture implementation LANDED end-to-end, staged
+  inert; /nosync KEPT; G11 queue = later phase):** Chuck's follow-ups:
+  /nosync kept as built; queueing endorsed as a LATER phase (his
+  rationale: bounded concurrent connections + idle-time processing is
+  ideal) → v1 stopgap landed instead: `MEMORY_CAPTURE_MAX_INFLIGHT`
+  (default 2; over-cap turns dropped + WARNING-logged, never buffered).
+  **Runner endpoint** `POST /api/memory/capture` (skills/runner/main.py):
+  same auth as remember (X-API-Key → resolve_user_id), turn validation
+  (well-formed user/assistant str content only, ≤8000 chars total),
+  consent choke point (consent.check personal — the service principal is
+  denied for REAL), medical fail-closed (is_medical_text on BOTH user and
+  assistant text), then learn_from_turn with the new conservative
+  CAPTURE_EXTRACT_PROMPT (user statements authoritative; assistant reply
+  = context only; questions/hypotheticals/small talk skipped; silence is
+  a normal success). **Endpoint tests 27/27 in-container**
+  (tests/test_memory_capture_endpoint.py — TestClient + stubbed
+  learn_from_turn asserting prompt/source/messages normalization; real
+  consent + real medical scan; auth/validation matrix). Capture module
+  suite 27 → **33/33** (in-flight cap + bad-int fallback). Wiring staged
+  INERT: compose.ai-core.yml (capture mount + 5 env passthroughs),
+  config.proposed.yml (regenerate-from-live discipline — diff vs live =
+  header + ONE callbacks entry), apply-script pre-validation extended
+  (host-side import + mount check accepting a compose-declared mount →
+  SINGLE-recreate activation, incident-class semantics preserved), .env
+  knobs (ENABLED=false, IDENTITIES=chuck, min/max/inflight; .env is
+  untracked+gitignored — never committed). Adjacent suites still green:
+  inject 24 OK, memory test_unit 194 ALL PASS. **ACTIVATION sequence
+  (Chuck explicit ask, idle window, NOT the 04:00 CT dreamer window):
+  (1) skill-runner Step B rebuild + recreate — activates the endpoint
+  AND the M6 unwind slice together; (2) flip MEMORY_CAPTURE_ENABLED=
+  true; (3) litellm-config-apply.sh — one recreate lands the mount +
+  callbacks entry + the staged inject INFO-logging fix together.**
 - **2026-12-12 (M5 eval suite + layered injection + portal injection —
   memory_todo §4 Phase M5; uncommitted, commits disabled):** the
   "prove it works, then inject more of it" phase, code-complete.

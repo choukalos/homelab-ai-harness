@@ -1525,6 +1525,111 @@ def memory_remember_scoped(
     }
 
 
+class MemoryCaptureRequest(BaseModel):
+    messages: list[dict]
+    source: Optional[str] = None   # provenance label (default "litellm_capture")
+    model: Optional[str] = None    # chat model that produced the turn (log only)
+
+
+# Fact-extraction prompt for the CAPTURE path (Phase M6). Contrast with
+# REMEMBER_EXTRACT_PROMPT (explicit "the user asked to remember this" →
+# extract aggressively): captured turns are IMPLICIT — the conservative
+# rule is silence-unless-durable. The assistant reply is context only;
+# facts must come from the user's own statements.
+CAPTURE_EXTRACT_PROMPT = (
+    "The following is one captured chat turn (a user message and the "
+    "assistant's reply) from an ongoing conversation with this user. "
+    "Extract ONLY durable facts the USER states about themselves: "
+    "preferences, people and relationships, projects, family matters, key "
+    "dates, places they live or work, health details they share "
+    "voluntarily. Rules: the user's own statements are authoritative — use "
+    "the assistant reply for context only, never extract the assistant's "
+    "claims or suggestions as facts about the user. Skip questions, "
+    "hypotheticals, jokes, tentative musings, small talk, and anything the "
+    "user is unsure about. Keep each fact specific and self-contained "
+    "(names, dates, places). If the turn contains no durable fact about "
+    "the user, extract nothing. Do not invent details."
+)
+
+
+@app.post("/api/memory/capture")
+def memory_capture_scoped(
+    body: MemoryCaptureRequest,
+    x_api_key: Optional[str] = Header(None),
+) -> dict:
+    """Store durable facts from a CAPTURED chat turn (Phase M6 write path).
+
+    The litellm capture callback (``homelab_memory_capture.py``) forwards
+    (user, assistant) turns for enrolled identities on allowlisted chat
+    models — the "memory with zero client software" path. Same per-user
+    auth as ``/api/memory/remember`` (caller's own ``X-API-Key`` →
+    ``resolve_user_id()``); writes land under the caller's private scope.
+
+    Consent: the standing-consent choke point (``consent.check`` personal)
+    gates the write; medical content fails CLOSED (never captured).
+    Extraction is conservative (``CAPTURE_EXTRACT_PROMPT``) — extracting
+    nothing is a normal, successful outcome (``stored: 0``).
+    """
+    from memory import consent as _consent
+
+    if not SKILL_RUNNER_API_KEY:
+        raise HTTPException(status_code=503, detail="API keys not configured")
+    allowed = [k.strip() for k in SKILL_RUNNER_API_KEY.split(",") if k.strip()]
+    if x_api_key not in allowed:
+        raise HTTPException(status_code=403, detail="Invalid API key")
+    user_id = resolve_user_id(x_api_key)
+    if user_id == USER_UNKNOWN:
+        raise HTTPException(status_code=403, detail="Key not mapped to a user")
+
+    # --- turn validation: keep well-formed user/assistant text only ------
+    msgs: list[dict] = []
+    for m in body.messages or []:
+        if not isinstance(m, dict):
+            continue
+        role = str(m.get("role") or "").strip().lower()
+        content = m.get("content")
+        if role in ("user", "assistant") and isinstance(content, str) and content.strip():
+            msgs.append({"role": role, "content": content.strip()})
+    if not any(m["role"] == "user" for m in msgs):
+        raise HTTPException(status_code=400, detail="at least one user message is required")
+    total_chars = sum(len(m["content"]) for m in msgs)
+    if total_chars > 8000:
+        raise HTTPException(status_code=400, detail="turn too long (max 8000 chars total)")
+
+    user_text = "\n".join(m["content"] for m in msgs if m["role"] == "user")
+    all_text = "\n".join(m["content"] for m in msgs)
+
+    # --- consent choke point (personal scope; standing rule) --------------
+    decision = _consent.check(_consent.SCOPE_PERSONAL, user_id)
+    if not decision.allowed:
+        logger.info("memory-capture: consent denied user=%s reason=%s",
+                    user_id, decision.reason)
+        return {"user_id": user_id, "scope": "private", "stored": 0,
+                "memory_ids": [], "skipped": "consent", "reason": decision.reason}
+
+    # --- medical fail-closed (never captured, text scan) -------------------
+    if _consent.is_medical_text(user_text) or _consent.is_medical_text(all_text):
+        logger.info("memory-capture: medical content skipped (fail-closed) user=%s",
+                    user_id)
+        return {"user_id": user_id, "scope": "private", "stored": 0,
+                "memory_ids": [], "skipped": "medical",
+                "reason": "medical content is never captured"}
+
+    # --- extract + store (conservative prompt; silence is normal) ----------
+    source = (body.source or "litellm_capture")[:32] or "litellm_capture"
+    ids = interface.learn_from_turn(
+        user_id,
+        msgs,
+        source=source,
+        importance="normal",
+        prompt=CAPTURE_EXTRACT_PROMPT,
+    )
+    logger.info("memory-capture: turn processed user=%s stored=%d source=%s model=%s",
+                user_id, len(ids), source, (body.model or "")[:64])
+    return {"user_id": user_id, "scope": "private", "stored": len(ids),
+            "memory_ids": ids, "skipped": None}
+
+
 # ---------------------------------------------------------------------------
 # Profile endpoints (memory_todo.md Phase M3 — pulled forward from M4
 # per Q13): the caller's own auto-learned profile. Same per-user auth

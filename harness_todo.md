@@ -337,17 +337,19 @@ Design:
 we know *that* Chuck was unhappy, not *why*. Also no harness-level KPI.
 
 **Do:**
-- [x] pi extension/hook writing `metrics.jsonl` events: skill activated
-      (+version), guard fired/blocked, loop-police verdict, tool errors,
-      model used, session duration, artifact produced. Exclude eval/benchmark
-      sessions from production numbers (flow-next lesson).
-      **(2026-12-12: Created `pi-extensions/execution-tracer.ts` — tracks
-      session lifecycle (start/shutdown, duration), model changes, tool
-      execution (name, duration, errors), agent runs, and skill activations.
-      Writes to `~/.pi/metrics.jsonl`. Excludes eval/benchmark sessions.
-      Installation: copy to `~/.pi/agent/extensions/` (global) or
-      `.pi/extensions/` (project-local), then `/reload`. README with
-      examples and privacy notes in `pi-extensions/README.md`.)**
+- [x] ~~pi extension/hook writing `metrics.jsonl` events~~ → **REVERSED in
+      favor of a gateway/universal callback (Chuck, 2026-12-12).** A client-side
+      pi extension (`pi-extensions/execution-tracer.ts`) was built and committed
+      (`c6e5c76`), then **removed** (`git rm`) because the gateway approach is
+      strictly better for the "all clients" goal — see the plan below. The
+      extension covered pi only and required a per-machine install; the gateway
+      covers pi + Siri + Dylan + guests + chat clients with one server-side
+      callback and zero client software.
+      **(Removed 2026-12-12. Tradeoff accepted: pi-NATIVE tool errors
+      (`bash`/`read`/`write`/`edit` execute in the pi process, never through
+      the gateway) and loop-police verdicts are NOT gateway-capturable. Fine
+      for the primary KPI; revisit only if those specific signals are ever
+      needed — that would be the one case for a pi-native hook.)**
 - [ ] For media/creative jobs: persist workflow config, prompts, model/
       checkpoint ids, seeds, reference images alongside artifacts (already
       partly done in the media job ledger — extend to skill-runner jobs).
@@ -367,6 +369,81 @@ we know *that* Chuck was unhappy, not *why*. Also no harness-level KPI.
 - [ ] Feed metrics + traces into `harness_reflection` as first-class inputs
       (upgrades weakness mining from "read 4 transcripts" to population
       stats); small Grafana panel; weekly digest pointer already exists.
+
+#### P2-1 gateway telemetry callback — PLAN (deferred until M6 settles)
+
+**Decision (Chuck, 2026-12-12):** capture execution telemetry at the
+**gateway** (universal, server-side), not via a client-side pi extension.
+One callback covers pi + Siri + Dylan + guests + chat clients with zero
+client software. The pi extension built for this was removed (see above).
+
+**Do NOT build yet — two reasons:**
+1. **M6 gateway capture is landing in parallel right now.** The M6
+   memory-capture callback (`litellm/homelab_memory_capture.py`) is under
+   active edit (uncommitted work on `main.py` capture endpoint, compose,
+   apply script as of 2026-12-12). Building a competing gateway callback
+   this second invites a conflict. Wait for M6 to commit/settle.
+2. **Most of P2-1 is already covered server-side** (table below) — a new
+   callback only adds the guard-fired + model-usage deltas.
+
+**Distinction — M6 capture ≠ P2-1 telemetry (same infra, different payload):**
+- **M6 `homelab_memory_capture.py`** captures conversation *text*
+  (user+assistant turns) → POSTs to skill-runner `/api/memory/capture` →
+  `interface.learn_from_turn` (memory extraction). Payload = messages.
+- **P2-1 telemetry** would capture *execution events* (tool calls, errors,
+  durations, model, identity, guard verdicts) → KPI/observability. Payload
+  = telemetry events. **Different consumer, different sink — do NOT merge
+  into the memory-extraction path.** Share the *pattern*, not the endpoint.
+
+**Already covered server-side (no new capture needed):**
+
+| P2-1 metric | Source (already live) |
+|---|---|
+| First-pass success KPI | `skills/runner/execution_metrics.py` (kanban DB) |
+| Skill/job failure rate | `skills/runner/jobs_metrics.py` → `skill_jobs_total{status}` |
+| Revision/rerun rate | `skills/runner/jobs_metrics.py` → `skill_jobs_rerun_total` |
+| Token spend | LiteLLM spend tracking (per-key/per-model) |
+| Job duration | `skills/runner/jobs_metrics.py` histogram |
+
+**What a gateway telemetry callback would ADD (the only real deltas):**
+- Guard fired/blocked events (`litellm/homelab_guardrails.py` precedent).
+- Model-usage telemetry per identity (beyond spend totals).
+- (Optional) MCP tool-call success/failure at the proxy edge.
+
+**Implementation recipe (reuse the M6 capture pattern — proven, in-tree):**
+- Model it on `litellm/homelab_memory_capture.py` once M6 lands. Reuse:
+  - **Gating chain** (`_capture_target`-style): enabled flag → model
+    allowlist → identity enrollment → fail-closed. Silent skip on any
+    miss, never an error (telemetry must never break a chat turn).
+  - **Identity resolution**: `end_user_id` then `user_id` off
+    `user_api_key_dict`; enrollment via a comma-separated NAMES allowlist,
+    keys resolved through the shared `MEMORY_INJECT_IDENTITIES` map (one
+    rotation point).
+  - **Transport**: fire-and-forget on `asyncio.to_thread` (the blocking-fetch
+    self-deadlock lesson — the runner's extraction calls BACK into litellm,
+    so the proxy event loop must stay free). Bounded live-task set with
+    done-callbacks.
+  - **Both hooks**: `async_post_call_success_hook` (non-streaming) +
+    `async_post_call_streaming_iterator_hook` (wrap the chunk iterator,
+    yield unchanged, fire only on a normally-completed stream).
+  - **Logging**: attach the module's own flushing StreamHandler (litellm
+    configures handlers only for its own namespaces; a bare logger falls to
+    lastResort=WARNING+ and INFO receipts vanish — lesson recorded in the
+    inject/capture modules 2026-12-12).
+  - **Env conventions**: `*_ENABLED` default false (inert until Chuck flips),
+    `MEMORY_CAPTURE_*` / `MEMORY_INJECT_*` naming, compose passthrough.
+- **Sink:** a telemetry endpoint (NOT `/api/memory/capture`) or a Prometheus
+  counter/gauge in the callback itself; keep it out of the memory-extraction
+  path so the two never cross-contaminate.
+- **Exclusion:** eval/benchmark sessions (the flow-next lesson) — tag via a
+  metadata flag or model/identity allowlist, same as the extension did.
+- **Go-live:** needs a litellm recreate (Chuck's explicit-ask rule, same as
+  M5/M6). Batch with the M6 recreate if timing allows — one restart, not two.
+
+**Sequencing:** (1) M6 capture commits + settles → (2) build the telemetry
+callback on the same pattern → (3) batch the litellm recreate with M6's.
+Until then, P2-1's headline KPI + supporting metrics are already live via
+`execution_metrics.py` + `jobs_metrics.py` + LiteLLM spend.
 
 ### P2-2. Per-skill quality gates + bounded revision loops 🟡
 

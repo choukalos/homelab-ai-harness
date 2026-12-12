@@ -28,7 +28,7 @@ import homelab_memory_capture as mc  # noqa: E402
 ENV_KEYS = (
     "MEMORY_CAPTURE_ENABLED", "MEMORY_INJECT_MODELS",
     "MEMORY_INJECT_IDENTITIES", "MEMORY_CAPTURE_IDENTITIES",
-    "MEMORY_SERVICE_URL",
+    "MEMORY_SERVICE_URL", "MEMORY_CAPTURE_MAX_INFLIGHT",
     "MEMORY_CAPTURE_MIN_TURN_CHARS", "MEMORY_CAPTURE_MAX_TURN_CHARS",
 )
 
@@ -38,6 +38,7 @@ BASE_ENV = {
     "MEMORY_INJECT_IDENTITIES": "user-chuck=key-chuck,user-dylan=key-dylan",
     "MEMORY_CAPTURE_IDENTITIES": "user-chuck",
     "MEMORY_SERVICE_URL": "http://skill-runner:8091",
+    "MEMORY_CAPTURE_MAX_INFLIGHT": "5",
 }
 
 
@@ -198,6 +199,31 @@ class TestTurnSize(CaptureTestCase):
         os.environ["MEMORY_CAPTURE_MAX_TURN_CHARS"] = "garbage"
         self.assertEqual(mc._min_chars(), 100)
         self.assertEqual(mc._max_chars(), mc.DEFAULT_MAX_TURN_CHARS)
+
+    def test_inflight_cap_drops_excess(self):
+        import threading
+        os.environ["MEMORY_CAPTURE_MAX_INFLIGHT"] = "1"
+        gate = threading.Event()
+        seen = []
+
+        def slow_post(runner_key, user_text, assistant_text, model, ident):
+            seen.append(ident)
+            gate.wait(timeout=3)  # first capture blocks; second must be dropped
+
+        mc._post_capture = slow_post
+
+        async def run():
+            mc._schedule("key-chuck", "u" * 50, "a" * 50, "chat-model-a", "user-chuck")
+            await asyncio.sleep(0.1)          # let the first task start + block
+            mc._schedule("key-chuck", "u" * 50, "a" * 50, "chat-model-a", "user-chuck")
+            gate.set()
+            await asyncio.gather(*mc._pending_tasks(), return_exceptions=True)
+        asyncio.run(run())
+        self.assertEqual(len(seen), 1)        # second dropped at the cap
+
+    def test_inflight_bad_int_falls_back(self):
+        os.environ["MEMORY_CAPTURE_MAX_INFLIGHT"] = "nope"
+        self.assertEqual(mc._max_inflight(), mc.DEFAULT_MAX_INFLIGHT)
 
 
 class TestNonStreamingHook(CaptureTestCase):
