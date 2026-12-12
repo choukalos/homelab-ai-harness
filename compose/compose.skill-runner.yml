@@ -171,6 +171,11 @@ services:
       # always private to the caller). New volume — pre-create it chuck-owned
       # on the host (the container runs as uid 1000).
       - /home/chuck/data/skill-runner-sessions:/data/sessions
+      # Q13 profile auto-learn (memory plan TODO 3): durable profile store
+      # (0700 dir, 0600 JSON+md). Pre-create chuck-owned on the host (the
+      # container runs as uid 1000 and /home/chuck/data is root-owned in the
+      # image — unmounted mkdir fails with EACCES; found 2026-12-12).
+      - /home/chuck/data/user-model:/home/chuck/data/user-model
       # Harness reflection (Phase 3): the homelab repo is mounted read-only
       # (git log input) and the proposals/ subdir is mounted read-write as a
       # nested mount — the reflection job can ONLY write proposals/ inside
