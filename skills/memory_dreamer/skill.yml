@@ -1,0 +1,19 @@
+name: memory_dreamer
+version: "0.1"
+description: "Nightly dreaming gap-analysis pass (memory_todo M2/M3) — reads the target user's memories through the existing memory interface, flags gap / duplication / staleness findings, persists a private JSON + markdown artifact, and auto-learns the user's profile (delta-only, provenance + revertible, Q13). Never mutates memory, harness, or behavior."
+inputs:
+  - name: user
+    type: string
+    required: false
+    description: "User to dream about. Omit for interactive runs (uses the caller's own identity); scheduled runs must set it."
+  - name: persist
+    type: boolean
+    required: false
+    default: true
+    description: "Write the JSON + markdown artifacts (false = dry-run, report only)."
+config:
+  artifact_dir: /home/chuck/data/media/homelab_reports/memory_dreamer
+tools: []
+approval_gates: []
+channels: [cli, scheduler]
+max_runtime: 300

@@ -31,6 +31,19 @@ from .interface import (
     is_healthy,
     warmup,
 )
+from . import consent  # noqa: F401  (standing-consent choke point, TODO 2 extends)
+from .dreaming import (  # M2 dreaming gap-analysis (TODO 1)
+    DreamConfig,
+    DreamReport,
+    run_dream_pass,
+)
+from . import proposal_bridge  # noqa: F401  (TODO 4 — propose-only bridge)
+from .profile import (  # M3 profile auto-learn (TODO 3, Q13)
+    ProfileConfig,
+    auto_learn,
+    revert_field,
+    run_profile_pass,
+)
 from .jobctx import (
     job_identity,
     retrieve,
@@ -62,6 +75,18 @@ __all__ = [
     # Phase 8 — admin + observability
     "admin",
     "metrics",
+    # M2 / TODO 1 — dreaming gap-analysis + standing-consent choke point
+    "consent",
+    "DreamConfig",
+    "DreamReport",
+    "run_dream_pass",
+    # M3 / TODO 3 — profile auto-learn with provenance (Q13)
+    "ProfileConfig",
+    "auto_learn",
+    "revert_field",
+    "run_profile_pass",
+    # TODO 4 — propose-only bridge (dream findings -> proposals/ records)
+    "proposal_bridge",
     # Phase 3 (guest-access plan) — memory spaces / audiences / seeding
     "spaces",
 ]

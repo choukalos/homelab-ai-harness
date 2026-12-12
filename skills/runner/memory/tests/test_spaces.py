@@ -48,7 +48,33 @@ _ENV_KEYS = (
     "MEMORY_ENABLED", "MEMORY_SPACES_JSON", "MEMORY_GUEST_USER_IDS",
     "MEMORY_AUDIENCE_ADMIN_USERS", "MEMORY_USER_GROUPS",
     "MEMORY_HOUSEHOLD_ENABLED", "MEMORY_TIMEOUT_MS",
+    # TODO 2 consent enforcement: these suites must be hermetic w.r.t. the
+    # ambient environment. A sourced .env (scripts/memory-regression.sh)
+    # sets MEMORY_GUEST_USER_IDS=guest-gordon — that makes "coworker" a
+    # non-guest in spaces; and a real MEMORY_USER_KEYS map would
+    # (correctly!) withhold everything from the unenrolled test users via
+    # consent.enforce_hits. Pin both deterministically for the whole suite.
 )
+
+# Deterministic identity map for every block in this suite: the users
+# under test (chuck/dylan/coworker) are ALL enrolled, so TODO 2's
+# fail-closed personal enrollment check passes exactly as the pre-
+# consent behavior these tests assert.
+_TEST_USER_KEYS = "chuck=KEY_C,dylan=KEY_D,coworker=KEY_W"
+
+# Base env applied to EVERY _Env block: a hermetic identity map (TODO 2
+# enforce_hits enrollment) and the default guest set (coworker IS the
+# default guest; a sourced .env may override it to guest-gordon).
+_BASE_ENV = {
+    "MEMORY_USER_KEYS": _TEST_USER_KEYS,
+    "MEMORY_GUEST_USER_IDS": None,  # fall back to spaces.DEFAULT_GUEST_USER_IDS
+    # The .env sets MEMORY_AUDIENCE_ADMIN_USERS=chuck; test_audience_rules
+    # asserts the DEFAULT admin set (chuck included by default too, so
+    # that block is unaffected) — pin the default so resolve_spaces in
+    # other blocks sees the stock defaults.
+    "MEMORY_AUDIENCE_ADMIN_USERS": None,
+    "MEMORY_USER_GROUPS": None,
+}
 
 
 def check(name: str, cond: bool, detail: str = ""):
@@ -69,8 +95,10 @@ class _Env:
         self.saved = {}
 
     def __enter__(self):
-        for k, v in self.kwargs.items():
-            self.saved[k] = os.environ.get(k)
+        merged = {**_BASE_ENV, **self.kwargs}
+        for k, v in merged.items():
+            if k not in self.saved:
+                self.saved[k] = os.environ.get(k)
             if v is None:
                 os.environ.pop(k, None)
             else:
@@ -214,37 +242,40 @@ def test_load_spaces():
 # ── 2. Resolution + audience rules (pure) ────────────────────────────
 def test_resolve_spaces():
     print("spaces: resolve_spaces:")
-    d = spaces.default_spaces()
-    chuck = spaces.resolve_spaces("chuck", d)
-    check("chuck reads household+public",
-          set(chuck.readable) == {"household", "public"})
-    check("chuck writes household+public (default)",
-          set(chuck.writable) == {"household", "public"})
-    check("chuck is admin", chuck.is_admin and not chuck.is_guest)
-    dylan = spaces.resolve_spaces("dylan", d)
-    check("dylan reads household+public", set(dylan.readable) == {"household", "public"})
-    check("dylan not guest/admin", not dylan.is_guest and not dylan.is_admin)
-    guest = spaces.resolve_spaces("coworker", d)
-    check("guest reads public only", guest.readable == ("public",),
-          f"readable={guest.readable}")
-    check("guest writes nothing shared", guest.writable == ())
-    check("guest is guest, not admin", guest.is_guest and not guest.is_admin)
-    check("private scope always own", guest.private == "coworker")
-    # Env overrides.
-    with _Env(MEMORY_GUEST_USER_IDS="visitor", MEMORY_AUDIENCE_ADMIN_USERS="root,chuck"):
-        g = spaces.resolve_spaces("visitor", d)
-        check("custom guest id honored", g.is_guest)
-        a = spaces.resolve_spaces("root", d)
-        check("custom admin id honored", a.is_admin)
-    # Groups (MEMORY_USER_GROUPS).
-    with _Env(MEMORY_USER_GROUPS="staff=chuck,alice"):
-        sp = spaces.parse_spaces(
-            '{"staffspace": {"read": ["staff"], "write": ["staff"]}}')
-        sp.update(d)
-        r = spaces.resolve_spaces("alice", sp)
-        check("group member reads group space", "staffspace" in r.readable)
-        r2 = spaces.resolve_spaces("dylan", sp)
-        check("non-member denied", "staffspace" not in r2.readable)
+    # Hermetic: a sourced .env may set MEMORY_SPACES_JSON / guest / admin /
+    # group vars that change the answer — pin defaults for the whole block.
+    with _Env(MEMORY_SPACES_JSON=None):
+        d = spaces.default_spaces()
+        chuck = spaces.resolve_spaces("chuck", d)
+        check("chuck reads household+public",
+              set(chuck.readable) == {"household", "public"})
+        check("chuck writes household+public (default)",
+              set(chuck.writable) == {"household", "public"})
+        check("chuck is admin", chuck.is_admin and not chuck.is_guest)
+        dylan = spaces.resolve_spaces("dylan", d)
+        check("dylan reads household+public", set(dylan.readable) == {"household", "public"})
+        check("dylan not guest/admin", not dylan.is_guest and not dylan.is_admin)
+        guest = spaces.resolve_spaces("coworker", d)
+        check("guest reads public only", guest.readable == ("public",),
+              f"readable={guest.readable}")
+        check("guest writes nothing shared", guest.writable == ())
+        check("guest is guest, not admin", guest.is_guest and not guest.is_admin)
+        check("private scope always own", guest.private == "coworker")
+        # Env overrides.
+        with _Env(MEMORY_GUEST_USER_IDS="visitor", MEMORY_AUDIENCE_ADMIN_USERS="root,chuck"):
+            g = spaces.resolve_spaces("visitor", d)
+            check("custom guest id honored", g.is_guest)
+            a = spaces.resolve_spaces("root", d)
+            check("custom admin id honored", a.is_admin)
+        # Groups (MEMORY_USER_GROUPS).
+        with _Env(MEMORY_USER_GROUPS="staff=chuck,alice"):
+            sp = spaces.parse_spaces(
+                '{"staffspace": {"read": ["staff"], "write": ["staff"]}}')
+            sp.update(d)
+            r = spaces.resolve_spaces("alice", sp)
+            check("group member reads group space", "staffspace" in r.readable)
+            r2 = spaces.resolve_spaces("dylan", sp)
+            check("non-member denied", "staffspace" not in r2.readable)
 
 
 def test_audience_rules():

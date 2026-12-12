@@ -175,6 +175,298 @@
   unit + 39 identity + 14 skill + 7 yaml. Details: phase log 2026-10-21
   entries (2nd–9th). The former root `memory_todo.md` (2026-10-21 plan
   ledger) was folded into this doc and deleted 2026-10-21.
+- **2026-12-12 (dreaming gap-analysis pipeline — memory_todo M2 first
+  slice, TODO 1):** the capture → consolidate → dream loop now exists as
+  a READ-ONLY gap-analysis pipeline inside the existing service (no new
+  service, no forked store — capture/ingest and write-time dedupe stay
+  the existing interface paths; the dream pass only reads through
+  `interface.list_memories`). Added:
+  - `skills/runner/memory/consent.py` — the standing-consent choke point
+    (single entry `check(scope, user_id)`; STUB backend until TODO 2
+    lands the full registry): personal = MEMORY_USER_KEYS enrollment
+    (Chuck's 2026-12-11 auto-sync standing rule); household = the
+    explicit `MEMORY_HOUSEHOLD_ENABLED` switch, recorded as consent-
+    gated on every artifact; medical = NO standing rule → always denied
+    (fail-closed, memory_todo Q2/Q12). Fail-closed on unknown scopes and
+    service/unknown principals. Medical detection: metadata tags
+    (`kb_medical`, any `*medical*` key) + a text-content net.
+  - `skills/runner/memory/dreaming.py` — `run_dream_pass(user_id)`: one
+    gap-analysis pass producing findings of type **gap** (thin corpus /
+    no private corpus), **duplication** (supersede-stem pairs via
+    `policy.is_supersede`, snapshot restatements via
+    `policy.snapshot_is_restatement`, and jaccard token overlap ≥
+    `MEMORY_DREAMER_DUP_THRESHOLD` — FLAG ONLY, merges are a later
+    phase), **staleness** (untouched ≥ `MEMORY_STALENESS_FLAG_DAYS`,
+    default 90 — a review flag; nothing auto-expires), and
+    **consent_denied** (withheld scope + reason). Findings persist as
+    private JSON + markdown artifacts (0600, per-user dir under
+    `MEMORY_DREAMER_ARTIFACT_DIR`, default
+    `/home/chuck/data/media/homelab_reports/memory_dreamer/<user>/`).
+    Hard rules code-enforced: read-only w.r.t. the store; no harness/
+    behavior mutation (artifacts carry `side_effects: "none"`; harness-
+    flavored implications are for the proposals/ lifecycle — TODO 4);
+    every finding carries evidence refs + scope; empty corpus is a valid
+    outcome; household/medical record TEXT never enters findings or the
+    digest (id/scope only; denied records are dropped entirely).
+  - `skills/memory_dreamer/` — thin skill wrapper (same identity rules
+    as memory_review: explicit `user` param for scheduled runs; the
+    consent choke point refuses service/unknown). NOT yet scheduled
+    (schedules.json change is a manual Step B item).
+  - Config: `MEMORY_DREAMER_ENABLED` (default true),
+    `MEMORY_STALENESS_FLAG_DAYS` (90), `MEMORY_DREAMER_DUP_THRESHOLD`
+    (0.85), `MEMORY_DREAMER_MAX_MEMORIES` (200),
+    `MEMORY_DREAMER_ARTIFACT_DIR` — parsed in `config.py` + compose
+    passthrough added (apply = Chuck's manual step, never auto).
+  - Tests: `skills/runner/memory/tests/test_dreaming.py` (44 checks —
+    consent rules incl. fail-closed denials, happy path, empty corpus,
+    consent-denied corpus gating + text withholding, staleness boundary
+    89/91/undated, artifact persistence + mode + no-leak assertions).
+    Existing suites re-run green: unit 188, dedupe 40, identity 39,
+    spaces 79, skills-yaml 7.
+  **Left pending (later phases / other TODOs):** M1 `memory_records`
+  structured layer (origin/inferred vs stated decay needs it); M2's LLM
+  pattern-synthesis pass (Option C), episodic summaries (Q2 Option A),
+  dedupe MERGE execution + confidence decay writes (this slice is
+  flag-only by design); nightly schedule entry + Step B rebuild; TODO 2
+  full consent registry (consent.py is the designated choke point);
+  TODO 3 profile auto-learn; TODO 4 proposals/ wiring for
+  harness-flavored findings.
+- **2026-12-12 (consent-scope enforcement + standing consent rules —
+  TODO 2):** every user-facing memory read/consolidate/surface path now
+  routes through the standing-consent choke point and fails CLOSED.
+  Landed on branch `task2/consent-enforcement` (uncommitted — commits
+  disabled for this run; TODO 1's files are prerequisites in the tree):
+  - **Scope tagging normalized** (`consent.scope_tag(source, metadata)`):
+    one vocabulary everywhere — `personal` / `household` / `public` /
+    `medical` (+ custom space names returned verbatim; those are
+    ACL-governed by `spaces.py`, not consent-gated). Medical WINS over
+    everything (metadata tag or any `*medical*` key ⇒ medical scope).
+    The WRITE path (`interface.learn_from_turn`) stamps a normalized
+    `metadata["scope"]` key on every stored record (additive — existing
+    provenance keys unaffected), so stored records, derived artifacts,
+    and findings all tag scopes identically.
+  - **`consent.enforce_hits(hits, user_id)`** — the shared fail-closed
+    filter for search/list results, invoked by `interface.search_memory`
+    and `interface.list_memories` (the ONLY two functions that reach
+    user-facing surfaces: chat injection via `render_context`, the REST
+    `/api/memory/search|list` + `mcp_memory` tools, the `memory_review`
+    and `recent_activity`/`harness_reflection` skills, and
+    `forget_matching` all inherit enforcement through them; the dream
+    pass routes through `consent.check`/`scope_tag` directly in
+    `dreaming._admit`). Drops: medical-tagged records (no standing rule
+    exists — memory_todo Q2/Q12), household records when the household
+    standing rule is unsatisfied, and EVERYTHING for unenrolled /
+    service/unknown callers when the identity map is configured. When
+    `MEMORY_USER_KEYS` is unset the personal rule defers to the upstream
+    identity resolver (everything would land on `unknown`, which
+    `_valid_user` already rejects); medical/household gating applies
+    regardless. Whole-batch tagging: a record that raises during scope
+    tagging fails the whole batch closed (no partial pass-through); any
+    internal error returns `[]`. Drop counts are debug-logged — record
+    TEXT never reaches logs.
+  - **Standing consent rules (the registry, encoded):** personal =
+    `MEMORY_USER_KEYS` enrollment (Chuck's 2026-12-11 auto-sync standing
+    rule); household = the explicit `MEMORY_HOUSEHOLD_ENABLED` operator
+    switch (recorded as consent-gated on every artifact); medical = NO
+    standing rule → always DENIED (fail-closed). Unknown scopes and
+    service/unknown principals are always denied. The admin REST surface
+    (`admin.list_user` etc.) remains the documented admin-key-gated
+    operator boundary and intentionally BYPASSES consent (Phase 8
+    design) — it is the one-command revoke/inspection path, not a
+    user-facing read.
+  - **Deny path:** dreaming artifacts record each denial as
+    `{withheld_scope, user_id, reason}` in `withheld[]` + a
+    `consent_denied` finding; household records admitted by a satisfied
+    rule keep id/scope with TEXT withheld from findings/digest; medical
+    and unsatisfied-household records are dropped entirely.
+  - Tests: `tests/test_consent_enforcement.py` (51 checks — scope_tag
+    normalization; enforce_hits medical/household/personal/service/
+    unenrolled/map-unset drops + fail-closed-on-error; end-to-end
+    search/list/render_context proving a medical-tagged record cannot
+    appear in an unscoped or personal-only result and household never
+    leaks when the rule is unsatisfied; write-path scope stamping;
+    dreaming deny-path artifact inspection). All suites green WITH a
+    sourced `.env` (MEMORY_USER_KEYS set): unit 188, dedupe 40,
+    identity 39, spaces 79, truncation 33, dreaming 44,
+    consent-enforcement 51, skills-yaml 7.
+  - Test-env hardening (found while verifying with `.env` sourced):
+    `test_spaces.py` now pins a hermetic identity map
+    (`chuck/dylan/coworker` enrolled) + default guest/admin/group sets
+    per block — previously a sourced `.env` (MEMORY_GUEST_USER_IDS=
+    guest-gordon, MEMORY_USER_KEYS without coworker, MEMORY_SPACES_JSON,
+    MEMORY_AUDIENCE_ADMIN_USERS) broke 12 of its checks; the suite is
+    now green with AND without `.env` sourced.
+  **Left pending (TODO 2 scope note):** the per-key/per-hostname
+  allowlist + revocation + "don't sync" slash command from memory_todo
+  M6 are the NEXT registry increment (the choke point is the single
+  place to extend — callers never change); one-command revoke already
+  exists via the admin surface. Apply to the running service = Chuck's
+  manual Step B (image rebuild; `memory/` is baked into
+  `skill-runner:local`).
+- **2026-12-12 (profile auto-learn with provenance — TODO 3 / Q13):**
+  the profile now AUTO-LEARNS from consolidated memory — no approval
+  gate (Q13, Chuck 2026-12-11: "the review flow defeats the purpose";
+  the digest is the safety net, not a gate). Added on branch
+  `task2/consent-enforcement` (uncommitted — commits disabled; builds
+  on TODO 1/2 files in the tree):
+  - `skills/runner/memory/profile.py` — the auto-learn core:
+    * `auto_learn(user_id, memories)` — deterministic, DELTA-ONLY
+      (no LLM in this slice — same approach as the dreamer; the M2 LLM
+      synthesis pass, Option C, refines naming/scoping on top later).
+      Bullet identity = stable field key (`metadata.profile_field`
+      wins; else a slug of the text's first content words). Itemized
+      evidence-backed bullets — never full-blob rewrites (M3
+      discipline). Section vocabulary per M3 (identity /
+      communication / decision_style / interests / goals / general) via
+      `metadata.profile_section` or a light keyword heuristic.
+    * CONFLICT RULES (Q13, decided): `source=direct_user` (explicit
+      statement) ⇒ origin **stated**, which ALWAYS overrides **inferred**
+      (`rule=stated_override_inferred`); an inference may NOT replace a
+      stated bullet (`rule=keep_stated` — evidence merges, stated text
+      stands); stated-vs-stated / inferred-vs-inferred: newer wins
+      (`update:<origin>`); identical text = NO-OP (evidence merge only).
+      The prior value is LINKED (`supersedes`) and preserved in the
+      change log — never silently dropped.
+    * PROVENANCE on every bullet: `evidence` (source memory record id(s),
+      deduped, newest first, capped at 10), `created_at`/`updated_at`
+      timestamps, `rule` (the deciding rule), `scope` (the normalized
+      consent scope tag the record derives from — `consent.scope_tag`),
+      `origin` (stated/inferred). Append-only change log
+      (`history`: create/update/skip_denied/revert entries with
+      before/after snapshots, capped at 200) = the Q13 change-log /
+      audit trail.
+    * CONSENT ROUTING (TODO 2 choke point, fail-closed): the pass is
+      denied outright for users without personal standing consent (no
+      profile write at all); medical-tagged records (metadata tag OR
+      text net) are NEVER learned (Q2/Q12) and the skip is recorded
+      (`skip_denied`); household-scope records are learned ONLY when
+      the household standing rule is satisfied and carry
+      `scope=household`; the denial/skip is logged either way.
+    * ROLLBACK: `revert_field(user_id, field)` restores the prior value
+      from the change log (last `update` → restore `before` snapshot;
+      last `create` → bullet removed, prior state = absent); the revert
+      itself is logged (`op=revert`) and is consent-gated (checked
+      BEFORE reading state). This is the one-command revert per bullet
+      (Q13 mitigation); CLI/MCP surfacing is a later phase (M4/M6).
+    * STORAGE (M3): `MEMORY_PROFILE_DIR` (default
+      `/home/chuck/data/user-model` — OUTSIDE the repo, git must never
+      hold personal profiles), dir 0700, per-user `<user>.json` (source
+      of truth: bullets + change log) + rendered `<user>.md` (the M3
+      `chuck.md` shape, human/chat-readable), both 0600, atomic writes
+      (tmp+rename). Corrupt/missing profile degrades to empty
+      (non-fatal). `MEMORY_PROFILE_ENABLED` (default true) kill switch.
+  - Wiring: `memory_dreamer` skill now runs the profile sub-pass after
+    the dream pass (the dreamer is the decided auto-learn driver — M3:
+    "from then on the dreamer updates it automatically, delta-only");
+    a profile-pass failure never breaks the dream pass. Config fields
+    `profile_enabled`/`profile_dir` added to `config.py` + compose
+    passthrough (apply = Chuck's manual Step B).
+  - Tests: `tests/test_profile.py` (63 checks — new-field learning with
+    full provenance; conflict matrix: stated-overrides-inferred,
+    keep-stated, newer-wins, no-op restatement; scope-denied suppression:
+    medical (tag + text net), household-unsatisfied, unenrolled user,
+    service principal — all produce NO profile write; rollback: update
+    restore, create-removal, consent gate; persistence modes 0600/0700
+    + markdown view; run_profile_pass wiring incl. disabled flag and
+    lister-failure degradation). All suites green with `.env` sourced:
+    unit 188, dedupe 40, identity 39, spaces 79, truncation 33,
+    dreaming 44, consent-enforcement 51, profile 63, skills-yaml OK.
+  **Left pending (later phases):** M3's remaining items — chuck.md seed
+  bootstrap, `session-memory` session-start load, `memory_get_profile`
+  MCP tool (M4 pulled-forward), backup coverage of the profile dir
+  (extend `scripts/backup-memory.sh`), the repo-cleanliness guard test
+  for profile content, and the M4 digest section for profile changes;
+  the LLM synthesis pass (Option C) refining field identity/confidence;
+  CLI wrapper for `revert_field`.
+- **2026-12-12 (propose-only harness/behavior lifecycle + phase-status
+  reconciliation — TODO 4):** dreaming-driven harness/behavior suggestions
+  now surface EXCLUSIVELY as `proposals/` artifacts — open records, never
+  applied. Landed on branch `task2/consent-enforcement` (uncommitted —
+  commits disabled; builds on TODO 1/2/3 files in the tree):
+  - `skills/runner/memory/proposal_bridge.py` — the propose-only bridge:
+    * converts harness-flavored dream findings (`propose_only: true`) into
+      suggestion records grouped by key (capture-coverage → tier3,
+      dedupe-detection → tier2; unmapped harness-flavored findings still
+      propose, keyed by type+signal — nothing silently dropped); accepts
+      extra suggestion dicts from any dreamer component (the auto-learn
+      pass may attach `harness_suggestions` to its result — wired, empty
+      today until a concrete auto-learn signal is decided).
+    * `build_proposal` records: slug, title, `type`
+      (harness-behavior), `rationale`, `evidence` (>=1 enforced — a
+      synthetic `dreamer-report:<user>:<ts>` ref when a finding cites no
+      memory ids), `scope`, `tier` (clamped 1–3), `status` — HARD-CODED
+      `open`.
+    * emission: markdown file `proposals/YYYY-MM-DD-<slug>.md` (same
+      layout conventions as harness_reflection proposals + type/tier/
+      source/scope metadata lines) + best-effort row in the `proposals`
+      MySQL table via the runner `proposals` module
+      (`insert(status="open")`, INSERT IGNORE — idempotent; file-only
+      mode when the index is down). Same-day re-runs never duplicate
+      (file-exists check). Cap 5/run. Kill switch
+      `MEMORY_DREAMER_PROPOSALS_ENABLED` (default true) +
+      `MEMORY_DREAMER_PROPOSALS_DIR` (default
+      /home/chuck/homelab/proposals — the container's nested rw-mount
+      contract: the pipeline can ONLY write inside proposals/).
+    * HARD RULES (code + guard-tested): the bridge ONLY creates open
+      records — it never calls `proposals.transition` (accept/dismiss/
+      mark-applied stay human-only via `cli/proposals.sh`), never mutates
+      memories or harness/behavior config, spawns no processes, opens no
+      sockets; the only writable locations are the proposals dir and the
+      caller's artifact dirs.
+  - `dreaming.py`: harness flavor tagged on findings — thin_corpus /
+    no_private_corpus gaps (`propose_only: true` +
+    `harness_implication`: capture-path investigation, memory_todo G13 /
+    harness_todo P2-3) and supersede-stem / snapshot-restatement
+    duplication signals (`propose_only: true`: write-time dedupe
+    detection missed a pair — policy review). Token-overlap duplicates,
+    staleness flags, and consent denials stay flag-only (no proposal).
+    Digest gained a propose-only count line.
+  - `skills/memory_dreamer/skill.py`: after the profile sub-pass, calls
+    `proposal_bridge.emit_from_report(...)` passing any
+    `harness_suggestions` from the profile result; summary + return dict
+    carry the proposal counts. A bridge failure never breaks the dream
+    pass.
+  - Config/compose: `MEMORY_DREAMER_PROPOSALS_ENABLED` /
+    `MEMORY_DREAMER_PROPOSALS_DIR` parsed in `config.py` + compose
+    passthrough (apply = Chuck's manual Step B, never auto).
+  - Tests: `tests/test_propose_only_guard.py` (74 checks — proposal
+    record shape incl. type/rationale/evidence/scope/status=open;
+    insert(open)-only + transition-never against a recording fake;
+    validation/idempotency/kill-switch/file-only-mode; SANDBOX CANARY: a
+    fixture dream+bridge run inside a fake repo leaves every
+    harness/behavior config canary (.env, compose, litellm config,
+    schedules.json, skill.yml/skill.py) byte-identical, with new files
+    only under the artifact+proposals dirs; hermetic
+    `memory_dreamer.run()` wiring test (dream findings + profile
+    suggestions → open records); static AST guard over the pipeline
+    modules (dreaming/profile/consent/proposal_bridge/skill) — no
+    subprocess/shutil/network imports, no os.system/popen, no
+    transition/mark_applied calls — WITH A SELF-CHECK proving the guard
+    flags a synthetic module that introduces a direct apply path
+    (subprocess + os.system + proposals.transition), i.e. the guard
+    fails if a direct apply path is ever added). Fixture dreaming run
+    inspected: two well-formed proposals (tier3 capture-coverage +
+    tier2 dedupe-detection) with evidence refs, status open, no applied
+    change; the repo `proposals/` dir was left untouched by tests.
+    Full suites green: unit 188, dedupe 40, identity 39, spaces 79,
+    truncation 33, dreaming 44, consent-enforcement 51, profile 63,
+    propose-only-guard 74, skills-yaml OK, runner proposals 67,
+    harness_reflection 106.
+  - **Phase-status reconciliation** (recorded in `memory_todo.md` §4):
+    M1 not started; M2 first slice + propose-only bridge landed (LLM
+    synthesis, episodic summaries, merge/decay execution, schedule entry
+    pending); M3 auto-learn core landed (seed/load/MCP tool/backup/
+    guard-test/digest pending); M4–M6 not started; G11 + guest scope
+    deferred per plan; NO genuinely blocked plan decisions (Q1–Q13 all
+    decided) — the open items are operational: schedule entry + Step B
+    rebuild (manual, Chuck), proposal accept/dismiss/apply (human-only
+    by design), litellm restart (explicit ask only, M5/M6).
+  **Left pending (later phases / other TODOs):** M1 record layer; M2's
+  remaining nightly passes + schedule entry + Step B; M3 remaining items
+  (see TODO 3 entry); M4 digest sections (incl. proposed-not-applied +
+  profile changes); a concrete auto-learn → harness-suggestion source
+  (the bridge input is wired, empty until decided); nightly schedule
+  ships with Step B.
 - **2026-11-14 (current state):** (1) **Hybrid (BM25) search live** — the
   Phase 13 eval found retrieval was dense-only (mem0 logged "fastembed not
   installed"); `skills/runner/Dockerfile` now installs `fastembed==0.9.1`

@@ -284,6 +284,42 @@ a green run of `scripts/memory-regression.sh` (extended) and a commit;
 container lifecycle is Chuck's (manual Step B for skill-runner rebuilds;
 **litellm restarts only on explicit ask** — affects M5-portal/M6 only).
 
+**Phase-status reconciliation (2026-12-12, TODO 4 — record-only; the
+verified detail lives in `docs/memory/IMPLEMENTATION_STATE.md` 2026-12-12
+entries for TODO 1–4; work lands on branch `task2/consent-enforcement`,
+commits disabled for this run):**
+
+- **M1 (structured record layer) — NOT STARTED.** No `memory_records`
+  table, no record-sync write path, no backfill in the tree. Origin-aware
+  decay and structured evidence refs wait on M1 by design.
+- **M2 (nightly dreamer) — PARTIAL: first slice landed (TODO 1) +
+  propose-only bridge (TODO 4).** Landed: standing-consent choke point
+  (`memory/consent.py`), read-only dream pass (`memory/dreaming.py` —
+  gap / duplication flag-only / staleness / consent-denied findings),
+  `memory_dreamer` skill wrapper (NOT scheduled yet), artifact plumbing;
+  TODO 4: harness-flavored findings (`propose_only: true` —
+  capture-coverage and dedupe-detection gaps) are emitted as OPEN
+  `proposals/` records via `memory/proposal_bridge.py` (markdown file +
+  best-effort DB row; NEVER applied — guard-tested,
+  `tests/test_propose_only_guard.py`). Pending: LLM pattern synthesis
+  (Option C), episodic summaries (Q2 Option A), dedupe MERGE execution +
+  confidence-decay writes, nightly schedule entry, Step B rebuild.
+- **M3 (profile pipeline) — PARTIAL: auto-learn core landed (TODO 3 /
+  Q13).** `memory/profile.py`: delta-only auto-learn with provenance,
+  stated-overrides-inferred conflict rules, one-command revert, private
+  out-of-repo storage; wired as the dreamer's sub-pass. Pending: chuck.md
+  seed bootstrap, session-start load, `memory_get_profile` (M4
+  pull-forward), backup coverage of the profile dir, repo-cleanliness
+  guard test, M4 digest section, CLI revert wrapper.
+- **M4 / M5 / M6 — NOT STARTED.**
+- **Deferred (per plan, unchanged):** G11 async writeback (Q5), guest
+  scopes (M6/Q9), gateway capture (G13/M6).
+- **Genuinely blocked plan decisions: NONE** — Q1–Q13 are all decided.
+  The open items are operational, not plan decisions, and need a human:
+  (a) the nightly schedule entry + Step B image rebuild (Chuck's manual
+  step); (b) accept/dismiss/apply of any proposal — human-only by design
+  (`cli/proposals.sh`); (c) litellm restart for M5/M6 (explicit ask only).
+
 **Matrix touchpoints (callout — no code runs on Matrix; everything is
 built on Thor):**
 - **Inference load only.** The dreamer's nightly calls (M2) and the M5

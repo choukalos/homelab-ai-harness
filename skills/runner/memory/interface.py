@@ -35,6 +35,7 @@ from . import context as _context
 from . import policy as _policy
 from . import metrics as _metrics
 from . import spaces as _spaces
+from . import consent as _consent
 from .client import MemoryClient, MemoryTimeout
 from .config import MemoryConfig, load_config
 
@@ -638,6 +639,18 @@ def search_memory(
         or _spaces.fact_audience(h.get("metadata")) in visible
     ]
 
+    # Standing-consent enforcement (TODO 2): fail-closed filter — medical
+    # records are never surfaced without a satisfied standing rule,
+    # household requires the household rule, and personal scope is
+    # enrollment-checked when the identity map is configured.
+    n_before = len(hits)
+    hits = _consent.enforce_hits(hits, user_id)
+    if len(hits) < n_before and cfg.debug_logging:
+        logger.info(
+            "search_memory consent filter withheld %d hit(s) for %s",
+            n_before - len(hits), user_id,
+        )
+
     # Status side-channel: surface degradation (esp. cold start) so
     # REST/MCP clients can retry once instead of concluding "no
     # memories". One retry is cheap; the reason string carries the
@@ -768,6 +781,13 @@ def learn_from_turn(
         "source": source,
         "importance": importance,
         "confidence": confidence,
+        # Normalized scope tag (TODO 2 consent scoping): one vocabulary
+        # shared with consent.scope_tag / dreaming findings — personal,
+        # household, public, or the named space. Medical scope is tagged
+        # at the SOURCE (medical-skill sessions carry the tag per the
+        # standing exclusion rule); write-time content analysis never
+        # re-tags a user's own stated facts (that is personal scope).
+        "scope": _consent.scope_tag(target_space or "private"),
     }
     if agent_id:
         metadata["agent"] = agent_id
@@ -1001,6 +1021,18 @@ def list_memories(user_id: str, limit: int = 20) -> List[dict]:
                 hits.append(nh)
         except (MemoryTimeout, Exception) as e:  # noqa: BLE001 - degrade
             logger.warning("list_memories (%s) failed for %s: %s", label, user_id, e)
+
+    # Standing-consent enforcement (TODO 2): same fail-closed filter as
+    # search_memory — medical/household content is withheld unless its
+    # standing rule is satisfied; personal scope is enrollment-checked
+    # when the identity map is configured.
+    n_before = len(hits)
+    hits = _consent.enforce_hits(hits, user_id)
+    if len(hits) < n_before and cfg.debug_logging:
+        logger.info(
+            "list_memories consent filter withheld %d hit(s) for %s",
+            n_before - len(hits), user_id,
+        )
 
     return hits[:limit]
 

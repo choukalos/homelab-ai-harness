@@ -111,6 +111,32 @@ class MemoryConfig:
     # retrieval budget). 10s is generous headroom for store ops.
     admin_timeout_ms: int = 10000
     max_context_tokens: int = 1500
+    # Dreaming gap-analysis (memory_todo.md M2 / TODO 1): the dreamer is
+    # READ + ANALYZE ONLY — it persists gap/duplication/staleness findings
+    # as data artifacts and never mutates memories, the harness, or any
+    # behavior config (harness/behavior changes are propose-only via the
+    # proposals/ lifecycle). Staleness = a fact untouched for this many
+    # days is flagged for review (a finding, never an auto-delete).
+    dreamer_enabled: bool = True
+    staleness_flag_days: int = 90
+    # Duplicate-record detection: raw cosine >= this on the dedupe query
+    # marks a likely-duplicate pair (same knob as write-time dedupe by
+    # default; the dreamer only FLAGS — merges are a later phase).
+    dreamer_dup_threshold: float = 0.85
+    # Propose-only bridge (TODO 4): harness-flavored dream findings become
+    # OPEN proposal records in proposals/ (file + best-effort DB row).
+    # The bridge never applies a proposal — applying is a human decision
+    # (cli/proposals.sh). Kill switch + dir (same mount contract as
+    # harness_reflection's proposals dir).
+    dreamer_proposals_enabled: bool = True
+    dreamer_proposals_dir: str = "/home/chuck/homelab/proposals"
+    # Profile auto-learn (memory_todo M3 / TODO 3, Q13): the profile
+    # auto-learns from consolidated memory — NO approval gate; every
+    # bullet carries provenance + scope and is revertible via the
+    # change log (memory/profile.py). Files live OUTSIDE the repo
+    # (MEMORY_PROFILE_DIR, default /home/chuck/data/user-model, 0600).
+    profile_enabled: bool = True
+    profile_dir: str = "/home/chuck/data/user-model"
     # Phase 5: custom instructions appended to mem0's fact-extraction
     # prompt (inclusion/exclusion + trust rules, PDF §6). Empty string =
     # use policy.DEFAULT_EXTRACTION_INSTRUCTIONS.
@@ -182,4 +208,17 @@ def load_config() -> MemoryConfig:
         extraction_instructions=os.environ.get(
             "MEMORY_EXTRACTION_INSTRUCTIONS", ""
         ).strip(),
+        dreamer_enabled=_env_bool("MEMORY_DREAMER_ENABLED", True),
+        staleness_flag_days=_env_int("MEMORY_STALENESS_FLAG_DAYS", 90),
+        dreamer_dup_threshold=_env_float("MEMORY_DREAMER_DUP_THRESHOLD", 0.85),
+        dreamer_proposals_enabled=_env_bool(
+            "MEMORY_DREAMER_PROPOSALS_ENABLED", True
+        ),
+        dreamer_proposals_dir=os.environ.get(
+            "MEMORY_DREAMER_PROPOSALS_DIR", "/home/chuck/homelab/proposals"
+        ).strip() or "/home/chuck/homelab/proposals",
+        profile_enabled=_env_bool("MEMORY_PROFILE_ENABLED", True),
+        profile_dir=os.environ.get(
+            "MEMORY_PROFILE_DIR", "/home/chuck/data/user-model"
+        ).strip() or "/home/chuck/data/user-model",
     )

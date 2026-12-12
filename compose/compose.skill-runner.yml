@@ -138,6 +138,22 @@ services:
       - MEMORY_USER_GROUPS=${MEMORY_USER_GROUPS:-}
       # Phase 8: admin key(s) for /api/memory/* (distinct from user keys)
       - MEMORY_ADMIN_API_KEY=${MEMORY_ADMIN_API_KEY}
+      # M2 dreaming gap-analysis (memory_todo.md Phase M2 / TODO 1):
+      # read-only dream pass; artifacts are private data, never behavior.
+      - MEMORY_DREAMER_ENABLED=${MEMORY_DREAMER_ENABLED:-true}
+      - MEMORY_STALENESS_FLAG_DAYS=${MEMORY_STALENESS_FLAG_DAYS:-90}
+      - MEMORY_DREAMER_DUP_THRESHOLD=${MEMORY_DREAMER_DUP_THRESHOLD:-0.85}
+      - MEMORY_DREAMER_MAX_MEMORIES=${MEMORY_DREAMER_MAX_MEMORIES:-200}
+      - MEMORY_DREAMER_ARTIFACT_DIR=${MEMORY_DREAMER_ARTIFACT_DIR:-/home/chuck/data/media/homelab_reports/memory_dreamer}
+      # TODO 4 — propose-only bridge: harness-flavored dream findings
+      # become OPEN proposal records in proposals/ (never applied).
+      - MEMORY_DREAMER_PROPOSALS_ENABLED=${MEMORY_DREAMER_PROPOSALS_ENABLED:-true}
+      - MEMORY_DREAMER_PROPOSALS_DIR=${MEMORY_DREAMER_PROPOSALS_DIR:-/home/chuck/homelab/proposals}
+      # M3 profile auto-learn (memory_todo.md TODO 3 / Q13): profile
+      # bullets auto-learn from consolidated memory (no approval gate);
+      # files live OUTSIDE the repo, 0600, provenance + revertible.
+      - MEMORY_PROFILE_ENABLED=${MEMORY_PROFILE_ENABLED:-true}
+      - MEMORY_PROFILE_DIR=${MEMORY_PROFILE_DIR:-/home/chuck/data/user-model}
       - MEM0_TELEMETRY=false
     volumes:
       - ../skills:/app/skills:ro
