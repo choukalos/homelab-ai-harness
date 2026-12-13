@@ -1542,3 +1542,25 @@ and in harness_todo.md §3 (negative-results registry: family-merge null
 result, pre-classifier not built, morning-brief pointer, publish-zone guard
 declined, commit-blocking declined, memory-service rebuild declined,
 Mem0/LangMem/Letta deferred, video pipeline declined as new build).
+
+---
+
+## Addendum 2026-12-13 — production runner crash-loop: Dockerfile COPY list
+
+**Incident:** the batched skill-runner rebuild (image built 2026-12-13
+03:07 UTC) crash-looped at startup — `main.py` imports `execution_traces`
+at top level (P2-1), but the Dockerfile's selective COPY list predated
+the harness phases and never gained the new top-level modules
+(`execution_traces.py`, `context_diet.py`, `quality_gates.py`). Same
+incident class as the 2026-12-12 `execution_metrics.py` miss (recorded in
+the Dockerfile comment).
+
+**Fix:** Dockerfile COPY list extended with all three modules (+ comment
+rule: a top-level import in main.py must gain its COPY line in the same
+change). Rebuilt `skill-runner:local`, recreated the container.
+
+**Verification:** container Up; `docker exec skill-runner python3 -c
+"import execution_traces, context_diet, quality_gates"` → OK; `/health`
+→ 200; `/api/traces` → 403 and `/api/quality-gates/rubrics` → 403 (routes
+mounted, auth guard firing without a user key); startup logs clean
+(mem0 + records init).

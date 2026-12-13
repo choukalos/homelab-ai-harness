@@ -16,6 +16,18 @@ COPY learning_metrics.py .
 # Missed in the original COPY list -> ModuleNotFoundError crash-loop at
 # the 2026-12-12 M6 activation rebuild; stdlib-only module.
 COPY execution_metrics.py .
+# P2-1 (2026-12-13): durable execution-trace capture — new top-level module
+# imported at main.py STARTUP; missed in the COPY list -> ModuleNotFoundError
+# crash-loop at the 2026-12-13 harness-plan rebuild (same incident class as
+# execution_metrics.py above — when main.py gains a top-level import, the
+# COPY list must gain the module in the same change).
+COPY execution_traces.py .
+# P1-3/P2-2 (2026-12-13): context-diet measurement + per-skill quality gates
+# — new top-level modules; quality_gates is lazily imported by the /api gates
+# endpoints, context_diet by the measurement tooling. Ship them together so a
+# rebuild never half-deploys the harness surface.
+COPY context_diet.py .
+COPY quality_gates.py .
 COPY pyproject.toml .
 COPY memory/ ./memory/
 
