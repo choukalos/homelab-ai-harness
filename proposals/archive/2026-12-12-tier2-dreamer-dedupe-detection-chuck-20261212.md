@@ -2,7 +2,7 @@
 
 - slug: tier2-dreamer-dedupe-detection-chuck-20261212
 - date: 2026-12-12
-- status: open
+- status: dismissed
 - type: harness-behavior
 - tier: 2
 - source: memory_dreamer (memory dreaming loop — propose-only)
@@ -326,3 +326,25 @@ the review if needed. Notable deletes (id prefix, source, date -> keeper):
   0b0e8e04 (office-admin); 0d7c04c5 -> 3c2f10e9 (roadtrip)
 - 1e38fc84 -> 532fdce5 (media_generate_shot); 9829dcae -> 4ec5c31a
   (retirement PDFs, cross-source); 76583811 -> 6b1dbd60 (publish_file)
+
+### Addendum — cleanup executed (2026-12-13, accepted by chuck)
+
+- **Wave 1**: 26 deletes (appendix above) via `cli/memory-admin.sh delete`
+  (tombstoned + tier-logged). 224 → 198 facts.
+- **Wave 2**: 7 more deletes surfaced after wave 1 — the per-stem cap (5)
+  had hidden them; uncapped component analysis on the post-wave-1 corpus:
+  - kanban discard_idea: 8fd65cdd, 7c64b6b8 → keep 42f756aa (12-12)
+  - media interface (pre-dated): 4eaa5ad8 → keep e3a5ee34 (11-03)
+  - kb_medical: 552377a1 → keep cc422dcf (288 chars, longest)
+  - creative_spend: ea8c96aa → keep 571d68be (12-09)
+  - STATIC SAINTS: e81aa5b3 → keep 8497f42b (12-10)
+  - reflection-count: a8500869 → keep ebd20df4 (11-15)
+  198 → 191 facts.
+- **Final state**: 191 chuck facts, current-detector flagged pairs = **0**
+  (was 2,038 findings pre-fix / 48 genuine pairs pre-cleanup).
+- Known unflagged residue (below detector floors, left in place):
+  45e08238 (kb_medical "designated" wording — carries unique rationale),
+  bcb549d5 (kanban 12-11 variant — Jaccard under all three signal floors).
+- Disposition: DISMISSED (review-complete). Follow-ups spun out:
+  `tier2-recent-activity-fact-lifecycle-chuck-20261213` (4b) and
+  `tier2-dedupe-wording-arm-floor-chuck-20261213` (4c).
