@@ -1,5 +1,30 @@
 # media-mcp → media-pipeline handoff
 
+> **2026-12-13 update (matrix pickup):** thor's `homelab-ai-workstation` clone
+> pulled 8 commits (`31f7193..7f32be5`). Three contract changes relevant to
+> media tooling — all additive/server-side; the thor `mcp_media` client needs
+> NO change (its typed signatures already match the new validation):
+> 1. **`/extract_frame` submit-time type validation (2026-12-01, tier1):**
+>    `frame`/`n` = int or base-10-int string (bool rejected), `time` = JSON
+>    number only (strings rejected), `positions` = list of exactly
+>    `first`/`middle`/`last` — violations now get a clean 400 with JSON detail
+>    at submit (previously accepted, then failed mid-flight with a raw
+>    `ValueError` job error). Deployed on matrix; acceptance 4/4; running
+>    container md5 matches `main`.
+> 2. **Kind-agnostic durable-record asset paths (2026-12-04):**
+>    `POST /projects/{slug}/assets` now accepts the two project-root files
+>    `takes.json` + `state.json` for EVERY project kind (previously 400 for
+>    non-film kinds — the 2026-11-30 failure that left the M1 comic smoke
+>    run's 104 GPU job IDs unrecorded). Deployed; acceptance 21/21.
+> 3. **Music VRAM headroom gate 8 → 12 GiB (2026-12-12):** fixes the
+>    2026-12-11 ACE-Step OOM incident (ComfyUI's resident image model left
+>    8.5 GiB free — above the old 8.0 gate — then ACE-Step needed ~9-10 GiB;
+>    93 consecutive music job failures). E2E-verified on matrix 2026-12-12
+>    (guard fired at 8.6 GiB free, music job completed — job `1a2fa9485d23`).
+> Also in the pull: Qwen4-35B-A3B Q8_0 experiment 12 prepped (not media).
+> Canonical contract: `docs/matrix_media_pipeline_api.md` (workstation repo,
+> now current on thor).
+>
 > **2026-10-31 update (shot model):** `/shots` gains a `model` form field —
 > **Wan 2.2 14B** (`model=wan14b`, quality — **832×480 only**, 81f (4n+1),
 > 16fps, ~10–12 min/clip; 720p failed the VRAM gate 2026-10-25 and is
