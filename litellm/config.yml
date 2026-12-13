@@ -273,6 +273,20 @@ litellm_settings:
     # tests/test_homelab_memory_capture.py). Names the INSTANCE
     # (memory_capture), not the class.
     - homelab_memory_capture.memory_capture
+    # P2-1 gateway telemetry (2026-12-13, harness_todo P2-1): execution
+    # events at the proxy edge — model-usage telemetry per identity,
+    # tool-call success/failure, error CLASS names — POSTed to skill-runner
+    # /api/traces/telemetry (telemetry.jsonl sink). Same infra as M6
+    # capture, DIFFERENT payload: counts/latency/models/identities, NEVER
+    # conversation text (payload rule enforced in the callback and again
+    # in the runner sink). Streaming-safe (chunks pass through unchanged;
+    # usage event only on normally-completed streams), fire-and-forget
+    # worker thread (deadlock lesson), in-flight cap. Eval/benchmark
+    # sessions excluded (the flow-next lesson). INERT unless
+    # TELEMETRY_ENABLED=true. Unit-tested (tests/test_homelab_telemetry.py).
+    # Names the INSTANCE (telemetry), not the class. Mount staged in
+    # compose.ai-core.yml — lands at the next batched recreate.
+    - homelab_telemetry.telemetry
   require_auth_for_metrics_endpoint: false
 
 router_settings:
