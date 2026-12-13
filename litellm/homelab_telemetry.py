@@ -46,9 +46,15 @@ telemetry must never break a chat turn):
      nobody outside it reports); unset = report for every resolved
      identity EXCEPT service-class ones (``TELEMETRY_SKIP_IDENTITIES``,
      default "service,unknown" — extraction/traffic that would recurse).
-  6. Runner key: the caller's own key when present (the event is filed
-     under the caller); otherwise skipped (no shared service key is
-     used — the sink is a user-scoped route).
+  6. Runner key: resolved from the SHARED identity map
+     (``MEMORY_INJECT_IDENTITIES``, ``identity=key`` pairs — the same
+     one rotation point as inject/capture). Identities without a mapped
+     key are skipped (no shared service key is ever used — the sink is
+     a user-scoped route). 2026-12-13 fix: the original draft read the
+     literal key off ``user_api_key_dict.api_key``, but the proxy auth
+     object does NOT carry it post-auth — every POST went out keyless
+     and the runner 403'd (caught in the first live activation check).
+     Mirror the proven capture-callback resolution instead.
 
 Transport: fire-and-forget on ``asyncio.to_thread`` (the
 blocking-fetch self-deadlock lesson — keep the proxy event loop free),
@@ -150,17 +156,24 @@ def resolve_identity(user_api_key_dict: Any) -> str:
     return ""
 
 
-def _caller_key(user_api_key_dict: Any) -> str:
-    """The caller's own runner/litellm key (the sink is user-scoped).
+def _identity_map() -> Dict[str, str]:
+    """identity → runner key, from MEMORY_INJECT_IDENTITIES (shared map).
 
-    Only the literal key field off the auth object is read; it is used
-    as the X-API-Key header and NEVER logged or stored.
+    Same helper + format as the capture callback: entries are
+    ``identity=literal-key-value`` pairs (rotate together with
+    inject/capture on key rotation). Malformed entries are skipped
+    fail-closed. Never log the values.
     """
-    for attr in ("api_key",):
-        val = getattr(user_api_key_dict, attr, None)
-        if val and isinstance(val, str):
-            return val
-    return ""
+    out: Dict[str, str] = {}
+    for part in _env("MEMORY_INJECT_IDENTITIES", "").split(","):
+        part = part.strip()
+        if "=" not in part:
+            continue
+        ident, _, key = part.partition("=")
+        ident, key = ident.strip(), key.strip()
+        if ident and key:
+            out[ident] = key
+    return out
 
 
 def _usage_fields(response: Any) -> Dict[str, Any]:
@@ -220,9 +233,9 @@ def _gate_check(data: Any, user_api_key_dict: Any) -> tuple[Optional[str], str, 
                 return None, model, "identity-not-enrolled"
         elif ident.lower() in _skip_identities():
             return None, model, "identity-skipped"
-        runner_key = _caller_key(user_api_key_dict)
+        runner_key = _identity_map().get(ident)
         if not runner_key:
-            return None, model, "no-caller-key"
+            return None, model, "no-runner-key"
         return runner_key, model, ""
     except Exception:  # noqa: BLE001 - telemetry never breaks the proxy
         logger.warning("telemetry: gate error (skipping)", exc_info=True)

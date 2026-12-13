@@ -31,6 +31,7 @@ ENV_KEYS = (
     "TELEMETRY_ENABLED", "TELEMETRY_MODELS", "TELEMETRY_EXCLUDE_MODELS",
     "TELEMETRY_IDENTITIES", "TELEMETRY_SKIP_IDENTITIES",
     "TELEMETRY_SERVICE_URL", "TELEMETRY_MAX_INFLIGHT",
+    "MEMORY_INJECT_IDENTITIES",
 )
 
 BASE_ENV = {
@@ -41,16 +42,20 @@ BASE_ENV = {
     "TELEMETRY_SKIP_IDENTITIES": "service,unknown",
     "TELEMETRY_SERVICE_URL": "http://skill-runner:8091",
     "TELEMETRY_MAX_INFLIGHT": "5",
+    # Shared identity map (same one rotation point as inject/capture):
+    # the runner key is resolved identity -> key from HERE, never off
+    # the auth object (2026-12-13 fix: user_api_key_dict.api_key is not
+    # populated post-auth — keyless POSTs 403'd at the runner).
+    "MEMORY_INJECT_IDENTITIES": "chuck=" + "sk-test-caller-key",
 }
 
 CALLER_KEY = "sk-test-caller-key"
 
 
 class KeyDict:
-    def __init__(self, user_id=None, end_user_id=None, api_key=CALLER_KEY):
+    def __init__(self, user_id=None, end_user_id=None):
         self.user_id = user_id
         self.end_user_id = end_user_id
-        self.api_key = api_key
 
 
 class Usage:
@@ -162,10 +167,20 @@ class TestGate(TelemetryTestCase):
     def test_no_identity(self):
         self.assertIsNone(ht._telemetry_target(data(), KeyDict(user_id=None)))
 
-    def test_no_caller_key(self):
-        # The sink is user-scoped: no shared service key is ever used.
-        self.assertIsNone(ht._telemetry_target(
-            data(), KeyDict(user_id="chuck", api_key=None)))
+    def test_no_runner_key(self):
+        # The sink is user-scoped: the runner key comes from the shared
+        # identity map (MEMORY_INJECT_IDENTITIES); an identity without a
+        # mapped key skips (no shared service key is ever used).
+        self.assertEqual(
+            ht._telemetry_target(data(), KeyDict(user_id="chuck"))[0],
+            CALLER_KEY)
+        os.environ["MEMORY_INJECT_IDENTITIES"] = "dylan=sk-test-dylan"
+        self.assertIsNone(ht._telemetry_target(data(), KeyDict(user_id="chuck")))
+        os.environ["MEMORY_INJECT_IDENTITIES"] = ""
+        self.assertIsNone(ht._telemetry_target(data(), KeyDict(user_id="chuck")))
+        # malformed entries (no '=' separator) are skipped fail-closed
+        os.environ["MEMORY_INJECT_IDENTITIES"] = "chuck"
+        self.assertIsNone(ht._telemetry_target(data(), KeyDict(user_id="chuck")))
 
     def test_gate_never_raises(self):
         class Boom:
