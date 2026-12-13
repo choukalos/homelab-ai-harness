@@ -28,6 +28,12 @@ COPY execution_traces.py .
 # rebuild never half-deploys the harness surface.
 COPY context_diet.py .
 COPY quality_gates.py .
+# Image-cap guard (2026-12-13): twin of litellm/homelab_guardrails.py —
+# new top-level module imported at main.py STARTUP (LiteLLMClient.
+# chat_completion enforces the <=5-image cap before POST). Per the COPY
+# rule above: top-level import in main.py gains its COPY line in the
+# same change.
+COPY image_guard.py .
 COPY pyproject.toml .
 COPY memory/ ./memory/
 

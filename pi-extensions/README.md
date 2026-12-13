@@ -1,7 +1,37 @@
 # pi-extensions
 
-Client-side pi instrumentation for the harness measurement surfaces
-(harness_todo P2-1 / P1-3a C1).
+Client-side pi instrumentation + enforcement for the harness
+(harness_todo P2-1 / P1-3a C1; image guard for the >5-image 524/400
+failure mode).
+
+## image-guard.ts — <=5-images-per-completion enforcement
+
+Client-side twin of the `litellm/homelab_guardrails.py` gateway rule and
+`skills/runner/image_guard.py`. At `before_provider_request` (the last
+stop before the payload leaves the client) it counts image parts across
+all wire formats (`image_url`, `input_image`, anthropic `image` incl.
+nested `tool_result` blocks). Over 5: the OLDEST images are replaced on
+the wire with a text annotation pointing at the mcp_vision tools
+(`vision_analyze_image` / `vision_analyze_video` — they batch at <=5 per
+call and bypass Cloudflare); the turn still completes and the model gets
+an actionable correction instead of a 400/524 or a session-poisoning
+retry loop. Original payloads are never mutated (copy-on-write); guard
+bugs fail open — the gateway guardrail is the server-side backstop.
+Logs one counts-only line per rewrite to `~/.pi/metrics.jsonl`
+(`"event_type":"image_guard"`); throttled UI warning per 30 s.
+
+Verified 2026-12-13: `tsc --strict --noEmit` clean; runtime handler test
+(openai/anthropic/responses formats, nested tool_result, original
+unmutated, fail-open) passed against the compiled extension.
+
+### Installation
+
+```bash
+cp pi-extensions/image-guard.ts ~/.pi/agent/extensions/
+# then in any pi session: /reload
+```
+
+(Installed globally 2026-12-13.)
 
 ## context-budget.ts — first-turn composition (P1-3a C1)
 

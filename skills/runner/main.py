@@ -49,6 +49,7 @@ import jobs_metrics  # Phase 4: skill job metrics (dashboard backing)
 import learning_metrics  # Phase 4: harness_reflection learning metrics
 import execution_metrics  # P2-1: execution traces + first-pass success KPI
 import execution_traces  # P2-1: durable execution-trace capture (traces.jsonl)
+import image_guard  # image-cap guard (twin of litellm/homelab_guardrails.py)
 
 # ---------------------------------------------------------------------------
 # Logging
@@ -761,7 +762,13 @@ class LiteLLMClient:
 
         Returns:
             Parsed JSON response dict from LiteLLM.
+
+        Image-cap guard (twin of litellm/homelab_guardrails.py): if the
+        message list carries more than 5 image parts, the oldest are
+        replaced in-flight with an mcp_vision pointer — the gateway would
+        400 such a request and the images would poison every later turn.
         """
+        messages, _n_annotated = image_guard.enforce_image_cap(messages)
         payload: dict[str, Any] = {"model": model, "messages": messages}
         payload.update(kwargs)
 
