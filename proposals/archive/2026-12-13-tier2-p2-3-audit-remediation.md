@@ -3,7 +3,7 @@
 - slug: tier2-p2-3-audit-remediation
 - date: 2026-12-13
 - tier: 2
-- status: open
+- status: applied
 
 ## What
 
@@ -110,3 +110,25 @@ they are proposed here rather than implemented:
   module + tier-log hooks), `skills/runner/main.py` (cascade endpoint
   wiring on the existing delete/revoke surfaces), `docs/harness/
   EXTRACTION_PRIVACY.md` (work-confidential section), tests.
+## Decision + applied (2026-12-13)
+
+**Decided (Chuck, 2026-12-13, after reviewing the audit report):**
+
+- **Work-confidential: option (b) — key hygiene.** No classifier is built;
+  the rule is documented in `docs/harness/EXTRACTION_PRIVACY.md` §8 (added
+  in this change). Option (a) (deterministic marker pre-filter, Chuck-
+  maintained list) stays the documented fallback; revisit IMMEDIATELY on
+  any work-data leak incident.
+- **Delete/consent-revoke cascade: DEFERRED** until the session-sync delete
+  path exists — building it before a delete path exists is dead code (the
+  audit's finding). It remains a standing build requirement with its spec
+  kept in EXTRACTION_PRIVACY.md §4 (updated with the decision). The interim
+  flag-only weekly decay pass keeps running.
+
+applied: 2026-12-13 — option (b) documented in EXTRACTION_PRIVACY.md §8
+(verified: the rule matches the audited fail-closed allow-list behaviour —
+`MEMORY_CAPTURE_IDENTITIES`/`MEMORY_INJECT_IDENTITIES` are the only choke
+point; §4 cascade wording updated with the decided deferral). Cascade
+implementation deliberately out of scope (dependency: session-sync delete
+path). Negative-results registry rows updated in
+`docs/harness/DECLINED_PROPOSALS.md`.

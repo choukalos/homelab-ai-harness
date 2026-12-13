@@ -92,3 +92,13 @@ against: a reviewer pass that lowers success is worse than no gate.
   bodies (one family at a time), `docs/harness/EVAL_PROTOCOL.md` (the
   gate A/B protocol line), and this file's Eval section filled with the
   measured before/after.
+## Review (2026-12-13) — DEFERRED (baseline prerequisite)
+
+Chuck reviewed and agreed to defer. Adoption is gated on the golden-suite
+A/B, which needs the scored gate-off baseline — the first live
+`golden.py run --live` (not yet run; needs Chuck's model-budget go-ahead).
+Sequence once the baseline exists: enable the song-family gate on
+song-create → A/B against the baseline → adopt only on a flat-or-better
+first-pass KPI. The machinery itself is built, tested, and staged
+(`quality_gates.py`, 6 rubrics; endpoints await the next skill-runner
+rebuild).

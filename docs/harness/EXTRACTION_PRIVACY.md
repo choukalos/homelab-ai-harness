@@ -77,9 +77,13 @@ exclusions paragraph).
   its session evidence and appears in the weekly memory_review digest.
 - Deletion/revocation cascade: session delete or consent revoke → purge
   derived profile bullets/lessons citing the deleted evidence
-  (evidence-ref check). P2-3 implements the cascade; until then, derived
-  data that cites a deleted session is flagged by the weekly digest decay
-  pass (flag-only, never silent).
+  (evidence-ref check). DECIDED 2026-12-13 (`proposals/2026-12-13-tier2-
+  p2-3-audit-remediation.md`, accepted with option-(b) scope): the cascade
+  lands WITH the session-sync delete path — building it before a delete
+  path exists is dead code (audit finding). Until then, derived data that
+  cites a deleted session is flagged by the weekly digest decay pass
+  (flag-only, never silent). The cascade REMAINS a build requirement at
+  that point (this section is its standing spec).
 
 ## 5. Coding-agent surfaces (pi) stay skill-driven
 
@@ -109,3 +113,28 @@ They are logged, digested, and revertible like all Tier A writes; nothing
 about capture moves a tier. Promotion of captured preferences into
 behavior-affecting artifacts (steering rules, core sections) stays Tier C
 (propose-only via `proposals/`).
+
+## 8. Work-confidential exclusion (DECIDED 2026-12-13 — option (b): key hygiene)
+
+Decision (Chuck, 2026-12-13, via
+`proposals/2026-12-13-tier2-p2-3-audit-remediation.md` — accepted with
+option-(b) scope): work-confidential data is kept out of memory by
+IDENTITY-LEVEL key hygiene, not by a content classifier.
+
+- **The rule:** work-adjacent conversations run under separate, UNENROLLED
+  LiteLLM keys. The enrollment allowlists (`MEMORY_INJECT_IDENTITIES` /
+  `MEMORY_CAPTURE_IDENTITIES`) are the only choke point — unenrolled keys
+  are never captured and never receive injection (fail-closed; verified
+  in the 2026-12-13 P2-3 audit).
+- **No classifier is built:** a content classifier for "work-confidential"
+  carries high false-negative risk and adds a failure mode to a path whose
+  contract is conservative-skip (audit finding, recorded in the proposal;
+  registry row in `docs/harness/DECLINED_PROPOSALS.md`).
+- **Key hygiene is a human rule:** if work content enters an enrolled
+  key's conversation, it is captured like any other turn — the rule IS
+  the guard. Keys are created/rotated via `cli/litellm-keys.sh`; changing
+  enrollment is Tier C (explicit, never automatic).
+- **Fallback:** option (a) — a deterministic marker pre-filter on the
+  capture path (Chuck-maintained marker list, refuse-and-log) — remains
+  the documented fallback if key hygiene ever proves insufficient.
+  Revisit IMMEDIATELY on any work-data leak incident.

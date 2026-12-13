@@ -105,3 +105,11 @@ Measured 2026-12-13 by `python3 skills/runner/context_diet.py report`
 - At apply time (Chuck's decision): `litellm/config.proposed.yml`
   (per-key MCP allowlists), pi project config(s), and a refreshed
   `docs/harness/CONTEXT_BUDGET.md` (before/after section).
+## Review (2026-12-13) — DEFERRED (data gate)
+
+Chuck reviewed and agreed to defer. The 30-day clock starts from telemetry
+activation (2026-12-13 — first `model_usage` events stored); revisit with
+measured data around **2027-01-12**. All measurement tooling above is live
+(context_diet.py report; pi context-budget extension installed 2026-12-13;
+chat token counts in gateway logs). No action needed before then; the
+proposal stays open as the placeholder that makes the gate auditable.

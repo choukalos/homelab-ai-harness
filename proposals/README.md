@@ -114,7 +114,35 @@ one-command revert path. The log is flag-only: never auto-deleted.
 (personal keys auto-sync, household opt-in); decided BEFORE P2-3 builds
 the gateway extraction callback.
 
-## Current state (2026-12-10)
+## Current state (2026-12-13)
+
+- **2026-12-13 harness-plan batch (3 tier2 proposals, all decided by chuck
+  after reviewing the audit reports):**
+  - `tier2-p2-3-audit-remediation` — **applied 2026-12-13**: work-confidential
+    exclusion = option (b) key hygiene, documented in
+    `docs/harness/EXTRACTION_PRIVACY.md` §8 (no classifier; option (a)
+    marker-filter = documented fallback, revisit on any work-data leak).
+    Delete/consent-revoke cascade **deferred** to land WITH the session-sync
+    delete path (standing build requirement; spec in §4, updated). Lifecycle
+    via `cli/proposals.sh` (accept → applied); file in `archive/`.
+  - `tier2-context-diet-mcp-scoping` — **open, DEFERRED (data gate)**: 30-day
+    telemetry window from the 2026-12-13 activation; revisit ~2027-01-12 with
+    measured data (`context_diet.py report`, pi context-budget metrics).
+  - `tier2-p2-2-skill-gate-adoption` — **open, DEFERRED (baseline
+    prerequisite)**: needs the first live scored gate-off baseline run
+    (`golden.py run --live`), then the song-family A/B; adopt only on a
+    flat-or-better first-pass KPI.
+  - Drift fix (same change): the three files above had **no DB rows** (the
+    worker created files only); rows inserted 2026-12-13 via
+    `proposals.insert` (INSERT IGNORE) — file↔DB state now agrees (45 rows).
+- **open (4):** the three above minus the applied one (2 deferred +
+  `tier1-litellm-context-sync` + `tier2-dreamer-dedupe-detection-chuck-20261212`).
+- **Negative-results registry:** `harness_todo.md` retired 2026-12-13 (all
+  phases complete); its §3 declined/deferred registry moved to
+  `docs/harness/DECLINED_PROPOSALS.md` — prior "harness_todo.md §3"
+  references point there.
+
+### History (2026-12-10)
 
 - **open (0):** the 2026-12-06 reflection batch — `memory-fact-truncation-guard`,
   `memory-snapshot-dedupe-key`, `review-doc-write-preflight`,
