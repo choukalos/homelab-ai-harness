@@ -225,3 +225,104 @@ Low risk: this is a record only — nothing is applied by the dreamer. Rollback 
 
 ---
 _Proposed by the memory dreaming loop (propose-only, TODO 4). The dreamer NEVER applies proposals — review with `cli/proposals.sh`; applying is a human decision._
+
+## Review (2026-12-13) — findings complete; policy changes remain propose-only
+
+Analysis ran against the LIVE corpus (224 chuck facts pulled via
+`interface.list_memories`) with the CURRENT repo detector code
+(`memory/dreaming.py` + `memory/policy.py`, host-side).
+
+### 1. This proposal's evidence base was mostly a detector artifact — fixed + deployed
+
+- The 2026-12-12 10:00 dream pass emitted **2,038 duplication findings**
+  (2,033 harness_implication) over just 200 unique facts (~20 findings/fact).
+- Root cause: the PRE-FIX detector. The explicit-supersede-wording arm of
+  `policy.is_supersede` (`supersed\w*` matches the WORD alone, no object
+  requirement) fired unbounded, and stem-similarity was hardcoded 1.0 —
+  one kb_medical fact containing "supersedes prior..." paired with EVERY
+  corpus fact.
+- The fix (TODO 1 tuning) landed in `4065937` (2026-12-12): Jaccard floor
+  (`stem_similarity_floor`=0.5) gating both policy-match arms, MEASURED
+  similarity, per-stem cluster cap (5), 200-finding ceiling. Deployed with
+  the 2026-12-13 skill-runner rebuild.
+- **Re-run with current code: 48 pairs** (signals: snapshot_restatement 27,
+  supersede_stem 16, token_overlap 5), every one hand-checked as a GENUINE
+  duplicate. The next dream pass reports reality.
+
+### 2. The real ongoing gap: write-time dedupe source coverage
+
+- The write-time guard applies ONLY to `source="harness_reflection"` +
+  `infer=False` deterministic writes (`interface.py` dedupe gate — by
+  design; docstring: "Other sources ... and infer=True extractions are
+  untouched").
+- `recent_activity` (scheduler, daily 17:00 CT) writes LLM-extracted facts
+  with `source="scheduled"` — every run re-summarizes the lookback window
+  and regenerates wording variants of the same events. mem0's own LLM
+  dedupe does not consolidate them (self-contained dated sentences).
+- Evidence: 43/48 pairs involve `scheduled`/`pi_chat` facts dated
+  2026-12-05→12-12 — POST-guard, i.e. accumulating right now. Clusters:
+  STATIC SAINTS x5, reflection-count x5, kb_medical x5, kanban
+  discard_idea x5, extract_frame x4, creative_spend x4, kb_ingest x4,
+  office-admin x4, scheduler-guard x3, roadtrip x2, retirement-PDF x2
+  (cross-source pi_chat vs scheduled), media_generate_shot x2, charter x2,
+  publish_file x2.
+- The November `harness_reflection` clusters (reflection-count, kb_medical,
+  2026-11-08/15) PREDATE the write-time guard — historical, not guard
+  failures. The guard would catch same-stem restatements today.
+
+### 3. Residual write-time risk: wording arm has no topicality gate
+
+- `is_supersede`'s `supersed\w*` arm returns True for ANY candidate when
+  the new text contains the word — at write time a supersede-worded fact
+  could refresh its top hit (cosine above floor, e.g. 0.3) even when
+  topically unrelated. The DETECTOR now gates on Jaccard >= 0.5; the
+  WRITE-TIME path does not. Blast radius is currently small
+  (harness_reflection-only + semantic query surfaces nearest facts), but
+  it widens if source coverage is extended (recommendation 4b).
+
+### Recommendations (decisions — chuck)
+
+- **4a. Backlog cleanup (26 deletes / 23 keeps, appendix below).** Options:
+  (i) exercise the digest vetoes (`cli/memory-admin.sh delete <id>` —
+  tombstoned, tier-logged); (ii) enable `MEMORY_DREAMER_MERGE_HARNESS=true`
+  for bounded auto-merge runs (keep-newer, tombstone + `supersedes_id`
+  link — cleaner provenance; needs env + recreate); (iii) the reviewed
+  list below as ready-to-run commands. Recommendation: (iii)/(i) — no
+  infra change, per-fact control. The kb_medical family (5 linked +
+  `45e08238` unlinked by the Jaccard floor) needs chuck's pick of which
+  wording is canonical.
+- **4b. Structural fix for the accumulation** — NEW proposal: stop
+  `recent_activity` regenerating the same events daily (skill-side
+  update-in-place of its own prior activity fact, or a post-extraction
+  restatement check for `source="scheduled"` writes). Lean: skill-side —
+  the skill owns the activity-fact concept and should own its lifecycle.
+- **4c. Wording-arm hardening** — NEW proposal (small): require a
+  topicality floor (Jaccard >= stem floor, mirroring the detector) in the
+  write-time `is_supersede` wording arm; matters more if 4b widens source
+  coverage. Tests: extend the policy suite.
+- **4d. This proposal's disposition:** premise resolved (detector fixed;
+  November pairs historical) — recommend DISMISS as review-complete once
+  4b/4c are spun out as their own proposals (clean lifecycle), or keep
+  open as the umbrella. Chuck's call.
+
+### Appendix — cleanup candidates (2026-12-13, current-code detection)
+
+Keep = newest per cluster (created_at, then text length). DELETE = the
+stale twin. Full list in the review session output; machine-readable copy
+was held in /tmp (ephemeral) — regenerate with the re-run script noted in
+the review if needed. Notable deletes (id prefix, source, date -> keeper):
+
+- 541d3eb4, 05f6cdc8 (scheduled) -> 5ded2237 (scheduler-guard cluster)
+- 0931f513, 0f4c77d7, 5e8ecf1c (scheduled) -> 42f756aa (kanban cluster)
+- 3d555361, 0fc144f6 (scheduled) -> b0dd4365 (extract_frame cluster)
+- 180a6f49, 5daa3d1c (scheduled) -> 7815cecd (STATIC SAINTS cluster)
+- df0edb31, 268d23bb (scheduled) -> 571d68be (creative_spend cluster)
+- 2966728d, 2f42ba95 (harness_reflection) -> 552377a1; d71e9d5b ->
+  cc422dcf (kb_medical family — chuck picks canonical; 45e08238 unlinked)
+- 4b14f019, b3030d8c (harness_reflection) -> a8500869; bda15e71 ->
+  ebd20df4 (reflection-count cluster)
+- 2ea74cd9 (pi_chat) -> 02c6413d; a60263a2 -> ac856d48 (kb_ingest cluster)
+- 08bbb8eb -> d37a128a (charter); 0cca81fc -> 0a438198; 0e32b0a7 ->
+  0b0e8e04 (office-admin); 0d7c04c5 -> 3c2f10e9 (roadtrip)
+- 1e38fc84 -> 532fdce5 (media_generate_shot); 9829dcae -> 4ec5c31a
+  (retirement PDFs, cross-source); 76583811 -> 6b1dbd60 (publish_file)
