@@ -1564,3 +1564,106 @@ change). Rebuilt `skill-runner:local`, recreated the container.
 → 200; `/api/traces` → 403 and `/api/quality-gates/rubrics` → 403 (routes
 mounted, auth guard firing without a user key); startup logs clean
 (mem0 + records init).
+
+---
+
+## Activation complete + harness plan retired (2026-12-13, late session)
+
+The consolidated "Left for Chuck" list is fully actioned. This entry closes
+the harness improvement plan (P0-1 → P3-3) and records the wait list.
+
+### Telemetry LIVE (P2-1 activation verified end-to-end)
+
+- Chuck ran the apply-script swap (`config.proposed.yml` → `config.yml`;
+  receipt commit `c9138d8`), added `TELEMETRY_ENABLED=true` to `.env`, and
+  recreated twice (second recreate to load the bug fix below).
+- **Bug found during verification:** the callback resolved the runner key
+  from `user_api_key_dict.api_key` — the proxy auth object does not carry
+  it post-auth → keyless POSTs → 403 at the runner's caller gate. Fixed in
+  `dbb8b4a`: mirrors the proven capture pattern — resolves the runner key
+  from the shared `MEMORY_INJECT_IDENTITIES` map (`identity=literal-key`
+  pairs; malformed entries skipped fail-closed). 26/26 tests
+  (`tests/test_homelab_telemetry.py`).
+- **Live verification:** post-recreate md5 host==container
+  (`7ed8f84d…`); zero 403s in the window; the real hook logged
+  `telemetry: stored event=model_usage model=matrix-coder ok=True`; sink
+  row is metadata-only (event/model/identity/latency/tokens/ts — no text
+  fields; the payload rule holds at the sink).
+- Capture path audited in the same pass: NOT broken — its
+  `model-not-allowlisted` skip is by design (`MEMORY_INJECT_MODELS` =
+  matrix-copywriter, studio-inkling-mini; chat models are never captured).
+
+### One-time activations (all done)
+
+- **mcp_memory rebuilt** (targeted: `compose/compose.mcp.yml build
+  mcp_memory` + `up -d`; other MCP servers untouched); `memory_get_lessons`
+  present in the image; clean startup.
+- **Lessons store seeded once:** 12 lessons (media-film 4, media-pipeline 3,
+  harness-reflection / content-writer / content-critic / song-create /
+  story-studio 1 each), 0 errors; rows land as `candidate` — reviewable via
+  `cli/memory-lessons.sh list`.
+- **Spot-checks:** `cli/memory-profile.sh core chuck` OK (core empty —
+  awaiting the first weekly reflection draft); `cli/memory-lessons.sh list
+  --skill media-film` → 4; `/api/traces/summary` → `telemetry.events_total`
+  counting; `/api/quality-gates/rubrics` → 6 rubrics.
+- **monthly-harness-gardener enabled** (`scheduler/schedules.json`, commit
+  `1dde945`); scheduler hot-reloaded ("13 schedule(s)"). First run: 1st of
+  month 16:00 CT, propose-only.
+- **Grafana panel provisioned:** `grafana/dashboards/harness-execution.json`
+  (commit `4741a03`); `GET /api/dashboards/uid/harness-execution-p2-1` → 200.
+- **pi context-budget extension installed**
+  (`~/.pi/agent/extensions/context-budget.ts`); effective next session;
+  metrics land in `~/.pi/metrics.jsonl`.
+
+### Proposal decisions (2026-12-13, chuck)
+
+- `tier2-p2-3-audit-remediation` — **accepted with option-(b) scope**:
+  work-confidential exclusion = key hygiene, documented in
+  `docs/harness/EXTRACTION_PRIVACY.md` §8 (no classifier; option (a)
+  marker-filter = documented fallback). Delete/consent-revoke cascade
+  **deferred** to land WITH the session-sync delete path (standing build
+  requirement; spec §4 updated). Lifecycle via `cli/proposals.sh`
+  (accept → applied); file in `proposals/archive/`.
+- `tier2-context-diet-mcp-scoping` — stays **open, DEFERRED (data gate)**:
+  30-day telemetry window from today; revisit ~2027-01-12.
+- `tier2-p2-2-skill-gate-adoption` — stays **open, DEFERRED (baseline
+  prerequisite)**: first live scored gate-off baseline run, then song-family
+  A/B; adopt only on a flat-or-better first-pass KPI.
+- **Drift fixed:** the three 2026-12-13 tier2 proposal files had no DB rows
+  (worker created files only); rows inserted via `proposals.insert`
+  (INSERT IGNORE) — file↔DB now agrees (45 rows; `proposals/README.md`
+  Current state refreshed in the same change).
+
+### harness_todo.md retired
+
+All phases complete + verified (this log, per-phase reports). Durable
+content moved first: the §3 negative-results registry →
+`docs/harness/DECLINED_PROPOSALS.md` (prior "harness_todo.md §3" references
+point there; the two P2-3 rows updated to their decided final state);
+standing guardrails live in `HARNESS_PRINCIPLES.md`. File removed per the
+`memory_todo` retirement precedent (`14adfff`). Historical citations of
+"harness_todo.md Pn-m" in docs/scripts stay as-is (they quote plan items,
+not runtime file reads — verified by grep).
+
+### Wait list — run for a bit before doing more (revisit triggers)
+
+1. **~2027-01-12** — context-diet Stage 1 scoping: 30 days of
+   telemetry/firing data + a measurement pass (`context_diet.py report`;
+   `~/.pi/metrics.jsonl`).
+2. **After chuck's budget go-ahead** — first live golden-suite baseline:
+   `python3 evals/golden.py run --live --tag baseline` (prerequisite for
+   the P2-2 A/B; first arbiter input).
+3. **After the baseline** — P2-2 song-family gate A/B; adopt only on a
+   flat-or-better first-pass KPI.
+4. **After the first weekly reflection run** — core-profile drafts land;
+   chuck signs off via `cli/memory-profile.sh core chuck` →
+   `approve-core <section>` (application stays Tier C).
+5. **When a session-sync delete path exists** — build the P2-3
+   delete/consent-revoke cascade (standing build requirement,
+   EXTRACTION_PRIVACY.md §4).
+6. **On any work-data leak incident — immediately** — revisit the
+   work-confidential exclusion (option (a) marker pre-filter fallback).
+7. **Optional, no urgency** — `python3 scripts/rule_guards.py install-hook`;
+   self-heal gate wiring; autonomy-tier reconciliation review
+   (`skills/memory_dreamer/skill.yml`); arcade 2d↔3d description merge
+   (chuck's discretion); weekly `python3 skills/runner/context_diet.py report`.

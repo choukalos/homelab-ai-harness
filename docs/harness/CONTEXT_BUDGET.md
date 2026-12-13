@@ -28,7 +28,10 @@ _"Never fired in the window" is a PROPOSAL TRIGGER, never a removal warrant (Pri
 ## MCP / tool usage (gateway telemetry)
 
 - events in window: 0; tool calls: 0
-- note: tool-call telemetry accumulates from gateway telemetry activation (TELEMETRY_ENABLED=true + batched recreate); staged inert until then
+- note: gateway telemetry LIVE since 2026-12-13 (TELEMETRY_ENABLED=true; hook
+  verified end-to-end — first `model_usage` events stored, metadata-only).
+  Numbers above predate activation; the next `context_diet.py report` run
+  regenerates them.
 
 ## Injected-description inventory (P1-3 bullet 3 audit)
 
