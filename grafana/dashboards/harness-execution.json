@@ -1,0 +1,67 @@
+{
+  "uid": "harness-execution-p2-1",
+  "title": "Harness Execution (P2-1)",
+  "tags": ["harness", "staged-inert", "p2-1", "p3-3"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5m",
+  "time": {
+    "from": "now-7d",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "type": "timeseries",
+      "title": "Task outcomes — first-pass success KPI (kanban-derived)",
+      "description": "task_first_pass_success_total{outcome} — skill-runner /metrics via VictoriaMetrics. first_pass = qaRounds <= 1 (execution_metrics.py).",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (outcome) (task_first_pass_success_total)"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Skill jobs by terminal status",
+      "description": "skill_jobs_total{skill,status} — jobs_metrics.py, seeded from the durable job index.",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (status) (skill_jobs_total)"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Job duration p95 (per skill)",
+      "description": "skill_job_duration_seconds histogram — terminal-job durations.",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.95, sum by (le, skill) (rate(skill_job_duration_seconds_bucket[1h])))"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "QA rounds p50 / p95 (rework pressure)",
+      "description": "task_qa_rounds_histogram — QA rounds per completed task; rising p95 = first-pass quality slipping.",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.5, sum by (le) (rate(task_qa_rounds_histogram_bucket[1h])))"
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(task_qa_rounds_histogram_bucket[1h])))"
+        }
+      ]
+    }
+  ]
+}
