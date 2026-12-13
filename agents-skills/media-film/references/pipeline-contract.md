@@ -1,4 +1,4 @@
-# mcp_media pipeline contract (self-contained summary, updated 2026-11-29 — T1–T4 stills/audio tooling added)
+# mcp_media pipeline contract (self-contained summary, updated 2026-12-13 — fast video path: `wan14b_fast` + `media_polish`)
 
 The canonical contract lives on the GPU host (`docs/matrix_media_pipeline_api.md`)
 — unreachable off-LAN. This file is the
@@ -42,12 +42,13 @@ endpoints are on `matrix:8189` (LAN-only).
 | `media_storyboard` | LLM shot list | `brief, n_shots=5, aspect="16:9"` | `{shots:[{id,visual,vo}]}` |
 | `media_generate_image` | keyframe (Qwen-Image 2.1 — best keyframe model, vision-verified 2026-11-22) | `prompt, width=1280, height=720, seed=42, steps=25, model="qwen21"\|"legacy" (legacy = 2512 Q4_0 default; Q6_K staged as a marginal upgrade)` | `{path, location}` |
 | `media_edit_image` | compose keyframe w/ identity refs | `image, prompt, references≤9 (qwen21), seed, steps` | `{path}` |
-| `media_generate_shot` | I2V clip | `keyframe, prompt, model="wan14b"\|"ltxv2b" (omit=server default), width/height/frames/fps (omit=model defaults — ltxv2b 1280×720 drafts supported → 1280×704 out; wan14b 81f recommended, 129f experimental), seed=42, strength=0.7 (ltxv2b only), end_keyframe? (Films B2 — optional SECOND keyframe → FLF2V, the clip interpolates start→end; wan14b-only: clean 400 with ltxv2b; 720p admitted)` | `{path}` (job output carries `end_keyframe: true`) |
+| `media_generate_shot` | I2V clip | `keyframe, prompt, model="wan14b"\|"wan14b_fast"\|"ltxv2b" (omit=server default), width/height/frames/fps (omit=model defaults — ltxv2b 1280×720 drafts supported → 1280×704 out; wan14b[_fast] 81f recommended, 129f experimental), seed=42, strength=0.7 (ltxv2b only), end_keyframe? (Films B2 — optional SECOND keyframe → FLF2V, the clip interpolates start→end; wan14b/wan14b_fast only: clean 400 with ltxv2b; 720p admitted)` | `{path}` (job output carries `end_keyframe: true`) |
 | `media_text_to_speech` | VO | `text, voice="trailer"\|library name\|ref wav path` | `{path}` |
 | `media_generate_music` | ACE-Step | `prompt, lyrics="", duration=30 (HARD CAP — see "Music duration cap"), seed=42` | `{path}` |
 | `media_sfx` | MMAudio SFX bed | `video, description, duration=8.0` | `{path}` |
 | `media_assemble` | final cut | `shots:[gpu path \| {path,in?,out?,duration? (ENFORCED since 2026-11-19 — see "Assemble semantics")}], vo?, music?, sfx?: path\|[{path,at}], vo_start=0, loudnorm=false, text_overlays:[{text,start?,end?,position?,size?,color?}], upscale_each=false, width=1920, height=1080, fps=24, *_volume, lut? (Films B2 — .cube 3D LUT on the final concat: bundled name `cinematic_teal_amber`/`warm_neutral`/`cool_noir`, run-dir-relative path, or absolute path; unresolvable → clean 400 at submit), grain? (Films B2 — 0.0–1.0 temporal film grain; out of range → clean 400; both absent = no grade)` | `{path}` (+ `duration_adjustments` in the job output when any shot requested a duration) |
 | `media_upscale_video` | SeedVR2 / fast | `video, pipeline="b"\|"a2", resolution=1080` | `{path}` |
+| `media_polish` | RTX finish (2026-12-13) | `video, fps_in=16 (source rate — ltxv2b: 25), multiplier=2 (2–16 → fps_in×mult), scale=2.0 (1.0–4.0), quality="ULTRA" (LOW\|MEDIUM\|HIGH\|ULTRA), fg_mode="MEDIUM" (LOW\|MEDIUM\|HIGH); bad ranges = clean 400s at submit` — NVIDIA VFX nodes: SDK frame interpolation + Video Super Resolution; the fast companion to `media_upscale_video` (seconds, not minutes) | `{path, fps_out, scale}` |
 | `media_trim` / `media_freeze` / `media_caption` | ffmpeg post | source (gpu or staging path) | `{path}` |
 | `media_info` | ffprobe (sync) | `path` | `{duration_s,width,height,fps,video_codec,audio_codecs[],size_bytes,bitrate_bps}` |
 | `media_job_result` | poll a job | `job_id, wait_seconds=20 (max 25)` | final result `{path,...}` or `{status:"running"}` (+ `progress: {stage, completed, total, label}` while an assemble is in flight — M5) or `{status:"error",error}` |
@@ -148,6 +149,7 @@ ACE-Step generation is capped at **`music_max_duration_s` (currently 240 s)**:
 | Model | Flow | Specs | Speed |
 |---|---|---|---|
 | `wan14b` | I2V (default) | Wan 2.2 14B Q8_0 GGUF (promoted 2026-11-22 — was Q5_K_M), **832×480 (~10–12 min/clip) or 1280×720 (~55 min/clip at 81f — CPU offload)** (2026-11-22 Q8_0 720p peak 19,577 MiB on the 24 GB card), 81f (4n+1) recommended — 129f (~8 s clip) experimental: fits (13.5 GB delta) but quality degrades vs 81f (vision 2026-11-22), ~115 min/720p clip, 16fps, ~5 s clip | ~10–12 min (480p) / ~55 min (720p/81f) |
+| `wan14b_fast` | I2V (fast-quality, 2026-12-13) | Same Wan 2.2 A14B Q8_0 dual experts as `wan14b` + **lightx2v 4-step self-forcing distillation LoRAs** (`wan2.2_i2v_lightx2v_4steps_lora_v1_{high,low}_noise`), 4 steps / cfg 1.0 / euler-simple / shift 8.0 (env-tunable `WAN_FAST_STEPS`/`WAN_FAST_SHIFT`/`WAN_FAST_LORA_{HIGH,LOW}`). Same 480p/720p + 4k+1 gates; FLF2V supported. Measured 2026-12-13 (GPU 1, 832×480×81f, same keyframe/seed): 170.4 s cold / 123.1 s warm vs base 1034.8 s (**~7×**); final-frame Laplacian variance 8.9 fast vs 3.7 base — equal-or-better sharpness, motion amplitude kept. Metered `wan2.2-14b-i2v-fast-4step` | ~2 min/clip (480p) |
 | `ltxv2b` | I2V (draft) | LTXV 2B, 768×512 default or **1280×720 for 720p-class drafts** (→ 1280×704 out — height snapped to ×32; 18 s/clip, peak 18,335 MiB, QA 2026-11-22), 97f, 25fps, ~4 s clip; `strength=0.7` anchors the keyframe | ~8 s/clip (512p) / ~18 s (720p) |
 | `qwen21` | keyframes (default) | Qwen-Image-2.1, 25 steps, steps clamped [10,50] | ~30–120 s @1280×720 |
 | `legacy` | keyframes (fast) | Qwen-Image-2512 GGUF + Lightning, steps=4 — Q4_0 default (20,513 MiB @720p); Q6_K staged 2026-11-22 (21,601 MiB, marginal upgrade — qwen21 still ranks best) | seconds |

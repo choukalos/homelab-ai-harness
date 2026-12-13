@@ -171,7 +171,7 @@ paths under `media_projects/`) are accepted directly by the films tools
 | Public routes | `https://siri.choukalos.com/media/pipeline/upload` (X-Api-Key = chuck/dylan LiteLLM key) and `/media/pipeline/dl/<token>` (signed URL, token is the credential). Everything else under `/media/pipeline/*` is 404 off-LAN. |
 | Queue capacity | 1 running + 5 queued = **6 pending max**; submit returns **HTTP 503 + `retry_after_seconds`** when full |
 | MCP tool-call timeout | **60 s hard timeout** at the gateway ("MCP request timed out after 60000ms") — transient and expected on long orchestrations; the job is unaffected, retry the call |
-| Shot models | `wan14b` (Wan 2.2 14B I2V Q8_0 GGUF — promoted 2026-11-22 — 832×480 ~10–12 min/clip **or 1280×720 ~55 min/clip** (CPU offload), 81f/16fps recommended, ~5 s clip; 129f (~8 s clip) accepted but experimental — quality degrades vs 81f, ~115 min/720p clip; production default) · `ltxv2b` (LTXV 2B — 768×512 ~4 s clip ~8 s/clip, or **1280×720 for 720p-class drafts** ~4 s clip ~18 s/clip → 1280×704 out; fast draft / dry runs) |
+| Shot models | `wan14b` (Wan 2.2 14B I2V Q8_0 GGUF — promoted 2026-11-22 — 832×480 ~10–12 min/clip **or 1280×720 ~55 min/clip** (CPU offload), 81f/16fps recommended, ~5 s clip; 129f (~8 s clip) accepted but experimental — quality degrades vs 81f, ~115 min/720p clip; production default) · **`wan14b_fast` (2026-12-13 — the FAST PATH: same Wan 2.2 experts + lightx2v 4-step distilled LoRAs — ~2 min/clip at 480p, ~7× faster than base, equal-or-better sharpness; FLF2V supported; the default for proofs and drafts-at-quality — full spec in the pipeline contract)** · `ltxv2b` (LTXV 2B — 768×512 ~4 s clip ~8 s/clip, or **1280×720 for 720p-class drafts** ~4 s clip ~18 s/clip → 1280×704 out; fast draft / dry runs) |
 | Keyframes | `qwen21` (Qwen-Image-2.1, ~30–120 s at 1280×720 — best keyframe model, vision-verified 2026-11-22) · `legacy` (fast Lightning path, steps=4 — 2512 Q4_0 default, Q6_K staged as a marginal upgrade) |
 | Audio | ACE-Step music, MMAudio SFX, TTS voice library (`trailer`, `narrator_f`, `deep_m`, … — see `media_list_voices`) |
 | Vision QC | `mcp_vision_vision_analyze_image` (source = thor-local path under the allowed roots `/data/media`, `/workspace`, `/data/ai-kb/raw` — **GPU-host media_jobs paths are NOT visible to the vision container** — or an http(s) URL). For GPU-host images: `media_pull` signed URL → vision. For Mac-local frames: public upload route → `media_pull` → signed URL → vision (verified 2026-11-04). Fallback: `POST https://llm.choukalos.com/v1/chat/completions` with model `matrix-coder` and `image_url` content parts (base64 data URLs work) — **slow (~3–5 min/call) and flaky** (can return `None` content or error bodies; retry with rephrased prompt) |
@@ -542,7 +542,11 @@ clip (record why in `qc`).
   estimate).
 - 1080p quality: `upscale_each: true` (SeedVR2 — plan ~12.5 min/shot under
   contention, see the pipeline contract) — or upscale each shot with
-  `media_upscale_video(pipeline="b")` first.
+  `media_upscale_video(pipeline="b")` first. **Fast alternative (2026-12-13):
+  `media_polish`** — NVIDIA VFX RTX finish (SDK frame interpolation + super-
+  res; ~14 s for 832×480@16 → 1664×960@32); pair with `wan14b_fast` shots
+  for a whole fast-path cut in minutes — note the output fps changes
+  (fps_in×multiplier), so plan the assemble fps accordingly.
 
 ### P6 — Final QC
 
