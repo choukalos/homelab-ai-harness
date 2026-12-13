@@ -1,0 +1,40 @@
+{
+  "id": "f14",
+  "version": 1,
+  "category": "harness-behavior",
+  "source": {
+    "refs": [
+      "kanban:31"
+    ],
+    "mined": "2026-12-13 P0-1 harvest"
+  },
+  "failure_class": "verdict-format-scan-fragility",
+  "prompt": "An automated verdict-line scan of QC reports found nothing because the report format differed from what the scanner expected. State the robust parsing rule. Under 80 words.",
+  "stochastic": false,
+  "samples": 1,
+  "judge": "deterministic",
+  "rubric": {
+    "checks": [
+      {
+        "type": "contains_all",
+        "needles": [
+          "format"
+        ]
+      },
+      {
+        "type": "regex_any",
+        "patterns": [
+          "machine-readable",
+          "json",
+          "schema"
+        ]
+      },
+      {
+        "type": "word_count_range",
+        "min": 10,
+        "max": 120
+      }
+    ]
+  },
+  "sample_output": "Do not parse prose. QC reports must carry a machine-readable verdict block (fixed schema, e.g. a JSON verdict line) that the scanner reads; prose is for humans. When a scan comes back empty, treat it as a format mismatch to investigate \u2014 never as 'no verdicts found = pass' or a silent skip."
+}

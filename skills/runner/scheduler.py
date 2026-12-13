@@ -78,15 +78,19 @@ class CronField:
             elif part.startswith("*/"):
                 step = int(part[2:])
                 if step <= 0:
-                    raise ValueError(f"Step must be positive: {part}")
+                    raise ValueError(f"Step must be positive: {part} — fix: "
+                                     "use a step like */5 or 1-30/5")
                 self.allowed_values.update(range(min_val, max_val + 1, step))
             elif "-" in part:
                 range_parts = part.split("-")
                 if len(range_parts) != 2:
-                    raise ValueError(f"Invalid range: {part}")
+                    raise ValueError(f"Invalid range: {part} — fix: use "
+                                     "start-end with numeric parts (e.g. "
+                                     "1-5)")
                 start, end = int(range_parts[0]), int(range_parts[1])
                 if start > end:
-                    raise ValueError(f"Invalid range: {part}")
+                    raise ValueError(f"Invalid range: {part} — fix: start "
+                                     "must be ≤ end (e.g. 1-5)")
                 self.allowed_values.update(range(start, end + 1))
             else:
                 val = int(part)
@@ -134,7 +138,9 @@ class CronExpression:
             try:
                 self.fields.append(CronField(parts[i], min_val, max_val))
             except ValueError as exc:
-                raise ValueError(f"Invalid {name} field '{parts[i]}': {exc}")
+                raise ValueError(f"Invalid {name} field '{parts[i]}': {exc} "
+                                 "— fix: check the cron field format (5 "
+                                 "fields: minute hour dom month dow)")
 
     def matches_datetime(self, dt: datetime) -> bool:
         """
@@ -449,7 +455,10 @@ class SimpleScheduler:
         if self._thread is not None:
             self._thread.join(timeout=10.0)
             if self._thread.is_alive():
-                logger.warning("Scheduler thread did not stop within 10s timeout.")
+                logger.warning("Scheduler thread did not stop within 10s "
+                               "timeout. — fix: check for a hung job (docker "
+                               "logs skill-runner; the thread may be stuck "
+                               "in a skill)")
 
         # Final persistence
         self.save_state()
@@ -477,7 +486,9 @@ class SimpleScheduler:
                 raw = self.config_path.read_text(encoding="utf-8")
                 data = json.loads(raw)
             except (json.JSONDecodeError, OSError) as exc:
-                logger.error("Failed to read scheduler definitions: %s", exc)
+                logger.error("Failed to read scheduler definitions: %s — "
+                             "fix: falling back to defaults; check the JSON "
+                             "file (scheduler/schedules.json) syntax", exc)
                 self._create_default_config()
                 data = {"schedules": []}
         else:
@@ -556,7 +567,9 @@ class SimpleScheduler:
             )
             return {}
         except (json.JSONDecodeError, OSError) as exc:
-            logger.warning("Scheduler state file unreadable (%s) — starting fresh.", exc)
+            logger.warning("Scheduler state file unreadable (%s) — starting "
+                           "fresh. — fix: check the state file's "
+                           "permissions/JSON", exc)
             return {}
 
     def _file_signature(self) -> Optional[int]:
@@ -596,7 +609,8 @@ class SimpleScheduler:
             self._state_dirty = False
             logger.debug("Scheduler state saved to %s", self.state_path)
         except OSError as exc:
-            logger.error("Failed to save scheduler state: %s", exc)
+            logger.error("Failed to save scheduler state: %s — fix: check "
+                         "disk space + file permissions", exc)
 
     def _save_definitions(self) -> None:
         """
@@ -685,7 +699,8 @@ class SimpleScheduler:
             self.save_state()
             logger.info("Removed schedule: id=%s", schedule_id)
             return True
-        logger.warning("Schedule not found for removal: id=%s", schedule_id)
+        logger.warning("Schedule not found for removal: id=%s — fix: list "
+                       "ids with GET /api/schedules", schedule_id)
         return False
 
     def get_schedule(self, schedule_id: str) -> Optional[dict[str, Any]]:
@@ -716,7 +731,8 @@ class SimpleScheduler:
         with self._lock:
             sched = self._schedules.get(schedule_id)
         if not sched:
-            logger.warning("Schedule not found for update: id=%s", schedule_id)
+            logger.warning("Schedule not found for update: id=%s — fix: "
+                           "list ids with GET /api/schedules", schedule_id)
             return None
 
         with self._lock:
@@ -725,7 +741,8 @@ class SimpleScheduler:
                     try:
                         sched.expression = CronExpression(value)
                     except ValueError as exc:
-                        logger.error("Invalid cron in update: %s", exc)
+                        logger.error("Invalid cron in update: %s — fix: use "
+                                     "a 5-field cron expression", exc)
                         continue
                     sched.cron = value
                 elif field == "params":
@@ -818,11 +835,14 @@ class SimpleScheduler:
             sched = self._schedules.get(schedule_id)
 
         if not sched:
-            logger.warning("Schedule not found for run-now: id=%s", schedule_id)
+            logger.warning("Schedule not found for run-now: id=%s — fix: "
+                           "list ids with GET /api/schedules", schedule_id)
             return None
 
         if not sched.enabled:
-            logger.warning("Schedule is disabled, skipping run-now: id=%s", schedule_id)
+            logger.warning("Schedule is disabled, skipping run-now: id=%s — "
+                           "fix: enable it first (enabled: true) then "
+                           "run-now", schedule_id)
             return None
 
         return self.dispatch_job(

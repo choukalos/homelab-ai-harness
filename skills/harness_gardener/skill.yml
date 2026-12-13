@@ -1,0 +1,45 @@
+name: harness_gardener
+version: "1.0"
+description: "Monthly doc-gardener (P2-4 rot control) — scans the provenance registry (docs/harness/PROVENANCE.md) for lapsed re-check dates and the execution-trace store (P2-1) for harness-caused failure clusters, and files fix-up proposals (propose-only, proposals/ lifecycle). NEVER edits docs, guards, or configs. Prune-before-plant: prune/delete/retire/merge proposals require P0-1 golden/ablation evidence, enforced in code. Reuses the harness_reflection plumbing (scheduler dispatch, LLM analysis pass, tier-logged Tier-C artifacts)."
+inputs:
+  - name: days
+    type: integer
+    required: false
+    default: 30
+    description: "Trace-window lookback in days (clamped 1-90)."
+  - name: user
+    type: string
+    required: false
+    default: chuck
+    description: "User whose tier log carries the Tier-C proposal_filed audit entries (the gardener writes no memory)."
+config:
+  repo: /home/chuck/homelab                    # read-only mount in the container
+  registry: /home/chuck/homelab/docs/harness/PROVENANCE.md
+  proposals_dir: /home/chuck/homelab/proposals # rw (nested mount); the ONLY repo dir the job writes
+  # Guardrails (enforced in code, not just the prompt).
+  max_proposals: 5              # <=5 proposals per run (hard cap)
+  max_llm_proposals: 2          # LLM adds at most 2 on top of deterministic findings
+  max_deterministic: 3          # <=3 findings->proposals per run
+  min_trace_failures: 3         # failed/interrupted jobs per skill before a cluster finding
+  min_tool_calls: 10            # telemetry ratio needs a minimum sample
+  tool_fail_ratio: 0.5          # tool-failure ratio threshold
+tools: []
+model_alias: matrix-coder
+# P1-4 autonomy ladder: this job writes NOTHING automatically — every
+# output is a Tier-C propose-only artifact (proposal file + best-effort
+# index row, tier-logged with revert). A=[] and B=[] is the point:
+# the gardener proposes, humans decide.
+autonomy_tiers:
+  "A": []
+  "B": []
+  "C": [proposal_filing]
+artifact_path: /home/chuck/data/media/homelab_reports/harness_gardener/
+approval_gates: []
+channels: [cli, pi, n8n, scheduler]
+# Scheduling: monthly (cadence row in harness_todo.md P2 loop table:
+# "Monthly | New | Gardener (P2-4) + memory-quality pass"). The
+# scheduler/schedules.json entry `monthly-harness-gardener` is staged
+# DISABLED — enabling it is part of Chuck's batched activation (the
+# 04:00 CT dreamer window does not apply; the entry runs 1st-of-month
+# 16:00 CT, clear of every existing job).
+max_runtime: 300  # seconds (registry scan + trace summary + optional LLM call + writes)

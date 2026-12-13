@@ -49,6 +49,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from . import consent as _consent
+from . import tierlog as _tierlog
 
 logger = logging.getLogger("memory.profile")
 
@@ -164,7 +165,8 @@ def _empty_profile(user_id: str) -> Dict[str, Any]:
         "user_id": user_id,
         "version": PROFILE_VERSION,
         "updated_at": None,
-        "bullets": {},   # field key -> bullet dict
+        "bullets": {},   # field key -> bullet dict (layer 2, itemized)
+        "core": {},      # section -> {status, text, ...} (layer 1, synthesized)
         "history": [],   # append-only change log (newest last)
     }
 
@@ -184,11 +186,13 @@ def load_profile(user_id: str,
         data = json.loads(p.read_text())
         if isinstance(data, dict) and isinstance(data.get("bullets"), dict):
             data.setdefault("history", [])
+            data.setdefault("core", {})
             return data
     except FileNotFoundError:
         pass
     except Exception as exc:  # noqa: BLE001 - corrupt profile is non-fatal
-        logger.warning("profile load failed for %s (%s) — starting empty",
+        logger.warning("profile load failed for %s (%s) — starting empty — "
+                       "fix: check the profile store is reachable",
                        user_id, exc)
     return _empty_profile(user_id)
 
@@ -224,15 +228,16 @@ def save_profile(profile: Dict[str, Any],
                       json.dumps(profile, indent=2, sort_keys=False))
         out["json"] = str(paths["json"])
     except Exception as exc:  # noqa: BLE001 - persistence failure is recorded
-        logger.warning("profile save failed for %s: %s", user_id, exc)
+        logger.warning("profile save failed for %s: %s — fix: check the "
+                       "profile store is writable", user_id, exc)
         profile.setdefault("_errors", []).append(f"save failed: {exc}")
         return out
     try:
         _atomic_write(paths["md"], render_markdown(profile))
         out["md"] = str(paths["md"])
     except Exception as exc:  # noqa: BLE001
-        logger.warning("profile markdown render failed for %s: %s",
-                       user_id, exc)
+        logger.warning("profile markdown render failed for %s: %s — fix: "
+                       "check the profile data shape", user_id, exc)
     return out
 
 
@@ -247,8 +252,31 @@ def render_markdown(profile: Dict[str, Any]) -> str:
         "",
     ]
     bullets = profile.get("bullets") or {}
+    # Layer 1 — the synthesized core profile (P1-1): machine drafts,
+    # Chuck approves; approved sections are frozen against re-drafting.
+    core = profile.get("core") or {}
+    if core:
+        lines += ["## Core profile", ""]
+        for section in CORE_SECTIONS:
+            sec = core.get(section)
+            if not isinstance(sec, dict) or not str(sec.get("text") or "").strip():
+                continue
+            status = "approved" if sec.get("status") == "approved" \
+                else "draft — unapproved"
+            lines += [f"### {section.replace('_', ' ').title()} ({status})",
+                      "", str(sec["text"]).strip(), ""]
+        lines += ["_Core sections are machine-drafted from the bullets "
+                  "below (Tier B); approved sections are never "
+                  "auto-overwritten. Approve: "
+                  "`cli/memory-profile.sh approve-core <user> <section>`._",
+                  ""]
+    # Layer 2 — itemized bullets (Q13 auto-learn + human adds).
     by_section: Dict[str, List[tuple]] = {}
+    steer_items: List[tuple] = []
     for key, b in bullets.items():
+        if str(b.get("kind") or "") == "steer":
+            steer_items.append((key, b))  # rendered in their own section
+            continue
         by_section.setdefault(str(b.get("section") or "general"), [])
         by_section[str(b.get("section") or "general")].append((key, b))
     for section in SECTIONS:
@@ -260,8 +288,17 @@ def render_markdown(profile: Dict[str, Any]) -> str:
             ev = ", ".join(str(e) for e in (b.get("evidence") or [])[:3])
             scope = b.get("scope") or "personal"
             origin = b.get("origin") or "inferred"
+            kind = b.get("kind") or "preference"
+            domain = b.get("domain") or "general"
+            # Keep the default render shape ("(origin, scope)"); kind /
+            # non-general domain append only when they carry information.
+            extra = ""
+            if kind != "preference":
+                extra += f", {kind}"
+            if domain != "general":
+                extra += f", scope:{domain}"
             lines.append(
-                f"- **{key}** ({origin}, {scope})"
+                f"- **{key}** ({origin}{extra}, {scope})"
                 f"{f' — evidence: {ev}' if ev else ''}: {b.get('text', '')}"
             )
         lines.append("")
@@ -270,6 +307,15 @@ def render_markdown(profile: Dict[str, Any]) -> str:
         for key, b in sorted(items):
             lines.append(f"- **{key}**: {b.get('text', '')}")
         lines.append("")
+    # Steering rules (P1-1, Tier C — human-added only).
+    if steer_items:
+        from . import steering as _steering  # lazy: sibling module
+        lines += ["## Steering", ""]
+        for key, b in sorted(steer_items):
+            dom = b.get("domain") or "general"
+            scope = "" if dom == "general" else f" [scope: {dom}]"
+            lines.append(f"- **{key}**{scope}: {b.get('text', '')}")
+        lines += ["", f"_Policy: {_steering.STEERING_DIRECTIVE}_", ""]
     lines += [
         "---",
         "_Every bullet carries provenance (source memory ids, timestamp, "
@@ -279,33 +325,49 @@ def render_markdown(profile: Dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def render_injectable(profile: Dict[str, Any], token_budget: int) -> str:
+def render_injectable(profile: Dict[str, Any], token_budget: int,
+                      query: Optional[str] = None) -> str:
     """Compact, budgeted profile block for the M5 layered injection.
 
     Unlike ``render_markdown`` (human view — headings, evidence refs,
     footer), this is the system-prompt layer: section-grouped one-line
     bullets, no provenance chrome, capped at ``token_budget`` (rough
-    ~4 chars/token estimate). Deterministic ordering: SECTIONS order
-    first, then any extra sections alphabetically; bullets sorted by
-    field key within a section. Lines that do not fit the budget are
+    ~4 chars/token estimate). Deterministic ordering: the STEERING
+    block first (P1-1 — challenge rules lead), then SECTIONS order,
+    then any extra sections alphabetically; bullets sorted by field key
+    within a section. Steer-kind bullets render ONLY in the steering
+    block (never double-listed). Lines that do not fit the budget are
     DROPPED (never truncated mid-bullet — a half bullet reads like an
     instruction); the caller (interface._profile_layer) is responsible
-    for the always-on wrapper. Returns "" when the profile is empty or
-    nothing fits.
+    for the always-on wrapper. ``query`` filters the steering block to
+    the rules the gate FIRES for that request (scope discipline at
+    render time); without a query all rules are listed (session-start
+    load). Returns "" when the profile is empty or nothing fits.
     """
     bullets = profile.get("bullets") or {}
     if not bullets or token_budget <= 0:
         return ""
+    from . import steering as _steering  # lazy: sibling module (stdlib-only)
+    out: List[str] = []
+    used = 0
+    # Steering block first: the challenge directive + the rules.
+    steer_block = _steering.render_steering_block(
+        profile, token_budget, query=query)
+    if steer_block:
+        out.extend(steer_block.splitlines())
+        used = sum(max(1, len(ln) // 4) for ln in out)
+        if used >= token_budget:
+            return "\n".join(out)
     by_section: Dict[str, List[tuple]] = {}
     for key, b in bullets.items():
+        if _steering.is_steer_bullet(b):
+            continue  # steer rules live ONLY in the steering block
         by_section.setdefault(str(b.get("section") or "general"), []).append(
             (str(key), b if isinstance(b, dict) else {})
         )
     ordered_sections = [s for s in SECTIONS if s in by_section]
     ordered_sections += sorted(s for s in by_section if s not in SECTIONS)
 
-    out: List[str] = []
-    used = 0
     for section in ordered_sections:
         header = f"[{section.replace('_', ' ')}]"
         sec_lines: List[str] = []
@@ -352,6 +414,70 @@ def _now_iso(now: Optional[datetime] = None) -> str:
     return (now or datetime.now(timezone.utc)).isoformat()
 
 
+# ── Two-layer profile (P1-1) ────────────────────────────────────────
+# Layer 1 — CORE profile (``core`` key): synthesized sections (identity,
+# communication, decision_style, interests, goals). Machine DRAFTS the
+# sections from bullet evidence (Tier B on the P1-4 ladder: auto-applied
+# to DRAFT sections, flagged in the digest); Chuck edits/approves. An
+# APPROVED section is never auto-overwritten without sign-off (§3
+# registry: the decline is about auto-APPLICATION to approved sections,
+# not draft generation).
+# Layer 2 — ITEMIZED bullets (``bullets`` key, Q13 auto-learn): stable
+# field keys, scope tags, kinds (preference/pitfall/steer), domains,
+# evidence refs, one-command revert. The working layer.
+CORE_SECTIONS = ("identity", "communication", "decision_style",
+                 "interests", "goals")
+MAX_CORE_BULLETS_PER_SECTION = 6
+CORE_RENDER_TOKEN_BUDGET = 900  # ~500-1000 tokens per the P1-1 doc
+
+# Change-log ops for the core layer.
+OP_CORE_DRAFT = "core_draft"
+OP_CORE_APPROVE = "core_approve"
+# Rule label for human-added bullets (promotion pipeline: "Chuck adds
+# them" — cli/memory-profile.sh add / POST /api/memory/profile/bullet).
+RULE_HUMAN_ADD = "human_add"
+RULE_HUMAN_UPDATE = "human_update"
+
+# Decay flagging (P1-1): bullets untouched this long are FLAGGED for
+# review — never deleted (flag-only, like memory.synthesis.run_decay and
+# dreaming._pass_staleness). Env-tunable; surfaced by the weekly
+# memory_review digest.
+DEFAULT_DECAY_DAYS = int(os.environ.get("MEMORY_PROFILE_DECAY_DAYS", "90"))
+
+
+def kind_for(metadata: Optional[Dict] = None) -> str:
+    """Bullet kind for an auto-learned bullet: preference | pitfall.
+
+    ``metadata["profile_kind"]`` wins when it names an auto-learnable
+    kind; anything else (including "steer") falls back to
+    "preference". Steering rules are TIER C (harness_todo P1-4):
+    adding/editing them requires approval, so the auto-learn pass can
+    NEVER produce kind=steer — steer bullets are human-added only
+    (``add_bullet`` / cli/memory-profile.sh add).
+    """
+    meta = metadata or {}
+    k = str(meta.get("profile_kind") or "").strip().lower()
+    if k in ("preference", "pitfall"):
+        return k
+    return "preference"
+
+
+def domain_for(text: str, metadata: Optional[Dict] = None) -> str:
+    """Domain tag for scope discipline (P1-1): mobile-app localization
+    != architecture docs != anything at all.
+
+    ``metadata["profile_domain"]`` wins (slugified); otherwise
+    "general" (the deterministic slice does not infer domains — the
+    human/promotion path sets them explicitly).
+    """
+    meta = metadata or {}
+    d = str(meta.get("profile_domain") or "").strip()
+    if d:
+        slug = _SLUG_RE.sub("-", d.lower()).strip("-")[:64]
+        return slug or "general"
+    return "general"
+
+
 def _log(profile: Dict[str, Any], entry: Dict[str, Any]) -> None:
     profile["history"].append(entry)
     if len(profile["history"]) > MAX_HISTORY:
@@ -367,6 +493,28 @@ def _merge_evidence(old: List[str], new_ids: List[str]) -> List[str]:
         if len(out) >= MAX_EVIDENCE:
             break
     return out
+
+
+def _tier_log(user_id: str, operation: str, evidence: List[str],
+              revert: str, scope: str = "",
+              tier: str = _tierlog.TIER_A,
+              now: Optional[datetime] = None) -> None:
+    """P1-4 uniform tier log (best-effort; never breaks the profile pass).
+
+    Entries are TEXT-FREE: field keys + evidence ids/refs only. The
+    weekly memory_review digest renders them with the revert path.
+    Household-scope derivations are logged Tier C (shared-state audit);
+    personal derivations Tier A (automatic, reversible, own-data).
+    """
+    try:
+        _tierlog.record(
+            user_id, _tierlog.SURFACE_PROFILE, operation, tier=tier,
+            evidence=evidence, revert=revert,
+            source="profile_auto_learn", scope=scope, now=now,
+        )
+    except Exception as exc:  # noqa: BLE001 - audit log never breaks writes
+        logger.warning("profile: tier log record failed (non-fatal): %s — "
+                       "fix: non-fatal; check the tierlog table", exc)
 
 
 def auto_learn(user_id: str, memories: List[Dict],
@@ -456,11 +604,34 @@ def auto_learn(user_id: str, memories: List[Dict],
         fkey = field_key(text, meta)
         section = section_for(text, fkey, meta)
         origin = origin_for(meta)
+        existing = (profile.get("bullets") or {}).get(fkey)
+        # Kind (P1-1): metadata wins; else a human-set kind on the
+        # existing bullet survives (auto-learn never downgrades a steer
+        # rule to preference); else preference. NEVER auto-steer (Tier C).
+        meta_kind = str(meta.get("profile_kind") or "").strip().lower()
+        if meta_kind in ("preference", "pitfall"):
+            kind = meta_kind
+        elif existing is not None and str(existing.get("kind") or "") in (
+                "preference", "pitfall", "steer"):
+            kind = str(existing["kind"])
+        else:
+            kind = "preference"
+        # Domain (scope discipline): metadata wins; else keep the
+        # existing tag; else general.
+        meta_domain = str(meta.get("profile_domain") or "").strip()
+        if meta_domain:
+            domain = domain_for(text, meta)
+        elif existing is not None and str(existing.get("domain") or "").strip():
+            domain = str(existing["domain"])
+        else:
+            domain = "general"
         bullet = {
             "field": fkey,
             "section": section,
             "text": text,
             "scope": tag,
+            "kind": kind,
+            "domain": domain,
             "origin": origin,
             "evidence": [mem_id] if mem_id else [],
             "rule": None,          # set below (deciding rule)
@@ -468,7 +639,6 @@ def auto_learn(user_id: str, memories: List[Dict],
             "created_at": ts,
             "updated_at": ts,
         }
-        existing = (profile.get("bullets") or {}).get(fkey)
 
         if existing is None:
             bullet["rule"] = f"new:{origin}"
@@ -477,6 +647,14 @@ def auto_learn(user_id: str, memories: List[Dict],
                            "memory_id": mem_id, "scope": tag,
                            "after": dict(bullet)})
             result["created"].append(fkey)
+            _tier_log(user_id, "bullet_create",
+                      [f"memory:{mem_id}"] if mem_id else [],
+                      f"cli/memory-profile.sh revert {user_id} {fkey}",
+                      scope=tag,
+                      tier=(_tierlog.TIER_C
+                            if tag == _consent.SCOPE_HOUSEHOLD
+                            else _tierlog.TIER_A),
+                      now=now)
             continue
 
         # Conflict / update path (delta-only).
@@ -520,6 +698,14 @@ def auto_learn(user_id: str, memories: List[Dict],
                        "memory_id": mem_id, "scope": tag, "rule": rule,
                        "before": prior, "after": dict(bullet)})
         result["updated"].append(fkey)
+        _tier_log(user_id, "bullet_update",
+                  [f"memory:{mem_id}"] if mem_id else [],
+                  f"cli/memory-profile.sh revert {user_id} {fkey}",
+                  scope=tag,
+                  tier=(_tierlog.TIER_C
+                        if tag == _consent.SCOPE_HOUSEHOLD
+                        else _tierlog.TIER_A),
+                  now=now)
 
     profile["updated_at"] = ts
     if persist:
@@ -596,6 +782,339 @@ def revert_field(user_id: str, field: str,
             "restored": restored}
 
 
+# ── Human-added bullets (P1-1 promotion pipeline: "Chuck adds them") ──
+def add_bullet(user_id: str, field: str, text: str,
+               kind: str = "preference", scope: str = "personal",
+               domain: str = "general", triggers: Optional[List[str]] = None,
+               evidence: Optional[List[str]] = None,
+               now: Optional[datetime] = None,
+               persist: bool = True,
+               profile_dir: Optional[Path] = None) -> Dict[str, Any]:
+    """Explicitly add or update ONE bullet — the HUMAN path (Tier C).
+
+    The promotion pipeline (harness_reflection) is propose-only; this is
+    where Chuck's approval lands: candidate bullets from the reflection
+    digest are added with this call (``cli/memory-profile.sh add`` /
+    ``POST /api/memory/profile/bullet``). Steering rules (kind="steer")
+    can ONLY enter the profile through here — the auto-learn pass never
+    produces them (P1-4 ladder: steering rules are Tier C).
+
+    Consent: the same choke point as auto-learn (personal enrollment);
+    household scope requires the satisfied household rule; medical scope
+    is rejected (fail-closed). Every mutation is logged
+    (rule=human_add/human_update) and revertible via ``revert_field``.
+    """
+    user_id = str(user_id or "").strip().lower()
+    ts = _now_iso(now)
+    field = _SLUG_RE.sub("-", str(field or "").strip().lower()).strip("-")[:64]
+    text = str(text or "").strip()
+    kind = str(kind or "preference").strip().lower()
+    scope = str(scope or "personal").strip().lower()
+    domain_raw = str(domain or "").strip().lower()
+    domain = (_SLUG_RE.sub("-", domain_raw).strip("-")[:64] or "general") \
+        if domain_raw else "general"
+
+    result: Dict[str, Any] = {"user_id": user_id, "field": field,
+                              "added": False, "created": False,
+                              "updated": False, "errors": []}
+    # --- validation (deterministic; never trust the caller) ---
+    if not field:
+        result["errors"].append("field is required")
+    if len(text) < 10:
+        result["errors"].append("text must be at least 10 characters")
+    if kind not in ("preference", "pitfall", "steer"):
+        result["errors"].append(f"kind must be one of preference/pitfall/"
+                                f"steer (got {kind!r})")
+    if scope not in ("personal", "household"):
+        result["errors"].append("scope must be personal or household "
+                                "(medical is never profile-learned)")
+    if result["errors"]:
+        return result
+
+    # --- consent gate (same choke point as auto-learn) ---
+    personal = _consent.check(_consent.SCOPE_PERSONAL, user_id)
+    if not personal.allowed:
+        return {"user_id": user_id, "field": field, "added": False,
+                "reason": f"consent denied: {personal.reason}"}
+    if scope == "household":
+        hh = _consent.check(_consent.SCOPE_HOUSEHOLD, user_id)
+        if not hh.allowed:
+            return {"user_id": user_id, "field": field, "added": False,
+                    "reason": f"household consent denied: {hh.reason}"}
+
+    profile = load_profile(user_id, profile_dir)
+    bullets = profile.setdefault("bullets", {})
+    existing = bullets.get(field)
+    section = "steering" if kind == "steer" else section_for(text, field)
+    trig_list = [str(t).strip().lower() for t in (triggers or [])
+                 if str(t).strip()]
+    bullet = {
+        "field": field,
+        "section": section,
+        "text": text,
+        "scope": scope,
+        "kind": kind,
+        "domain": domain,
+        "origin": "stated",  # added by the human = a stated preference
+        "evidence": [str(e) for e in (evidence or []) if str(e).strip()],
+        "rule": None,
+        "supersedes": None,
+        "created_at": ts,
+        "updated_at": ts,
+    }
+    if trig_list:
+        bullet["triggers"] = trig_list
+    if existing is not None:
+        prior = dict(existing)
+        bullet["created_at"] = existing.get("created_at") or ts
+        bullet["supersedes"] = field
+        rule = RULE_HUMAN_UPDATE
+        op = OP_UPDATE
+        result["updated"] = True
+    else:
+        prior = None
+        rule = RULE_HUMAN_ADD
+        op = OP_CREATE
+        result["created"] = True
+    bullet["rule"] = rule
+    bullets[field] = bullet
+    _log(profile, {"at": ts, "op": op, "field": field,
+                   "memory_id": None, "scope": scope, "rule": rule,
+                   "before": prior, "after": dict(bullet)})
+    profile["updated_at"] = ts
+    result["added"] = True
+    if persist:
+        paths = save_profile(profile, profile_dir)
+        if not paths:
+            result["errors"].append("profile persistence failed")
+    return result
+
+
+# ── Layer 1: the synthesized CORE profile (P1-1) ─────────────────
+def _parse_iso(value: Any) -> Optional[datetime]:
+    if not value:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(value))
+    except (TypeError, ValueError):
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
+def draft_core_sections(profile: Dict[str, Any],
+                        now: Optional[datetime] = None) -> Dict[str, Any]:
+    """Regenerate DRAFT core sections from bullet evidence (Tier B).
+
+    Deterministic synthesis: each core section is drafted from up to
+    ``MAX_CORE_BULLETS_PER_SECTION`` bullets of that section (stated
+    first, then inferred; bullets sorted by field key for stability).
+
+    APPROVED sections are NEVER auto-overwritten (P1-1 + harness_todo
+    §3 registry: machine drafts, Chuck approves; the decline is about
+    auto-APPLICATION to approved sections, not draft generation). Draft
+    changes are logged (op=core_draft) so the weekly digest flags them
+    (Tier B: auto-applied but flagged; Chuck can veto/revert).
+
+    Mutates the given profile dict in place; the CALLER persists.
+    Returns {drafted, unchanged, approved_skipped}.
+    """
+    ts = _now_iso(now)
+    result: Dict[str, Any] = {"drafted": [], "unchanged": [],
+                              "approved_skipped": []}
+    bullets = profile.get("bullets") or {}
+    core = profile.setdefault("core", {})
+    for section in CORE_SECTIONS:
+        items = [(str(k), b) for k, b in bullets.items()
+                 if isinstance(b, dict)
+                 and str(b.get("section") or "") == section]
+        if not items:
+            continue
+        # Stated first (Q13), then inferred; stable field-key order.
+        items.sort(key=lambda kv: (0 if str(kv[1].get("origin")) == "stated"
+                                   else 1, kv[0]))
+        items = items[:MAX_CORE_BULLETS_PER_SECTION]
+        text = "\n".join(
+            f"- {b.get('field')}: {str(b.get('text') or '').strip()}"
+            for _, b in items if str(b.get("text") or "").strip()
+        )
+        if not text.strip("- "):
+            continue
+        existing = core.get(section)
+        if isinstance(existing, dict) and existing.get("status") == "approved":
+            result["approved_skipped"].append(section)  # never auto-overwritten
+            continue
+        if (isinstance(existing, dict)
+                and existing.get("status") == "draft"
+                and str(existing.get("text") or "") == text):
+            result["unchanged"].append(section)
+            continue
+        prior = dict(existing) if isinstance(existing, dict) else None
+        core[section] = {
+            "status": "draft",
+            "text": text,
+            "bullets": [k for k, _ in items],
+            "updated_at": ts,
+            "approved_at": (existing or {}).get("approved_at"),
+        }
+        _log(profile, {"at": ts, "op": OP_CORE_DRAFT, "field": f"core:{section}",
+                       "memory_id": None, "scope": "personal",
+                       "rule": "core_draft_from_bullets",
+                       "before": prior, "after": dict(core[section])})
+        result["drafted"].append(section)
+        _tier_log(str(profile.get("user_id") or ""), "core_draft",
+                  [f"profile-bullet:{k}" for k, _ in items],
+                  f"approve: cli/memory-profile.sh approve-core "
+                  f"{profile.get('user_id')} {section} (draft is replaced "
+                  f"on next re-draft; approved sections are never "
+                  f"auto-overwritten)",
+                  scope="personal", tier=_tierlog.TIER_B, now=now)
+    return result
+
+
+def approve_core_section(user_id: str, section: str,
+                         now: Optional[datetime] = None,
+                         persist: bool = True,
+                         profile_dir: Optional[Path] = None) -> Dict[str, Any]:
+    """Mark ONE core section approved (Chuck's sign-off, P1-1).
+
+    An approved section is frozen against machine re-drafting until a
+    human reverts/edits it. Consent-gated like every profile write.
+    """
+    user_id = str(user_id or "").strip().lower()
+    section = str(section or "").strip().lower()
+    ts = _now_iso(now)
+    result: Dict[str, Any] = {"user_id": user_id, "section": section,
+                              "approved": False}
+    if section not in CORE_SECTIONS:
+        result["reason"] = (f"unknown section {section!r} (known: "
+                            f"{', '.join(CORE_SECTIONS)})")
+        return result
+    personal = _consent.check(_consent.SCOPE_PERSONAL, user_id)
+    if not personal.allowed:
+        return {"user_id": user_id, "section": section, "approved": False,
+                "reason": f"consent denied: {personal.reason}"}
+    profile = load_profile(user_id, profile_dir)
+    core = profile.setdefault("core", {})
+    existing = core.get(section)
+    if not isinstance(existing, dict) or not str(existing.get("text") or "").strip():
+        result["reason"] = f"no core section '{section}' to approve yet"
+        return result
+    prior = dict(existing)
+    core[section] = dict(existing, status="approved", approved_at=ts)
+    _log(profile, {"at": ts, "op": OP_CORE_APPROVE, "field": f"core:{section}",
+                   "memory_id": None, "scope": "personal",
+                   "rule": "human_approval", "before": prior,
+                   "after": dict(core[section])})
+    profile["updated_at"] = ts
+    result["approved"] = True
+    if persist:
+        paths = save_profile(profile, profile_dir)
+        if not paths:
+            result["errors"] = ["profile persistence failed"]
+    return result
+
+
+def render_core(profile: Dict[str, Any],
+                token_budget: int = CORE_RENDER_TOKEN_BUDGET) -> str:
+    """The core-profile block for the session-start load (P1-1).
+
+    Approved sections render as-is; draft sections are explicitly
+    marked "(draft — unapproved)" so consumers (and Chuck) can tell the
+    two apart. Budget-aware: whole sections drop when they do not fit
+    (~500-1000 tokens typical per the P1-1 doc). Returns "" when there
+    is no core content.
+    """
+    core = (profile or {}).get("core") or {}
+    if not core or token_budget <= 0:
+        return ""
+    out: List[str] = []
+    used = 0
+    for section in CORE_SECTIONS:
+        sec = core.get(section)
+        if not isinstance(sec, dict):
+            continue
+        text = str(sec.get("text") or "").strip()
+        if not text:
+            continue
+        status = "approved" if sec.get("status") == "approved" \
+            else "draft — unapproved"
+        header = f"## {section.replace('_', ' ').title()} ({status})"
+        sec_lines = [header] + [f"{ln}" for ln in text.splitlines() if ln.strip()]
+        sec_used = used + sum(max(1, len(ln) // 4) for ln in sec_lines)
+        if sec_used > token_budget:
+            break  # later sections drop entirely
+        out += sec_lines
+        used = sec_used
+    return "\n".join(out)
+
+
+# ── Decay flagging (P1-1): flag-only, never delete ────────────────
+def run_decay(user_id: str, days: Optional[int] = None,
+              now: Optional[datetime] = None,
+              profile_dir: Optional[Path] = None) -> Dict[str, Any]:
+    """Flag-only staleness pass over the profile bullets (P1-1 decay).
+
+    FLAG, never delete (same posture as memory.synthesis.run_decay and
+    dreaming._pass_staleness): bullets untouched for >= ``days`` (default
+    90, ``MEMORY_PROFILE_DECAY_DAYS``) are flagged for review, as are
+    bullets past their per-bullet expiry condition (bullet
+    ``expires_at``). Surfaced by the weekly memory_review digest; the
+    human decides — refresh by restating the fact (auto-learn merges the
+    evidence) or revert with one command.
+
+    READ-ONLY: this pass mutates and persists NOTHING. The caller
+    resolves the user (memory_review requires a known personal user).
+    """
+    user_id = str(user_id or "").strip().lower()
+    try:
+        days = int(days) if days is not None else DEFAULT_DECAY_DAYS
+    except (TypeError, ValueError):
+        days = DEFAULT_DECAY_DAYS
+    days = max(1, days)
+    ref = (now or datetime.now(timezone.utc))
+    profile = load_profile(user_id, profile_dir)
+    bullets = profile.get("bullets") or {}
+    flagged: List[Dict[str, Any]] = []
+    for key in sorted(bullets):
+        b = bullets[key]
+        if not isinstance(b, dict):
+            continue
+        reasons: List[str] = []
+        touched = _parse_iso(b.get("updated_at")) or _parse_iso(b.get("created_at"))
+        age_days = None
+        if touched is not None:
+            age_days = (ref - touched).days
+            if age_days >= days:
+                reasons.append(f"untouched {age_days}d (>= {days}d)")
+        else:
+            reasons.append("no timestamp — cannot prove freshness")
+        expires = _parse_iso(b.get("expires_at"))
+        if expires is not None and ref > expires:
+            reasons.append("expiry condition passed "
+                           f"(expires_at {b.get('expires_at')})")
+        if not reasons:
+            continue
+        flagged.append({
+            "field": str(key),
+            "section": str(b.get("section") or "general"),
+            "text": str(b.get("text") or ""),
+            "kind": str(b.get("kind") or "preference"),
+            "age_days": age_days,
+            "reasons": reasons,
+            "expires_at": b.get("expires_at"),
+        })
+    return {
+        "user_id": user_id,
+        "days": days,
+        "checked": len(bullets),
+        "flagged": flagged,
+        "note": "flag-only — nothing deleted or mutated; review and "
+                "refresh (restate the fact) or revert one command",
+    }
+
+
 # ── The pass (mirrors run_dream_pass; consent-gated read) ───────────
 def run_profile_pass(user_id: str, lister=None,
                      profile_dir: Optional[Path] = None,
@@ -619,11 +1138,30 @@ def run_profile_pass(user_id: str, lister=None,
     try:
         memories = lister(user_id, 200) or []
     except Exception as exc:  # noqa: BLE001 - degrade, record, keep going
-        logger.warning("profile pass: list_memories failed for %s: %s",
+        logger.warning("profile pass: list_memories failed for %s: %s — "
+                       "fix: check the memory DB is reachable",
                        user_id, exc)
         return {"user_id": user_id, "errors": [f"list_memories failed: {exc}"],
                 "created": [], "updated": [], "unchanged": [],
                 "skipped": [], "denied": []}
-    return auto_learn(user_id, memories,
-                      profile_dir=profile_dir or cfg.profile_dir,
-                      now=now, persist=persist)
+    result = auto_learn(user_id, memories,
+                        profile_dir=profile_dir or cfg.profile_dir,
+                        now=now, persist=persist)
+    # Layer 1 core drafting (P1-1, Tier B): regenerate the DRAFT core
+    # sections from the bullets just learned. APPROVED sections are
+    # never auto-overwritten (draft_core_sections enforces it); draft
+    # changes are logged so the weekly digest flags them.
+    if persist and result.get("user_id") and not result.get("denied"):
+        try:
+            doc = load_profile(user_id, profile_dir or cfg.profile_dir)
+            core_res = draft_core_sections(doc, now=now)
+            if core_res["drafted"]:
+                doc["updated_at"] = _now_iso(now)
+                save_profile(doc, profile_dir or cfg.profile_dir)
+            result["core"] = core_res
+        except Exception as exc:  # noqa: BLE001 - core drafting is best-effort
+            logger.warning("profile pass: core drafting failed for %s: %s — "
+                           "fix: check the LLM gateway is reachable",
+                           user_id, exc)
+            result["core"] = {"errors": [str(exc)]}
+    return result

@@ -1,0 +1,44 @@
+{
+  "id": "f22",
+  "version": 1,
+  "category": "research",
+  "source": {
+    "refs": [
+      "skills:research_brief"
+    ],
+    "mined": "2026-12-13 P0-1 harvest"
+  },
+  "failure_class": "brief-structure-and-sources",
+  "prompt": "Produce a research-brief SKELETON (headings + one-line guidance each, not full prose) for a market research brief on smart-home security. Required headings: Executive Summary, Market Size, Key Players, Trends, Risks, Sources. The Sources section guidance must require primary sources with dates. 10-25 lines.",
+  "stochastic": false,
+  "samples": 1,
+  "judge": "deterministic",
+  "rubric": {
+    "checks": [
+      {
+        "type": "contains_all",
+        "needles": [
+          "Executive Summary",
+          "Market Size",
+          "Key Players",
+          "Trends",
+          "Risks",
+          "Sources"
+        ]
+      },
+      {
+        "type": "regex_any",
+        "patterns": [
+          "primary source",
+          "date"
+        ]
+      },
+      {
+        "type": "line_count_range",
+        "min": 5,
+        "max": 40
+      }
+    ]
+  },
+  "sample_output": "# Executive Summary \u2014 the 5 claims a reader must be able to repeat.\n# Market Size \u2014 TAM/SAM with year and currency; cite each figure.\n# Key Players \u2014 top 5 by segment; note recent moves with dates.\n# Trends \u2014 3-4 with evidence, each traceable to a source.\n# Risks \u2014 regulatory, competitive, demand; each with a likelihood note.\n# Sources \u2014 every figure above maps to a PRIMARY source (vendor report, filing, survey) with publication date and URL; no undated citations."
+}

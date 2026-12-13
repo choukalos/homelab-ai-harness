@@ -105,7 +105,8 @@ class FakeMemoryInterface:
 
     def learn_from_turn(self, user_id, messages, source="chat", agent_id=None,
                         run_id=None, importance="normal", confidence="normal",
-                        infer=True, prompt=None, household=False):
+                        infer=True, prompt=None, household=False,
+                        tier_evidence=None):
         self.writes.append(
             {
                 "user_id": user_id,
@@ -115,9 +116,41 @@ class FakeMemoryInterface:
                 "infer": infer,
                 "agent_id": agent_id,
                 "household": household,
+                "tier_evidence": tier_evidence,
             }
         )
         return [f"mem-{len(self.writes)}"]
+
+
+class FakeTierLog:
+    """Stand-in for memory.tierlog (P1-4 uniform tier log).
+
+    Captures record() calls so tests can assert the ladder wiring: Tier-A
+    memory writes carry their evidence, Tier-C propose-only artifacts are
+    logged with a dismiss revert path. The log grants nothing — the
+    proposal lifecycle remains the only approval gate.
+    """
+    TIER_A = "A"
+    TIER_B = "B"
+    TIER_C = "C"
+    TIERS = ("A", "B", "C")
+    SURFACE_MEMORY = "memory"
+    SURFACE_PROFILE = "profile"
+    SURFACE_DOCS = "docs"
+    SURFACE_SESSIONS = "sessions"
+    MAX_EVIDENCE = 12
+
+    def __init__(self):
+        self.entries: list[dict] = []
+
+    def record(self, user, surface, operation, tier="A", evidence=None,
+               revert="", source="", agent="", scope="", now=None):
+        self.entries.append({
+            "user": user, "surface": surface, "operation": operation,
+            "tier": tier, "evidence": list(evidence or []), "revert": revert,
+            "source": source, "agent": agent, "scope": scope,
+        })
+        return True
 
 
 class FakeProposals:
@@ -263,17 +296,25 @@ def install_fakes(
     sess: FakeSessions,
     job_rows=None,
     kanban=None,
+    tierlog=None,
 ):
     """Inject fake memory/proposals/sessions modules + job DB conn + kanban conn.
 
     kanban=None -> the ai_kanban DB is down (degrade path, hermetic default);
     kanban=(tasks, structured_events, log_events, usage) -> a FakeKanbanConn
     serving those rows.
+
+    tierlog=None -> a fresh FakeTierLog is installed (P1-4 uniform tier
+    log); pass an explicit instance to assert on the captured entries.
     """
     memory_pkg = types.ModuleType("memory")
     memory_pkg.interface = mem
+    if tierlog is None:
+        tierlog = FakeTierLog()
+    memory_pkg.tierlog = tierlog
     sys.modules["memory"] = memory_pkg
     sys.modules["memory.interface"] = mem
+    sys.modules["memory.tierlog"] = tierlog
     sys.modules["proposals"] = props
     sys.modules["sessions"] = sess
     if job_rows is None:
@@ -551,6 +592,7 @@ def test_proposal_guardrails():
                     "what": f"Do thing {i}",
                     "why": f"Because {i}",
                     "risk": "Low; revert the file",
+                    "prediction": f"Thing {i} measurably improves; check the target case next cycle",
                     "files": [f"skills/some_skill_{i}/skill.py"],
                     "evidence": ["memory:mem-new-1"],
                 }
@@ -635,6 +677,7 @@ def test_proposal_guardrails():
                 "what": "Default wife's medical content to private",
                 "why": "Chuck stated this on 2026-11-08",
                 "risk": "Low; revert the SKILL.md",
+                "prediction": "Medical voice notes land private; verify with a test write next cycle",
                 "files": ["agents-skills/memory-conventions/SKILL.md"],
                 "evidence": [
                     'user:2026-11-08 "my wife\'s medical voice notes should stay private to me"'
@@ -649,6 +692,7 @@ def test_proposal_guardrails():
                 "what": "x",
                 "why": "y",
                 "risk": "z",
+                "prediction": "Cap behaviour is measurable: the 6th proposal is rejected",
                 "files": ["skills/some_skill_cap/skill.py"],
                 "evidence": ["memory:mem-new-1"],
             }
@@ -692,9 +736,13 @@ def test_proposal_guardrails():
             if f.is_file():
                 text = f.read_text()
                 check(
-                    "proposal format: What/Why/Risk/Files",
-                    all(s in text for s in ("## What", "## Why", "## Risk + rollback", "## Files touched")),
+                    "proposal format: What/Why/Prediction/Risk/Eval/Files",
+                    all(s in text for s in ("## What", "## Why",
+                                            "## Prediction", "## Risk + rollback",
+                                            "## Eval", "## Files touched")),
                 )
+                check("proposal file carries the falsifiable prediction",
+                      "measurably improves" in text)
                 check("proposal file lists evidence refs", "Evidence refs:" in text)
         # DB rows: same slugs as files, status open
         check(
@@ -741,6 +789,7 @@ def test_proposal_dedup():
                         "what": "x",
                         "why": "y",
                         "risk": "z",
+                        "prediction": "Measurable outcome; check next cycle",
                         "files": ["skills/x/skill.py"],
                         "evidence": ["memory:mem-new-1"],
                     },
@@ -750,6 +799,7 @@ def test_proposal_dedup():
                         "what": "x",
                         "why": "y",
                         "risk": "z",
+                        "prediction": "Measurable outcome; check next cycle",
                         "files": ["skills/y/skill.py"],
                         "evidence": ["memory:mem-new-1"],
                     },
@@ -759,6 +809,7 @@ def test_proposal_dedup():
                         "what": "x",
                         "why": "y",
                         "risk": "z",
+                        "prediction": "Measurable outcome; check next cycle",
                         "files": ["skills/z/skill.py"],
                         "evidence": ["memory:mem-new-1"],
                     },
@@ -771,6 +822,7 @@ def test_proposal_dedup():
                         "what": "x",
                         "why": "y",
                         "risk": "z",
+                        "prediction": "Measurable outcome; check next cycle",
                         "files": ["skills/w/skill.py"],
                         "evidence": ["job:job-fail-1", "job:job-ok-1", "memory:mem-new-1"],
                     },
@@ -782,6 +834,7 @@ def test_proposal_dedup():
                         "what": "x",
                         "why": "y",
                         "risk": "z",
+                        "prediction": "Measurable outcome; check next cycle",
                         "files": ["skills/v/skill.py"],
                         "evidence": ["job:job-retry-2", "memory:mem-new-1"],
                     },
@@ -838,10 +891,15 @@ def test_staleness():
         job = FakeJob(user_id="service")
         res = mod.run({"user": "chuck", "days": 7}, job, client)
         check("no error", "error" not in res, str(res.get("error")))
-        check("stale section present", "Stale (open >14d" in res["report"])
-        check("stale proposal flagged", "ancient-proposal" in res["report"].split("Stale")[1])
+        check("stale section present", "## Stale (open >14d" in res["report"])
+        # Extract ONLY the Stale section (up to the next "## " header) —
+        # the digest carries more sections after it (P3-1 failure mining,
+        # preserve list, prediction ledger).
+        stale_part = res["report"].split("## Stale", 1)[1]
+        stale_part = stale_part.split("\n## ", 1)[0]
+        check("stale proposal flagged", "ancient-proposal" in stale_part)
         check("fresh proposal not in stale section",
-              "recent-proposal" not in res["report"].split("Stale")[1])
+              "recent-proposal" not in stale_part)
         check("never auto-deleted (no delete API on the fake)",
               not hasattr(props, "delete") and len(props.open) == 2)
 
@@ -870,6 +928,7 @@ def test_no_out_of_scope_writes():
                         "what": "x",
                         "why": "y",
                         "risk": "z",
+                        "prediction": "Measurable outcome; check next cycle",
                         "files": ["skills/x/skill.py"],
                         "evidence": ["memory:mem-new-1"],
                     }
@@ -938,6 +997,7 @@ def test_git_evidence_validation():
                         "what": "x",
                         "why": "y",
                         "risk": "z",
+                        "prediction": "Measurable outcome; check next cycle",
                         "files": ["skills/x/skill.py"],
                         "evidence": ["git:abc123def456"],
                     },
@@ -1197,6 +1257,7 @@ def test_kanban_evidence_ref():
                         "what": "x",
                         "why": "y",
                         "risk": "z",
+                        "prediction": "Measurable outcome; check next cycle",
                         "files": ["skills/x/skill.py"],
                         "evidence": ["kanban:27"],
                     },
@@ -1411,6 +1472,460 @@ def test_open_proposal_dedup_live_module():
     )
 
 
+def test_profile_bullet_promotion():
+    """P1-1 promotion pipeline: candidate profile bullets are
+    propose-only. Repeated corrections (>=2, real evidence) become
+    digest candidates with the exact add command; steer candidates go
+    through the proposals lifecycle (Tier C); low-count and invented-
+    evidence candidates are rejected; the profile store is never written
+    by the run."""
+    print("test_profile_bullet_promotion")
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t)
+        mod = load_skill(tmp)
+        mem, props, sess = FakeMemoryInterface(), FakeProposals(), FakeSessions()
+        mem.memories = make_memories()
+        make_session_transcript(tmp, "chuck", "sess-promo-1")
+        sess.ingests = [
+            {"user_id": "chuck", "host": "mac", "session_id": "sess-promo-1",
+             "ingested_at": now_iso(1)},
+        ]
+        install_fakes(mod, mem, props, sess)
+        client = FakeClient({
+            "supersedes": [], "corrections": [], "lessons": [],
+            "proposals": [],
+            "profile_bullets": [
+                # Valid: >=2 occurrences + a real session ref.
+                {"text": "Use triads (not power chords) for metal riffs.",
+                 "kind": "preference", "field": "triads-for-metal",
+                 "count": 3, "evidence": ["session:sess-promo-1"]},
+                # Rejected: below the occurrence floor.
+                {"text": "Likes a niche jazz fusion subgenre",
+                 "kind": "preference", "field": "jazz-fusion",
+                 "count": 1, "evidence": ["session:sess-promo-1"]},
+                # Rejected: invented evidence ref.
+                {"text": "Prefers dark mode everywhere",
+                 "kind": "preference", "field": "dark-mode",
+                 "count": 2, "evidence": ["session:sess-does-not-exist"]},
+                # Steer: Tier C -> proposals lifecycle, never the profile.
+                {"text": "If a request contradicts a stated goal, surface a "
+                         "heads-up with a better path, then defer.",
+                 "kind": "steer", "field": "steer-1",
+                 "count": 2, "evidence": ["session:sess-promo-1"]},
+            ],
+        })
+        job = FakeJob(user_id="service")
+        res = mod.run({"user": "chuck", "days": 7}, job, client)
+        check("no error", "error" not in res, str(res.get("error")))
+        pbc = res.get("profile_bullet_candidates") or {}
+        cands = pbc.get("candidates") or []
+        check("valid candidate promoted (propose-only)",
+              any(c["field"] == "triads-for-metal" for c in cands), str(cands))
+        cand = next((c for c in cands if c["field"] == "triads-for-metal"), {})
+        check("candidate carries count + evidence",
+              cand.get("count") == 3
+              and cand.get("evidence") == ["session:sess-promo-1"])
+        check("low-count candidate rejected",
+              not any(c["field"] == "jazz-fusion" for c in cands))
+        check("invented-evidence candidate rejected",
+              not any(c["field"] == "dark-mode" for c in cands))
+        skipped = pbc.get("skipped") or []
+        check("rejections reported with reasons",
+              any("jazz-fusion" in s for s in skipped)
+              and any("dark-mode" in s for s in skipped), str(skipped))
+        steers = (pbc.get("steer_proposals") or {}).get("new") or []
+        check("steer candidate routed to the proposals lifecycle",
+              any(s["field"] == "steer-1" for s in steers), str(steers))
+        check("steer proposal inserted (open)",
+              any(i["slug"] == "profile-steer-steer-1"
+                  and i["status"] == "open" for i in props.inserted),
+              str(props.inserted))
+        pfiles = list((tmp / "proposals").glob("*profile-steer-steer-1.md")) \
+            if (tmp / "proposals").is_dir() else []
+        check("steer proposal file written", bool(pfiles))
+        if pfiles:
+            txt = pfiles[0].read_text()
+            check("proposal carries the human add command",
+                  "cli/memory-profile.sh add steer-1" in txt)
+            check("proposal is open (propose-only)", "- status: open" in txt)
+            check("proposal names the rollback",
+                  "cli/memory-profile.sh revert" in txt)
+        # Propose-only guards: no profile-store writes, no memory fact
+        # written FOR a candidate (candidates are not memories).
+        check("no profile writes via the memory interface",
+              all(w.get("source") != "profile" for w in mem.writes))
+        digest = Path(res["artifact_path"]).read_text()
+        check("digest has the candidates section",
+              "## Profile bullet candidates" in digest)
+        check("digest lists the candidate + add command",
+              "triads-for-metal" in digest
+              and "cli/memory-profile.sh add triads-for-metal" in digest)
+        check("digest notes Tier C for steers",
+              "Tier C" in digest and "profile-steer-steer-1" in digest)
+
+
+def test_profile_bullet_dry_run_writes_nothing():
+    """The dry-run mode previews steer candidates WITHOUT filing them
+    (no proposal file, no DB row) — used over archived reflections."""
+    print("test_profile_bullet_dry_run_writes_nothing")
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t)
+        mod = load_skill(tmp)
+        mem, props, sess = FakeMemoryInterface(), FakeProposals(), FakeSessions()
+        install_fakes(mod, mem, props, sess)
+        inputs = {
+            "date_str": "2026-12-13",
+            "memories": [], "jobs": [], "git": [], "kanban": None,
+            "sessions": [{"session_id": "sess-x"}],
+            "open_proposals": [],
+            "signals": {"failed": [], "retried": [], "cancelled": [],
+                        "awaiting_approval": []},
+        }
+        analysis = {"profile_bullets": [
+            {"text": "If a request contradicts a stated goal, heads-up then "
+                     "defer to the user.",
+             "kind": "steer", "field": "steer-9",
+             "count": 2, "evidence": ["session:sess-x"]},
+        ]}
+        result = mod._apply_profile_bullets(
+            "chuck", analysis, inputs, "2026-12-13", job=None, dry_run=True)
+        steers = result["steer_proposals"]["new"]
+        check("steer candidate previewed", any(s["field"] == "steer-9"
+                                               for s in steers))
+        check("dry-run preview marked", steers
+              and steers[0]["proposal"].get("dry_run") is True)
+        check("no proposal file written",
+              not (tmp / "proposals").exists()
+              or not list((tmp / "proposals").glob("*steer-9*")))
+        check("no proposal DB row", not props.inserted)
+
+
+def test_tier_log_wiring():
+    """P1-4: Tier-A memory writes carry their evidence refs (tier_evidence)
+    and Tier-C propose-only artifacts (proposals + steer proposals) are
+    logged in the uniform tier log (surface=docs, tier=C, dismiss revert).
+    The log grants nothing — the proposal lifecycle stays the only gate."""
+    print("test_tier_log_wiring")
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t)
+        mod = load_skill(tmp)
+        mem, props, sess = FakeMemoryInterface(), FakeProposals(), FakeSessions()
+        mem.memories = make_memories()
+        make_session_transcript(tmp, "chuck", "sess-tier-1")
+        sess.ingests = [
+            {"user_id": "chuck", "host": "mac", "session_id": "sess-tier-1",
+             "ingested_at": now_iso(1)},
+        ]
+        tl = FakeTierLog()
+        install_fakes(mod, mem, props, sess, tierlog=tl)
+        client = FakeClient({
+            "supersedes": [
+                {"text": "The backup job now runs at 02:30 UTC daily.",
+                 "evidence": ["session:sess-tier-1"]},
+            ],
+            "corrections": [
+                {"text": "Use triads (not power chords) for metal riffs.",
+                 "evidence": ["session:sess-tier-1"], "count": 2},
+            ],
+            "lessons": [
+                {"text": "verify the deploy window before merging",
+                 "evidence": ["session:sess-tier-1"]},
+            ],
+            "proposals": [
+                {"slug": "tier-log-probe", "title": "Tier log probe",
+                 "what": "Probe the tier log wiring",
+                 "why": "P1-4 audit", "risk": "Low",
+                 "prediction": "Measurable outcome; check next cycle",
+                 "files": ["skills/x/skill.py"],
+                 "evidence": ["memory:mem-new-1"]},
+            ],
+            "profile_bullets": [
+                {"text": "If a request contradicts a stated goal, surface a "
+                         "heads-up with a better path, then defer.",
+                 "kind": "steer", "field": "steer-tier-1",
+                 "count": 2, "evidence": ["session:sess-tier-1"]},
+            ],
+        })
+        job = FakeJob(user_id="service")
+        res = mod.run({"user": "chuck", "days": 7}, job, client)
+        check("no error", "error" not in res, str(res.get("error")))
+        # (a) Tier-A memory writes carry tier_evidence.
+        sup = [w for w in mem.writes if "02:30" in w["content"]]
+        check("supersede stored", len(sup) == 1, str(len(sup)))
+        if sup:
+            check("supersede carries tier_evidence",
+                  sup[0]["tier_evidence"] == ["session:sess-tier-1"],
+                  str(sup[0].get("tier_evidence")))
+        corr = [w for w in mem.writes if w["importance"] == "high"]
+        check("correction stored", len(corr) == 1)
+        if corr:
+            check("correction carries tier_evidence",
+                  corr[0]["tier_evidence"] == ["session:sess-tier-1"],
+                  str(corr[0].get("tier_evidence")))
+        les = [w for w in mem.writes
+               if w["content"].startswith("Lesson (")]
+        check("lesson stored", len(les) == 1, str(len(les)))
+        if les:
+            check("lesson carries tier_evidence",
+                  les[0]["tier_evidence"] == ["session:sess-tier-1"],
+                  str(les[0].get("tier_evidence")))
+        # (b) Tier-C artifacts logged in the uniform tier log.
+        ops = [(e["operation"], e["tier"], e["surface"]) for e in tl.entries]
+        check("proposal_filed logged Tier C/docs",
+              ("proposal_filed", "C", "docs") in ops, str(ops))
+        entry = next((e for e in tl.entries
+                      if e["operation"] == "proposal_filed"), {})
+        check("proposal_filed evidence",
+              entry.get("evidence") == ["memory:mem-new-1"],
+              str(entry.get("evidence")))
+        check("proposal_filed revert = dismiss",
+              "cli/proposals.sh dismiss tier-log-probe"
+              in entry.get("revert", ""), entry.get("revert", ""))
+        check("steer_proposal_filed logged Tier C/docs",
+              ("steer_proposal_filed", "C", "docs") in ops, str(ops))
+        steer_entry = next((e for e in tl.entries
+                            if e["operation"] == "steer_proposal_filed"), {})
+        check("steer entry revert = dismiss",
+              "cli/proposals.sh dismiss profile-steer-steer-tier-1"
+              in steer_entry.get("revert", ""), steer_entry.get("revert", ""))
+        # (c) The profile store was NOT written (propose-only unchanged).
+        check("steer candidate still propose-only (no profile write)",
+              any("profile-steer-steer-tier-1" in p.get("slug", "")
+                  for p in props.inserted),
+              str([p.get("slug") for p in props.inserted]))
+
+
+def test_skill_lesson_routing_split():
+    """P1-2 routing split: EXECUTION signals (skill_lessons) route to
+    the skill-scoped lesson store as status=candidate Tier A writes;
+    personal-preference signals keep the profile/memory paths; invented
+    skills and evidence-less candidates are rejected; the loop never
+    validates and never writes a SKILL.md."""
+    print("test_skill_lesson_routing_split")
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t)
+        mod = load_skill(tmp)
+        mem, props, sess = FakeMemoryInterface(), FakeProposals(), FakeSessions()
+        mem.memories = make_memories()
+        # The REAL lesson store module, redirected into the tmp dir.
+        # (sys.modules['memory'] is a fake here, so load lessons.py via
+        # importlib under its real package name 'memory.lessons' — the
+        # fake 'memory' pkg object carries __path__ so the relative
+        # `from . import tierlog` resolves to the real tierlog.py; the
+        # skill's tierlog fake stays separate via sys.modules.)
+        import importlib.util as _ilu
+        lessons_dir = tmp / "lessons"
+        memory_pkg_dir = (Path(SKILL_PATH).parent.parent / "runner"
+                          / "memory")
+        sys.modules["memory"].__path__ = [str(memory_pkg_dir)]
+        _spec = _ilu.spec_from_file_location(
+            "memory.lessons", str(memory_pkg_dir / "lessons.py"))
+        lessons_mod = _ilu.module_from_spec(_spec)
+        _spec.loader.exec_module(lessons_mod)
+        sys.modules["memory.lessons"] = lessons_mod
+        os.environ["MEMORY_LESSONS_DIR"] = str(lessons_dir)
+        tl = FakeTierLog()
+        install_fakes(mod, mem, props, sess, job_rows=make_job_rows(),
+                      tierlog=tl)
+        # Route the skill's lazy `from memory import lessons` to the
+        # real module loaded above, and inject the fake tier log into
+        # it (module-level override seam — prod value is None).
+        sys.modules["memory"].lessons = lessons_mod
+        lessons_mod._TIERLOG_OVERRIDE["module"] = tl
+        client = FakeClient({
+            "supersedes": [], "corrections": [], "lessons": [],
+            "proposals": [], "profile_bullets": [],
+            "skill_lessons": [
+                # Valid: research_brief IS in the window's jobs (retried
+                # pattern) + a real job ref.
+                {"skill": "research_brief", "category": "execution",
+                 "observation": "research_brief was re-run twice in one "
+                                "week (retry storm).",
+                 "recommendation": "Tighten research_brief input "
+                                   "validation before the first run so "
+                                   "re-runs stop happening.",
+                 "evidence": ["job:job-retry-1"]},
+                # Rejected: skill not in the window's jobs.
+                {"skill": "not-a-real-skill",
+                 "observation": "nothing",
+                 "recommendation": "an actionable recommendation here",
+                 "evidence": ["job:job-retry-1"]},
+                # Rejected: no valid evidence ref.
+                {"skill": "research_brief",
+                 "observation": "nothing",
+                 "recommendation": "an actionable recommendation here",
+                 "evidence": ["job:invented-job-id"]},
+            ],
+        })
+        job = FakeJob(user_id="service")
+        res = mod.run({"user": "chuck", "days": 7}, job, client)
+        check("no error", "error" not in res, str(res.get("error")))
+        slc = res.get("skill_lesson_candidates") or {}
+        cands = slc.get("candidates") or []
+        check("valid execution signal routed to the lesson store",
+              len(cands) == 1 and cands[0]["skill"] == "research_brief",
+              str(cands))
+        skipped = slc.get("skipped") or []
+        check("invented skill rejected",
+              any("not in the window" in s for s in skipped), str(skipped))
+        check("invented evidence rejected",
+              any("evidence" in s for s in skipped), str(skipped))
+        # The store holds ONE candidate row for the valid lesson.
+        rows = lessons_mod.load_lessons(lessons_dir)
+        check("one candidate row stored", len(rows) == 1, str(rows))
+        if rows:
+            r = rows[0]
+            check("row is candidate (loop never validates)",
+                  r.get("status") == "candidate")
+            check("skill key normalized",
+                  r.get("skill") == "research-brief", str(r.get("skill")))
+            check("evidence carried", r.get("evidence") == ["job:job-retry-1"])
+        # Tier A uniform-log entry for the candidate write.
+        ops = [(e["operation"], e["tier"], e["surface"]) for e in tl.entries]
+        check("lesson_candidate logged Tier A/memory",
+              ("lesson_candidate", "A", "memory") in ops, str(ops))
+        # Personal path intact: the personal-memory lessons write path
+        # still works when `lessons` (personal) output is present.
+        check("result reports skill-lesson counts",
+              "skill_lesson_candidates" in res)
+        digest = Path(res["artifact_path"]).read_text()
+        check("digest has the P1-2 section",
+              "## Skill lesson candidates" in digest)
+        check("digest names the candidate + validate path",
+              "research_brief" in digest
+              and "cli/memory-lessons.sh validate" in digest)
+        check("digest notes propose-only posture",
+              "never validates" in digest)
+        # No SKILL.md touched anywhere (propose-only invariant).
+        check("no proposals filed by the split", not props.inserted)
+        lessons_mod._TIERLOG_OVERRIDE["module"] = None
+        del os.environ["MEMORY_LESSONS_DIR"]
+
+
+def test_skill_lesson_store_unavailable():
+    """Degrade path: when memory.lessons cannot be imported the split
+    reports the error in the result + digest; the run never fails and
+    the personal lesson path is untouched."""
+    print("test_skill_lesson_store_unavailable")
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t)
+        mod = load_skill(tmp)
+        mem, props, sess = FakeMemoryInterface(), FakeProposals(), FakeSessions()
+        install_fakes(mod, mem, props, sess, job_rows=make_job_rows())
+        client = FakeClient({
+            "lessons": [{"text": "check inputs before re-running",
+                         "evidence": ["job:job-fail-1"]}],
+            "skill_lessons": [
+                {"skill": "homelab_report",
+                 "observation": "job failed with a timeout",
+                 "recommendation": "raise the timeout or shard the report",
+                 "evidence": ["job:job-fail-1"]},
+            ],
+        })
+        # Break the lesson-store import (memory pkg has no lessons attr).
+        orig = mod._lessons_store
+        mod._lessons_store = lambda: None
+        try:
+            job = FakeJob(user_id="service")
+            res = mod.run({"user": "chuck", "days": 7}, job, client)
+        finally:
+            mod._lessons_store = orig
+        check("run completes despite store outage",
+              "error" not in res, str(res.get("error")))
+        slc = res.get("skill_lesson_candidates") or {}
+        check("store outage reported",
+              bool(slc.get("error")), str(slc))
+        # The personal lesson path still wrote (no capability loss).
+        les = [w for w in mem.writes if w["content"].startswith("Lesson (")]
+        check("personal lessons path intact on degrade", len(les) == 1,
+              str(les))
+
+
+def test_trace_summary_input():
+    """P2-1: the execution-trace summary is a first-class reflection
+    input — _collect_trace_summary degrades to None when the runner
+    module is unavailable, surfaces the aggregate when present, and the
+    digest + analysis payload carry it (metadata only, never text)."""
+    print("test_trace_summary_input")
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t)
+        mod = load_skill(tmp)
+        mem, props, sess = FakeMemoryInterface(), FakeProposals(), FakeSessions()
+        install_fakes(mod, mem, props, sess, job_rows=make_job_rows())
+
+        # 1. Degrade: runner module absent -> None (run still works).
+        check("trace summary degrades to None",
+              mod._collect_trace_summary(7) is None)
+
+        # 2. Present: a fake execution_traces module on sys.path-root.
+        runner_root = Path(SKILL_PATH).parent.parent / "runner"
+        sys.path.insert(0, str(runner_root))
+        try:
+            import importlib
+            import execution_traces as et
+            importlib.reload(et)
+            store = tmp / "traces"
+            os.environ["EXECUTION_TRACES_DIR"] = str(store)
+            now = datetime.now(timezone.utc)
+
+            class TJ:
+                job_id = "job-tr-1"
+                skill = "media_film"
+                status = "failed"
+                user_id = "chuck"
+                run_id = "r"
+                channel = "chat"
+                created_at = (now - timedelta(minutes=5)).isoformat()
+                completed_at = now.isoformat()
+                error = "boom"
+                artifact_path = None
+                model_alias = None
+                tool_bundle = None
+                checkpoint = None
+                dry_run = False
+
+            et.record_job_terminal(TJ())
+            summary = mod._collect_trace_summary(7)
+            check("summary surfaced when the store has rows",
+                  summary is not None and summary.get("jobs_total") == 1,
+                  str(summary))
+            check("summary is metadata only",
+                  "messages" not in json.dumps(summary)
+                  and "content" not in json.dumps(summary).replace(
+                      "content_writer", ""))
+
+            # 3. Full run: the analysis payload + digest carry it.
+            captured: dict = {}
+
+            class CapturingClient(FakeClient):
+                def chat_completion(self, model, messages, **kw):
+                    captured["user"] = messages[-1]["content"]
+                    return super().chat_completion(model, messages, **kw)
+
+            client = CapturingClient({
+                "supersedes": [], "corrections": [], "lessons": [],
+                "proposals": [], "profile_bullets": [], "skill_lessons": [],
+            })
+            job = FakeJob(user_id="service")
+            res = mod.run({"user": "chuck", "days": 7}, job, client)
+            check("run completes with trace input",
+                  "error" not in res, str(res.get("error")))
+            check("payload carries trace_summary",
+                  '"trace_summary"' in captured.get("user", ""))
+            check("payload carries the job row",
+                  "media_film" in captured.get("user", ""))
+            digest = Path(res["artifact_path"]).read_text()
+            check("digest has the P2-1 traces line",
+                  "traces (P2-1): 1 job terminal(s)" in digest,
+                  digest[-600:])
+        finally:
+            sys.path.remove(str(runner_root))
+            for m in list(sys.modules):
+                if m == "execution_traces":
+                    del sys.modules[m]
+            os.environ.pop("EXECUTION_TRACES_DIR", None)
+
+
 def main():
     tests = [
         test_zero_inputs,
@@ -1430,6 +1945,12 @@ def main():
         test_kanban_evidence_ref,
         test_live_row_shape_proposals_module,
         test_open_proposal_dedup_live_module,
+        test_profile_bullet_promotion,
+        test_profile_bullet_dry_run_writes_nothing,
+        test_tier_log_wiring,
+        test_skill_lesson_routing_split,
+        test_skill_lesson_store_unavailable,
+        test_trace_summary_input,
     ]
     for fn in tests:
         fn()

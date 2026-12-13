@@ -1,0 +1,69 @@
+{
+  "registry": "artifact-baselines",
+  "registry_version": 1,
+  "baseline_version": 1,
+  "captured_at": "2026-12-13T00:30:00Z",
+  "purpose": "P0-1/P0a: Chuck's best past outputs per creative capability \u2014 the quality baseline. Artifacts live in the media store; this manifest is the versioned, diffable record (path + sha256 + size). Refresh procedure: docs/harness/EVAL_PROTOCOL.md (Baselines section) / `python3 evals/baselines.py capture --id <id> --path <artifact> --reason <why>`.",
+  "baselines": [
+    {
+      "id": "song-country-roads",
+      "capability": "music (ACE-Step, full song production)",
+      "path": "/home/chuck/data/media/public/audio/dreams-of-vt/country-roads-of-vermont.mp3",
+      "workflow": "media-film/song-create pipeline; produced under kanban task 39 (tmh-country-roads-v2); QC: BPM/key calibration reference verified in-task",
+      "notes": "Accepted after the VRAM-volatility retry saga; duration within the 200-215s spec.",
+      "sha256": "ba3ed825c3186a166eafbea2573f0d7d3fa2bde8fc1e9210ccfe2753edbc22ec",
+      "size_bytes": 8002704,
+      "status": "present"
+    },
+    {
+      "id": "comic-blue-cj7",
+      "capability": "comics (comic-book skill, page generation + assembly)",
+      "path": "/home/chuck/data/media/public/comics/blue-cj7/blue-cj7.cbz",
+      "workflow": "comic-book skill; 7 pages + cover (blue-cj7-page-*.png / blue-cj7-cover.png alongside)",
+      "notes": "Character-consistency reference for the comic capability.",
+      "sha256": "0aa369b1512f3dd326145286c4915f72f3d00f0aa5e175267db49d11e32af252",
+      "size_bytes": 57077687,
+      "status": "present"
+    },
+    {
+      "id": "infographic-battletech-lance",
+      "capability": "infographics (infographic skill)",
+      "path": "/home/chuck/data/media/public/images/battletech_lance_infographic.png",
+      "workflow": "infographic skill; generated 20261121 pipeline run (media/generated/pipeline/20261121T015910_*)",
+      "notes": "NOTE (kanban task 37, 2026-12-12): personal-history infographics were REJECTED on direction \u2014 this baseline covers the non-personal infographic style only.",
+      "sha256": "2e12a14a8688b6842f55481663f7637c335fb8cbc87552707a23efbbb8c5e775",
+      "size_bytes": 1016885,
+      "status": "present"
+    },
+    {
+      "id": "presentation-ml-beginners",
+      "capability": "presentations (presentation_build skill, presenton backend)",
+      "path": "/home/chuck/data/media/presentations/about-machine-learning-for-beginners-v3.pptx",
+      "workflow": "presentation_build skill v3 (metadata sidecar: about-machine-learning-for-beginners-v3.metadata.json)",
+      "notes": "Latest accepted version of a multi-version build; sidecar carries outline + sources.",
+      "sha256": "b1e6c2bfa63fb043110579eeea32e6200dc73e09ea606fb78248b303e0bbe085",
+      "size_bytes": 1118638,
+      "status": "present"
+    },
+    {
+      "id": "brief-market-research-smarthome",
+      "capability": "research briefs (market_research_brief / research_brief skills)",
+      "path": "/home/chuck/data/media/market_research_briefs/market_research_brief_smarthome_homesecurity_2026-12-01T15-04-10.md",
+      "workflow": "market-research-brief skill; pinned-reference-values guard (2026-11-23) keeps verified market-size figures across rebuilds",
+      "notes": "December 2026 rebuild of the smarthome security brief.",
+      "sha256": "cfc15ff603c9454861a1474a8c81db48a3413995e2d70bf02a0e3df88e3584fb",
+      "size_bytes": 23635,
+      "status": "present"
+    },
+    {
+      "id": "video-high-noon-duel",
+      "capability": "video (media-film pipeline: storyboard -> keyframes -> clips -> assemble -> QC)",
+      "path": "/home/chuck/data/media/public/video/high_noon_duel.mp4",
+      "workflow": "media-film pipeline; production variant kept alongside (high_noon_duel_production.mp4); M1-M5 handoff evidence originated from this family's 2026-11-17 run",
+      "notes": "Shot-level QC lessons (keyframe-geometry, seek-drift tolerance) are frozen as fixtures f06-f09.",
+      "sha256": "e7793da70b3c3c776c2b4023bda89798a3753394228605479caae4c56654966f",
+      "size_bytes": 8564924,
+      "status": "present"
+    }
+  ]
+}

@@ -33,6 +33,17 @@ fetched + verified 2026-11-23).
    that the work is correct — a documented share of real-world test suites
    reject functionally correct code (over-narrow or over-wide tests). State
    which tests ran and what they don't cover.
+4. **Scripts measure, agents judge** (P2-5 formalization). Every verification
+   claim must cite a SCRIPT-PRODUCED fact — the command run, its exit code,
+   and an output excerpt. Self-reported success ("tests pass", "endpoint
+   verified") is never evidence; if no script exists that can measure the
+   claim, the claim belongs in `## Could not verify`. Mechanical checks have
+   executable guards: run `python3 scripts/rule_guards.py scan-text <files>`
+   (secret-leak guard) and `python3 scripts/rule_guards.py check-command
+   '<cmd>'` (destructive-command guard) before claiming a change is clean,
+   and `python3 evals/provenance.py verify` when touching harness guard
+   surfaces. Your judgment adds interpretation; the script output carries
+   the proof (see docs/harness/RULE_GUARDS.md).
 
 ## Procedure (use everything available, in this order)
 

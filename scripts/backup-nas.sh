@@ -57,7 +57,7 @@ while [[ $# -gt 0 ]]; do
     --force) FORCE=1; shift ;;
     --skip-mount) SKIP_MOUNT=1; shift ;;
     -h|--help) sed -n '2,45p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) echo "ERROR: unknown argument: $1" >&2; exit 2 ;;
+    *) echo "ERROR: unknown argument: $1 — fix: see the usage at the top of this script" >&2; exit 2 ;;
   esac
 done
 [[ -n "$MODE" ]] || { echo "usage: backup-nas.sh <daily|weekly|one-off LABEL> [options] — see --help" >&2; exit 2; }

@@ -204,7 +204,8 @@ def _run_write(sql: str, params: tuple) -> int:
         return int(affected or 0)
     except Exception as exc:  # noqa: BLE001 - records never break writes
         _DB_AVAILABLE = False
-        logger.warning("memory records write failed (non-fatal): %s", exc)
+        logger.warning("memory records write failed (non-fatal): %s — fix: "
+                       "non-fatal; check the records DB is writable", exc)
         return -1
 
 
@@ -550,7 +551,8 @@ def fetch_records(user_id: str, status: Optional[str] = None,
         return rows
     except Exception as exc:  # noqa: BLE001 - degraded, never fatal
         _DB_AVAILABLE = False
-        logger.warning("fetch_records failed (non-fatal): %s", exc)
+        logger.warning("fetch_records failed (non-fatal): %s — fix: "
+                       "non-fatal; check the records DB is reachable", exc)
         return []
 
 
@@ -593,7 +595,8 @@ def fetch_record(memory_id: str) -> Optional[Dict[str, Any]]:
         return row
     except Exception as exc:  # noqa: BLE001 - degraded, never fatal
         _DB_AVAILABLE = False
-        logger.warning("fetch_record failed (non-fatal): %s", exc)
+        logger.warning("fetch_record failed (non-fatal): %s — fix: "
+                       "non-fatal; check the records DB is reachable", exc)
         return None
 
 
@@ -651,7 +654,8 @@ def record_counts() -> Dict[str, int]:
         return out
     except Exception as exc:  # noqa: BLE001 - degraded
         _DB_AVAILABLE = False
-        logger.warning("record_counts failed (non-fatal): %s", exc)
+        logger.warning("record_counts failed (non-fatal): %s — fix: "
+                       "non-fatal; check the records DB is reachable", exc)
         return {}
 
 

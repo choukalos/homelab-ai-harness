@@ -233,7 +233,8 @@ def get_project(user_id: str, limit: int = 20) -> Dict[str, Any]:
                                       rtype="project",
                                       limit=max(1, min(int(limit), 100)))
     except Exception as exc:  # noqa: BLE001 - records are best-effort
-        logger.warning("get_project: record fetch failed for %s: %s",
+        logger.warning("get_project: record fetch failed for %s: %s — fix: "
+                       "check the records DB is reachable",
                        user_id, exc)
         recs = []
     out["records"] = [_public_record(r) for r in (recs or [])]

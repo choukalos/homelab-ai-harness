@@ -152,6 +152,18 @@
       },
       "enabled": true,
       "timezone": "America/Chicago"
+    },
+    {
+      "id": "monthly-harness-gardener",
+      "name": "Monthly Harness Gardener (chuck)",
+      "cron": "0 16 1 * *",
+      "skill": "harness_gardener",
+      "params": {
+        "user": "chuck",
+        "days": 30
+      },
+      "enabled": false,
+      "timezone": "America/Chicago"
     }
   ]
 }

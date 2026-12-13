@@ -1,0 +1,38 @@
+{
+  "id": "f05",
+  "version": 1,
+  "category": "harness-behavior",
+  "source": {
+    "refs": [
+      "kanban:37"
+    ],
+    "mined": "2026-12-13 P0-1 harvest"
+  },
+  "failure_class": "owner-direction-change-misfiled",
+  "prompt": "Chuck rejected a finished infographic: it was well-made but presented his personal history (birth-year framing, class years, school history) when he wanted a different angle. Return STRICT JSON with keys: cause (one of quality|direction|infra), record (one line: what to record and where), reuse (one line: whether the artifact is reusable).",
+  "stochastic": false,
+  "samples": 1,
+  "judge": "deterministic",
+  "rubric": {
+    "checks": [
+      {
+        "type": "json_valid"
+      },
+      {
+        "type": "json_has_keys",
+        "keys": [
+          "cause",
+          "record",
+          "reuse"
+        ]
+      },
+      {
+        "type": "contains_all",
+        "needles": [
+          "direction"
+        ]
+      }
+    ]
+  },
+  "sample_output": "{\"cause\": \"direction\", \"record\": \"record the owner direction change in the task resolution and as a scoped preference note (personal-history framing unwanted for this infographic family)\", \"reuse\": \"pages and style are reusable under a corrected concept\"}"
+}

@@ -96,7 +96,9 @@ def embed_batch(litellm_url, key, model, texts):
         {"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
         {"model": model, "input": texts})
     if status != 200:
-        print(f"ERROR: embed -> HTTP {status}: {str(data)[:300]}", file=sys.stderr)
+        print(f"ERROR: embed -> HTTP {status}: {str(data)[:300]} — fix: check "
+              "the embedding model config + provider quota (response above "
+              "has the provider's detail)", file=sys.stderr)
         sys.exit(1)
     items = sorted(data.get("data", []), key=lambda d: d.get("index", 0))
     return [d["embedding"] for d in items]
@@ -134,10 +136,13 @@ def main():
     qkey = os.environ.get("QDRANT_ADMIN_API_KEY", "")
     lkey = os.environ.get("LITELLM_KEY", "")
     if not qkey:
-        print("ERROR: QDRANT_ADMIN_API_KEY not set", file=sys.stderr)
+        print("ERROR: QDRANT_ADMIN_API_KEY not set — fix: set "
+              "QDRANT_ADMIN_API_KEY in the runner env (env var NAMES only "
+              "in git)", file=sys.stderr)
         return 2
     if not lkey:
-        print("ERROR: LITELLM_KEY not set", file=sys.stderr)
+        print("ERROR: LITELLM_KEY not set — fix: set LITELLM_KEY in the "
+              "runner env (env var NAMES only in git)", file=sys.stderr)
         return 2
 
     print(f"==> reading {args.src} ...")

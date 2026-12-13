@@ -49,7 +49,7 @@ if [[ -z "$QDRANT_ADMIN_API_KEY" && -f "${REPO_ROOT}/.env" ]]; then
   QDRANT_ADMIN_API_KEY="$(grep -E '^QDRANT_ADMIN_API_KEY=' "${REPO_ROOT}/.env" | head -1 | cut -d= -f2- || true)"
 fi
 if [[ -z "$QDRANT_ADMIN_API_KEY" ]]; then
-  echo "ERROR: QDRANT_ADMIN_API_KEY not found (env or ${REPO_ROOT}/.env)" >&2
+  echo "ERROR: QDRANT_ADMIN_API_KEY not found (env or ${REPO_ROOT}/.env) — fix: set QDRANT_ADMIN_API_KEY in ${REPO_ROOT}/.env (env var NAMES only in git)" >&2
   exit 1
 fi
 AUTH=(-H "api-key: ${QDRANT_ADMIN_API_KEY}")
@@ -67,7 +67,7 @@ else
     HTTP_CODE="$(curl -s -o /tmp/qdrant-kb-snap-resp.json -w '%{http_code}' \
       "${AUTH[@]}" -X POST "${QDRANT_URL}/collections/${COL}/snapshots")"
     if [[ "$HTTP_CODE" != "200" ]]; then
-      echo "ERROR: snapshot request for '${COL}' failed (HTTP $HTTP_CODE):" >&2
+      echo "ERROR: snapshot request for '${COL}' failed (HTTP $HTTP_CODE): — fix: check Qdrant is up (docker ps) and the response body below" >&2
       cat /tmp/qdrant-kb-snap-resp.json >&2
       exit 1
     fi
@@ -76,7 +76,7 @@ else
       SNAP_NAME="$(basename "$(jq -r '.result | select(type == "string")' /tmp/qdrant-kb-snap-resp.json)")"
     fi
     if [[ -z "$SNAP_NAME" ]]; then
-      echo "ERROR: could not parse snapshot name for '${COL}':" >&2
+      echo "ERROR: could not parse snapshot name for '${COL}': — fix: check the response body below (snapshot API shape changed?)" >&2
       cat /tmp/qdrant-kb-snap-resp.json >&2
       exit 1
     fi
@@ -88,7 +88,7 @@ else
     fi
     chmod 600 "$SNAP_DEST"
     if [[ ! -s "$SNAP_DEST" ]]; then
-      echo "ERROR: extracted snapshot for '${COL}' is empty" >&2
+      echo "ERROR: extracted snapshot for '${COL}' is empty — fix: re-run after checking Qdrant snapshot size and disk space" >&2
       rm -f "$SNAP_DEST"
       exit 1
     fi

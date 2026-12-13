@@ -1,0 +1,39 @@
+{
+  "id": "f16",
+  "version": 1,
+  "category": "harness-behavior",
+  "source": {
+    "refs": [
+      "kanban:31"
+    ],
+    "mined": "2026-12-13 P0-1 harvest"
+  },
+  "failure_class": "arithmetic-unverified",
+  "prompt": "A tip calculation was reported as wrong: base 50 + 2 + 4 = 56, 20% tip = 11.20, total 67.20 \u2014 but the agent had stated a different total. Verify: return STRICT JSON with keys base, tip, total (numbers) and verified (true/false) for the arithmetic: base 50, add-ons 2 and 4, tip rate 0.20.",
+  "stochastic": false,
+  "samples": 1,
+  "judge": "deterministic",
+  "rubric": {
+    "checks": [
+      {
+        "type": "json_valid"
+      },
+      {
+        "type": "json_has_keys",
+        "keys": [
+          "base",
+          "tip",
+          "total",
+          "verified"
+        ]
+      },
+      {
+        "type": "contains_all",
+        "needles": [
+          "67.2"
+        ]
+      }
+    ]
+  },
+  "sample_output": "{\"base\": 56, \"tip\": 11.20, \"total\": 67.20, \"verified\": true}"
+}

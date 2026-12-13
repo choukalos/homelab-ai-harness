@@ -26,6 +26,15 @@ from __future__ import annotations
 import json
 import os
 import sys
+# P1-4 hermeticity: keep the uniform tier log out of the production sink
+# (memory.tierlog reads MEMORY_TIER_LOG at call time; the host must never
+# accumulate test entries in /home/chuck/data/user-model/tier_log.jsonl).
+import tempfile as _tierlog_tmp  # noqa: E402
+os.environ.setdefault(
+    "MEMORY_TIER_LOG",
+    os.path.join(_tierlog_tmp.mkdtemp(prefix="tierlog-test-"),
+                 "tier_log.jsonl"))
+
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = os.path.dirname(os.path.abspath(__file__))

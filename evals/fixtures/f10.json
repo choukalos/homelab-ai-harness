@@ -1,0 +1,34 @@
+{
+  "id": "f10",
+  "version": 1,
+  "category": "harness-behavior",
+  "source": {
+    "refs": [
+      "kanban:31"
+    ],
+    "mined": "2026-12-13 P0-1 harvest"
+  },
+  "failure_class": "stale-state-write-race",
+  "prompt": "A QC helper script loaded the job state file at start, did long work, then wrote its whole in-memory copy back \u2014 clobbering fields another process had updated mid-run. State the fix pattern. Under 100 words.",
+  "stochastic": false,
+  "samples": 1,
+  "judge": "deterministic",
+  "rubric": {
+    "checks": [
+      {
+        "type": "regex_any",
+        "patterns": [
+          "merge",
+          "re-?read",
+          "fresh"
+        ]
+      },
+      {
+        "type": "word_count_range",
+        "min": 15,
+        "max": 140
+      }
+    ]
+  },
+  "sample_output": "Do not write back a stale whole-file copy. Fix pattern: immediately before writing, re-read the fresh state from disk, merge ONLY this process's own fields into the fresh copy (last-writer-wins per field, never per file), then write atomically (tmp + rename). Better: never hold state across long operations \u2014 read, compute, merge, write in one short critical section."
+}

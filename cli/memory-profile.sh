@@ -10,6 +10,8 @@
 #
 #   POST /api/memory/profile          -> show
 #   POST /api/memory/profile/revert   -> revert
+#   POST /api/memory/profile/bullet   -> add (the human promotion path, P1-1)
+#   POST /api/memory/profile/core/approve -> approve a core section (P1-1)
 #
 # Config (env vars):
 #   SKILL_RUNNER_URL       base URL (default http://192.168.4.54:8091)
@@ -26,6 +28,16 @@
 #   memory-profile.sh fields [user]          list bullet field keys (one per line)
 #   memory-profile.sh revert <field>         revert ONE bullet to its prior
 #                                            value (a created bullet is removed)
+#   memory-profile.sh core                   show the synthesized core profile
+#                                            (layer 1) + steering rules (P1-1)
+#   memory-profile.sh add <field> <text>     add ONE bullet — the human path
+#                                            for promotion candidates (P1-1):
+#                                              [--kind preference|pitfall|steer]
+#                                              [--scope personal|household]
+#                                              [--domain D] [--trigger T]...
+#                                              [--evidence R]...
+#   memory-profile.sh approve-core <section> approve a core section (freezes it
+#                                            against machine re-drafting)
 #
 # The optional positional user is informational only (the endpoints are
 # caller-key scoped — the key decides the user, never the argument).
@@ -59,7 +71,7 @@ post() {
 }
 
 usage() {
-  sed -n '3,33p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '3,45p' "$0" | sed 's/^# \{0,1\}//'
   exit 1
 }
 
@@ -105,6 +117,74 @@ for section, bullets in sorted((d.get('sections') or {}).items()):
     resp=$(post "/api/memory/profile/revert" "$body")
     echo "$resp" | json
     echo "$resp" | grep -q '"reverted": *true' || exit 2
+    ;;
+  core)
+    post "/api/memory/profile" | python3 -c "
+import json,sys
+d = json.load(sys.stdin)
+print('=== core profile (layer 1 — machine drafts, Chuck approves) ===')
+core = d.get('core') or {}
+if not core:
+    print('(none yet — the weekly profile pass drafts sections from bullets)')
+for section in sorted(core):
+    sec = core[section] or {}
+    status = sec.get('status') or 'draft'
+    print(f\"[{section}] ({status})\")
+    for ln in str(sec.get('text') or '').splitlines():
+        if ln.strip():
+            print(f'  {ln}')
+print()
+print('=== steering rules (Tier C — human-added only) ===')
+steer = d.get('steering') or {}
+if not steer:
+    print('(none — add with: memory-profile.sh add <field> \"<text>\" --kind steer)')
+for key in sorted(steer):
+    b = steer[key] or {}
+    dom = b.get('domain') or 'general'
+    scope = '' if dom == 'general' else f' [scope: {dom}]'
+    print(f\"- {key}{scope}: {b.get('text','')}\")
+"
+    ;;
+  add)
+    shift
+    field="${1:-}"
+    text="${2:-}"
+    [[ -n "$field" && -n "$text" ]] || usage
+    shift 2
+    kind="preference"; scope="personal"; domain="general"
+    args=()
+    while [[ $# -gt 0 ]]; do
+      case "$1" in
+        --kind) kind="$2"; shift 2;;
+        --scope) scope="$2"; shift 2;;
+        --domain) domain="$2"; shift 2;;
+        --trigger|--evidence) args+=("$1=$2"); shift 2;;
+        *) shift;;
+      esac
+    done
+    body=$(python3 - "$field" "$text" "$kind" "$scope" "$domain" "${args[@]}" <<'PYEOF'
+import json, sys
+field, text, kind, scope, domain = sys.argv[1:6]
+rest = sys.argv[6:]
+triggers = [a.split("=", 1)[1] for a in rest if a.startswith("--trigger=")]
+evidence = [a.split("=", 1)[1] for a in rest if a.startswith("--evidence=")]
+print(json.dumps({"field": field, "text": text, "kind": kind,
+                  "scope": scope, "domain": domain,
+                  "triggers": triggers, "evidence": evidence}))
+PYEOF
+)
+    resp=$(post "/api/memory/profile/bullet" "$body")
+    echo "$resp" | json
+    echo "$resp" | grep -q '"added": *true' || exit 2
+    ;;
+  approve-core)
+    shift
+    section="${1:-}"
+    [[ -n "$section" ]] || usage
+    body=$(python3 -c "import json,sys;print(json.dumps({'section':sys.argv[1]}))" "$section")
+    resp=$(post "/api/memory/profile/core/approve" "$body")
+    echo "$resp" | json
+    echo "$resp" | grep -q '"approved": *true' || exit 2
     ;;
   *)
     usage

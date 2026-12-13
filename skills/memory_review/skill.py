@@ -172,7 +172,8 @@ def _profile_entries(user: str, days: int, now: datetime) -> list:
         return []
     entries = []
     for e in doc.get("history") or []:
-        if e.get("op") not in ("create", "update", "revert"):
+        if e.get("op") not in ("create", "update", "revert",
+                               "core_draft", "core_approve"):
             continue
         ts = _parse_ts(e.get("at"))
         if ts is None:
@@ -204,6 +205,15 @@ def _profile_section_lines(user: str, entries: list) -> list:
         at = str(e.get("at") or "")[:10] or "undated"
         after = e.get("after") or {}
         before = e.get("before") or {}
+        if op in ("core_draft", "core_approve"):
+            # Layer-1 core profile changes (P1-1): Tier B draft
+            # regeneration is flagged here; approvals are the sign-off.
+            label = ("core section re-drafted from bullets (Tier B — draft,"
+                     " never overwrites an approved section)" if op == "core_draft"
+                     else "core section APPROVED (frozen against machine"
+                          " re-drafting)")
+            lines.append(f"- `[{' · '.join([at, f'op={op}'])}]` **{field}**: {label}")
+            continue
         text = str(after.get("text") or before.get("text")
                    or ("(bullet removed)" if op == "revert" else ""))
         bits = [at, f"op={op}"]
@@ -223,6 +233,61 @@ def _profile_section_lines(user: str, entries: list) -> list:
         "",
         f"Revert any of these in one command: `cli/memory-profile.sh "
         f"revert {user} <field>` — or ask the assistant.",
+        "",
+    ]
+    return lines
+
+
+def _profile_decay_result(user: str, now: datetime,
+                          days: Optional[int] = None,
+                          profile_dir=None) -> dict:
+    """Best-effort profile decay pass (P1-1 — flag-only, never deletes).
+
+    Flags bullets untouched for >= 90 days (MEMORY_PROFILE_DECAY_DAYS)
+    or past their per-bullet expiry condition. An absent/corrupt profile
+    or absent memory package degrades to {} (the digest never fails).
+    """
+    try:
+        from memory import profile as _profile  # lazy: standalone import
+        return _profile.run_decay(user, days=days, now=now,
+                                  profile_dir=profile_dir)
+    except Exception:  # noqa: BLE001
+        return {}
+
+
+def _profile_decay_lines(user: str, decay: dict) -> list:
+    """Render the digest's profile-decay section (P1-1).
+
+    FLAG, never delete: stale bullets are listed for review; the human
+    refreshes one by restating the fact (auto-learn merges the evidence)
+    or reverts with one command. (The P1-1 doc names monthly-org-review
+    as the flagging surface; the weekly digest is a superset cadence and
+    reuses the existing profile plumbing — see docs/harness/
+    IMPROVEMENT_STATE.md.)
+    """
+    flagged = (decay or {}).get("flagged") or []
+    dec_days = (decay or {}).get("days") or 90
+    lines = [
+        f"## Profile decay flags ({len(flagged)}) — {dec_days}d untouched, "
+        "flag-only",
+        "",
+    ]
+    if not flagged:
+        lines += [f"_none — no bullet is {dec_days}+ days stale._", ""]
+        return lines
+    for f in flagged:
+        age = f.get("age_days")
+        age_s = f"{age}d" if age is not None else "undated"
+        reasons = "; ".join(str(r) for r in (f.get("reasons") or []))
+        lines.append(
+            f"- **{f.get('field')}** ({f.get('section')}, {age_s}): "
+            f"{str(f.get('text', ''))[:100]} — {reasons}"
+        )
+    lines += [
+        "",
+        "Flag-only — nothing was deleted. Refresh a bullet by restating the",
+        "fact (\"remember this: ...\") or revert one command:",
+        f"`cli/memory-profile.sh revert {user} <field>`.",
         "",
     ]
     return lines
@@ -521,9 +586,29 @@ def _transparency_section_lines(user: str, t: dict) -> list:
     return lines
 
 
+def _tierlog_lines(user: str, days: int, now: datetime) -> list:
+    """P1-4: the uniform Tier A/B auto-write log section (best-effort).
+
+    Reads the tier sink (MEMORY_TIER_LOG) via memory.tierlog — text-free
+    entries (ids/field keys/evidence refs + revert paths), newest first.
+    Degrades to a visible "_unavailable_" note: the section must never
+    silently vanish from the digest.
+    """
+    try:
+        from memory import tierlog as _tierlog  # lazy: runner module
+        return _tierlog.render_digest_lines(user, days=days, now=now)
+    except Exception as exc:  # noqa: BLE001 - the digest never breaks
+        logger.warning("memory_review: tier log section failed: %s", exc)
+        return ["## Tier A/B auto-write log — P1-4", "",
+                "_tier log unavailable (sink unreadable) — see runner logs._",
+                ""]
+
+
 def render_digest(user: str, hits: list[dict], days: int,
                   now: datetime, profile_entries: Optional[list] = None,
-                  transparency: Optional[dict] = None) -> str:
+                  transparency: Optional[dict] = None,
+                  decay: Optional[dict] = None,
+                  tierlog_lines: Optional[list] = None) -> str:
     """Pure markdown renderer (unit-testable without live services)."""
     window_start = (now - timedelta(days=days)).strftime("%Y-%m-%d")
     total = len(hits)
@@ -555,8 +640,12 @@ def render_digest(user: str, hits: list[dict], days: int,
         lines.append("")
     if profile_entries is not None:
         lines += _profile_section_lines(user, profile_entries)
+    if decay is not None:
+        lines += _profile_decay_lines(user, decay)
     if transparency is not None:
         lines += _transparency_section_lines(user, transparency)
+    if tierlog_lines is not None:
+        lines += tierlog_lines
     lines += [
         "## How to correct or delete",
         "",
@@ -623,8 +712,17 @@ def run(params: dict, job: Any) -> dict:
     # map the sections render with).
     transparency = _collect_transparency(user, days, now, fresh)
 
+    # 3d. Profile decay flags (P1-1 — flag-only, 90d untouched or past
+    # the bullet's expiry condition; never deletes).
+    decay = _profile_decay_result(user, now)
+
+    # 3e. Uniform Tier A/B auto-write log (P1-4 autonomy ladder — every
+    # automatic write is user-visible here with evidence + revert path).
+    tierlog_lines = _tierlog_lines(user, days, now)
+
     # 4. Render + save the PRIVATE artifact (never published).
-    md = render_digest(user, fresh, days, now, profile_entries, transparency)
+    md = render_digest(user, fresh, days, now, profile_entries, transparency,
+                       decay, tierlog_lines)
     artifact_path = None
     try:
         d = ARTIFACT_DIR / user
@@ -641,7 +739,9 @@ def run(params: dict, job: Any) -> dict:
     summary_line = (
         f"memory_review: {user} — {len(fresh)} new/updated in {days}d "
         f"(private {n_priv}, household {n_hh}); of {len(hits)} total stored; "
-        f"{len(profile_entries)} profile change(s); transparency: "
+        f"{len(profile_entries)} profile change(s); "
+        f"decay-flagged {len((decay or {}).get('flagged') or [])}; "
+        f"transparency: "
         f"stated {len(buckets.get('stated') or [])} / "
         f"inferred {len(buckets.get('inferred') or [])} / "
         f"superseded {len(buckets.get('superseded') or [])} / "

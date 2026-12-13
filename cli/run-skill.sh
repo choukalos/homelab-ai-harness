@@ -37,7 +37,7 @@ case "$SKILL_USER" in
   chuck)  SKILL_API_KEY="${LITELLM_KEY_CHUCK:?LITELLM_KEY_CHUCK not set}" ;;
   dylan)  SKILL_API_KEY="${LITELLM_KEY_DYLAN:?LITELLM_KEY_DYLAN not set}" ;;
   legacy) SKILL_API_KEY="${SIRI_API_KEY:?SIRI_API_KEY not set}" ;;
-  *) echo "ERROR: unknown --user '$SKILL_USER' (chuck|dylan|legacy)" >&2; exit 1 ;;
+  *) echo "ERROR: unknown --user '$SKILL_USER' — fix: pass one of chuck|dylan|legacy" >&2; exit 1 ;;
 esac
 BASE_SKILL_RUNNER="${BASE_SKILL_RUNNER:-http://${THOR_IP:-192.168.4.54}:8091}"
 BASE_PUBLIC="https://siri.choukalos.com"
@@ -248,10 +248,10 @@ else:
             return 0
 
         elif [[ "$status" == "failed" ]] || [[ "$status" == "error" ]]; then
-            echo -e "  ${RED}✗ Job failed.${NC}"
+            echo -e "  ${RED}✗ Job failed.${NC} fix: read the error below, then re-run cli/run-skill.sh after the underlying fix"
             local error_msg
             error_msg=$(python3 -c "import json; print(json.load(open('${poll_resp}')).get('error', 'Unknown error'))" 2>/dev/null) || error_msg="Unknown"
-            echo -e "  ${RED}Error: ${error_msg}${NC}"
+            echo -e "  ${RED}Error: ${error_msg} — fix: inspect the job error above (the runner job log has more detail)${NC}"
             rm -f "$poll_resp"
             return 1
         else
@@ -312,10 +312,10 @@ json.dump(payload, sys.stdout)
         --max-time "${timeout}" 2>/dev/null) || http_code="000"
 
     if [[ "$http_code" != "200" ]]; then
-        echo -e "${RED}failed (HTTP ${http_code})${NC}"
+        echo -e "${RED}failed (HTTP ${http_code})${NC} — fix: check the error response below; for HTTP 000 verify the runner is up (docker ps | grep skill-runner)"
         echo ""
         if [[ -f "$_RESP_FILE" ]]; then
-            echo -e "${RED}━━━ ERROR RESPONSE ━━━${NC}"
+            echo -e "${RED}━━━ ERROR RESPONSE (fix: the JSON below carries the runner's error detail) ━━━${NC}"
             cat "$_RESP_FILE" | sed 's/^/  /'
         fi
         rm -f "$_PAYLOAD_FILE" "$_RESP_FILE"
@@ -413,7 +413,7 @@ case "${1:-}" in
         exit 0
         ;;
     "")
-        echo -e "${RED}Error: No arguments provided.${NC}"
+        echo -e "${RED}Error: No arguments provided — fix: pass a skill name or intent (usage below).${NC}"
         echo ""
         usage
         exit 1
@@ -437,7 +437,7 @@ case "${1:-}" in
             shift
             text="${1:-}"
             if [[ -z "$text" ]] && [[ "$known_intent" != "list-demos" ]] && [[ "$known_intent" != "list-presentations" ]] && [[ "$known_intent" != "list-images" ]] && [[ "$known_intent" != "investment-brief" ]] && [[ "$known_intent" != "morning-brief" ]]; then
-                echo -e "${RED}Error: No text provided for intent '${known_intent}'.${NC}"
+                echo -e "${RED}Error: No text provided for intent '${known_intent}' — fix: pass the prompt text as the second argument (usage below).${NC}"
                 echo "Usage: ./run-skill.sh ${known_intent} 'your text'"
                 exit 1
             fi

@@ -1,6 +1,6 @@
 name: harness_reflection
 version: "1.0"
-description: "Weekly closed-loop harness reflection — analyzes the last 7 days of memories, ingested sessions, skill jobs, git activity, and kanban board activity (ai_kanban: tasks, state/qa/deploy/merge events, friction logs, usage spend — best-effort, skipped + noted when the DB is down); maintains memory (supersede statements, correction preferences, friction lessons), proposes harness changes (propose-only, <=5 evidenced proposals in proposals/ + the proposals table), and writes a <=1-page review digest with a pointer into the next morning brief."
+description: "Weekly closed-loop harness reflection — analyzes the last 7 days of memories, ingested sessions, skill jobs, git activity, and kanban board activity (ai_kanban: tasks, state/qa/deploy/merge events, friction logs, usage spend — best-effort, skipped + noted when the DB is down); mines failure records (terminal cause + causal status + exactly one targeted component); maintains memory (supersede statements, correction preferences, friction lessons), proposes harness changes (propose-only, <=5 evidenced proposals in proposals/ + the proposals table, EVERY proposal carrying a falsifiable prediction checked by the next cycle), keeps the golden suite's passing-behaviors-to-preserve list as a first-class input, and writes a <=1-page review digest with a pointer into the next morning brief."
 inputs:
   - name: user
     type: string
@@ -30,8 +30,28 @@ config:
   # + noted in the digest (never fails the run).
   max_kanban_tasks: 20
   max_kanban_events: 100
+  # P3-1 failure-mining upgrades (guardrails enforced in code).
+  max_failure_records: 12              # enriched failure records per run
+  max_preserve: 20                     # golden-suite passing case ids kept
+  golden_results: /home/chuck/homelab/evals/results/latest.json  # preserve list source (absent = degraded to empty)
+  grep_focus_sessions: true            # rank transcript turns by friction/correction signal instead of head-truncation
 tools: []
 model_alias: matrix-coder
+# P1-4 autonomy ladder (harness_todo): autonomy per OPERATION, not per
+# topic. This job's writes are Tier A (memory maintenance: supersedes,
+# correction preferences, friction lessons — logged with evidence refs in
+# the uniform tier log + the weekly memory_review digest). Everything it
+# PROPOSES is Tier C (propose-only via the proposals/ lifecycle — the
+# ONLY approval gate; this job never transitions a proposal).
+autonomy_tiers:
+  "A": [supersede_write, correction_write, lesson_write, lesson_candidate_write]
+  "B": []
+  "C": [proposal_filing, steer_proposal_filing, profile_bullet_candidates]
+# P1-2 note: lesson_candidate_write (Tier A) writes status=candidate rows
+# to the skill-scoped lesson store (memory/lessons.py) — drafts only, the
+# loop NEVER validates. candidate->validated promotion of a SHARED lesson
+# is Tier C (human via cli/memory-lessons.sh validate); a validated shared
+# lesson becomes a SKILL.md edit only through proposals/ (P0-2 path).
 artifact_path: /home/chuck/data/media/homelab_reports/harness_reflection/
 approval_gates: []
 channels: [cli, pi, n8n, scheduler]

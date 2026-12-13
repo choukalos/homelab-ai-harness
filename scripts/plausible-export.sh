@@ -41,7 +41,7 @@ CH_DB="${CH_DB:-plausible}"
 # --- site_id -> domain mapping (Plausible Postgres), TSV ---------------------
 domains=$(docker exec "$PG_CONTAINER" psql -U "$PG_USER" -d "$PG_DB" \
   -t -A -F $'\t' -c "SELECT id, domain FROM sites ORDER BY id" 2>/dev/null) \
-  || { echo "ERROR: could not query Plausible Postgres (sites table)" >&2; exit 1; }
+  || { echo "ERROR: could not query Plausible Postgres (sites table) — fix: check the postgres container is up (docker ps) and PG_CONTAINER/PG_DB are correct" >&2; exit 1; }
 
 # --- daily aggregates (Plausible ClickHouse), TSV ----------------------------
 # pageview = a page view; unique_visitors = distinct sessions; custom_events =

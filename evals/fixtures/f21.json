@@ -1,0 +1,39 @@
+{
+  "id": "f21",
+  "version": 1,
+  "category": "writing",
+  "source": {
+    "refs": [
+      "creative-regression:w04"
+    ],
+    "mined": "2026-12-13 P0-1 harvest"
+  },
+  "failure_class": "scene-spec-word-budget",
+  "prompt": "Write a 120-160 word scene: two characters, one subtextual conflict, no explicit statement of the conflict. End on a line of dialogue. Then on the final line, print exactly: SCENE-END",
+  "stochastic": false,
+  "samples": 1,
+  "judge": "deterministic",
+  "rubric": {
+    "checks": [
+      {
+        "type": "word_count_range",
+        "min": 110,
+        "max": 200
+      },
+      {
+        "type": "contains_all",
+        "needles": [
+          "SCENE-END"
+        ]
+      },
+      {
+        "type": "not_contains",
+        "needles": [
+          "TODO",
+          "Lorem"
+        ]
+      }
+    ]
+  },
+  "sample_output": "The diner sat in its usual booth; Mara ordered coffee she never drank. Dev kept his sunglasses on inside. 'You called at a weird hour,' he said. 'I called to wish you a happy anniversary,' she lied, stirring nothing. He checked the door twice before answering. 'It's in March.' 'Then I called early,' she said, 'so you'd know I remember even the wrong dates.' The check arrived; neither moved toward it. 'Still want the recipe?' he asked, the one thing he never refused her. 'Still owe me the answer,' she said, and for the first time in nine years neither of them smiled. Outside, the rain started, the way it always did in March, and the waiters began stacking chairs around them like a wall. SCENE-END"
+}

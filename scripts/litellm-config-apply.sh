@@ -134,6 +134,25 @@ print(f'  ok: {type(mc.memory_capture).__name__}')
   log "validate: memory-capture module + mount ok"
 fi
 
+if grep -q 'homelab_telemetry' "$PROPOSED"; then
+  log "validate: telemetry module import (host-side; same incident class)..."
+  (cd "$REPO/litellm" && python3 -c "
+import homelab_telemetry as ht
+assert hasattr(ht, 'telemetry'), 'telemetry instance missing'
+print(f'  ok: {type(ht.telemetry).__name__}')
+") || die "homelab_telemetry does not import — STOP (2026-12-04 incident class)"
+  # Same mount rule as memory-capture above: running container OR
+  # compose-declared (lands at the recreate before the proxy starts).
+  if docker inspect "$CONTAINER" --format '{{json .Mounts}}' | grep -q '/app/homelab_telemetry.py'; then
+    log "validate: telemetry mount present in running container"
+  elif grep -q 'homelab_telemetry.py' "$COMPOSE_FILE"; then
+    log "validate: telemetry mount declared in compose (lands at the recreate below)"
+  else
+    die "homelab_telemetry.py is neither mounted in the container nor declared in $COMPOSE_FILE — STOP (2026-12-04 incident class)"
+  fi
+  log "validate: telemetry module + mount ok"
+fi
+
 # --- 3b. Context sync — refresh model_info from upstream max_model_len --------
 # model_info.max_input_tokens is static config; the real window lives upstream
 # (OMLX/vLLM report max_model_len at /v1/models). Sync the proposed config so

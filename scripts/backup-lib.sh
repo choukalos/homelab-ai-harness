@@ -57,7 +57,7 @@ resolve_config() {
   HOST_ID="$(jq -r '.host_id // empty' "$CONFIG")"
   [[ -n "$HOST_ID" ]] || HOST_ID="$(hostname -s)"
   if [[ -z "$HOST_ID" || ! "$HOST_ID" =~ ^[a-z0-9][a-z0-9-]*$ ]]; then
-    echo "ERROR: invalid host_id '${HOST_ID}' in $CONFIG (must match ^[a-z0-9][a-z0-9-]*$)" >&2
+    echo "ERROR: invalid host_id '${HOST_ID}' in $CONFIG (must match ^[a-z0-9][a-z0-9-]*$) — fix: use a lowercase slug" >&2
     exit 2
   fi
   ENV_FILE="$(jq -r '.env_file // empty' "$CONFIG")"
@@ -138,7 +138,7 @@ ensure_nas_root() {
   mp="$(jq -r '.nas.mountpoint // "/mnt/lego"' "$CONFIG")"
   if [[ "$skip" == "1" ]]; then
     if ! timeout 15 ls "$mp" >/dev/null 2>&1; then
-      echo "ERROR: $mp is not mounted and --skip-mount was given." >&2
+      echo "ERROR: $mp is not mounted and --skip-mount was given. — fix: mount it first (drop --skip-mount) or check the fstab unit" >&2
       exit 2
     fi
     NAS_ROOT="$mp"
@@ -200,7 +200,7 @@ manifest_for_run() {
     return 0
   fi
   if (( n > 1 )); then
-    echo "ERROR: run pattern '$pat' is ambiguous:" >&2
+    echo "ERROR: run pattern '$pat' is ambiguous: — fix: pass a more specific pattern or the full run id" >&2
     echo "$matches" | sed "s#$HOST_ROOT/##" >&2
     return 1
   fi
@@ -232,7 +232,7 @@ resolve_item() {
       fi
     done < <(committed_manifests)
     if [[ -z "$found" ]]; then
-      echo "ERROR: item '$name' not found in any committed run under $HOST_ROOT" >&2
+      echo "ERROR: item '$name' not found in any committed run under $HOST_ROOT — fix: run scripts/backup-nas.sh for this host first (backup-verify.sh lists committed runs)" >&2
       return 1
     fi
     m="$found"
@@ -255,17 +255,17 @@ resolve_item() {
     elif [[ "$status" == "unchanged" ]]; then
       local same; same="$(jq -r '.same_as // empty' <<<"$entry")"
       if [[ -z "$same" ]]; then
-        echo "ERROR: unchanged chain broken for item '$name'" >&2
+        echo "ERROR: unchanged chain broken for item '$name' — fix: the chain reference is missing; re-run the backup for this item" >&2
         return 1
       fi
       m="$(manifest_for_run "$same")" || return 1
       hops=$((hops+1))
     else
-      echo "ERROR: item '$name' has status '$status' (not restorable)" >&2
+      echo "ERROR: item '$name' has status '$status' (not restorable) — fix: only committed runs restore; check the manifest entry" >&2
       return 1
     fi
   done
-  echo "ERROR: unchanged chain too deep for item '$name'" >&2
+  echo "ERROR: unchanged chain too deep for item '$name' — fix: prune older runs (see backup-restore.sh --help) or restore a newer item" >&2
   return 1
 }
 

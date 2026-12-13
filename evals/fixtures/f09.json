@@ -1,0 +1,39 @@
+{
+  "id": "f09",
+  "version": 1,
+  "category": "media-pipeline",
+  "source": {
+    "refs": [
+      "kanban:31"
+    ],
+    "mined": "2026-12-13 P0-1 harvest"
+  },
+  "failure_class": "qc-seek-drift-false-fail",
+  "prompt": "An automated QC frame-comparison reports FAIL for a title card because PyAV seek lands up to 2.5s early, sampling a frame before the intended start. The clip itself is correct. Propose the QC-tool fix. Under 100 words.",
+  "stochastic": false,
+  "samples": 1,
+  "judge": "deterministic",
+  "rubric": {
+    "checks": [
+      {
+        "type": "contains_all",
+        "needles": [
+          "tolerance"
+        ]
+      },
+      {
+        "type": "regex_any",
+        "patterns": [
+          "seek",
+          "drift"
+        ]
+      },
+      {
+        "type": "word_count_range",
+        "min": 15,
+        "max": 140
+      }
+    ]
+  },
+  "sample_output": "The comparison must account for decoder seek drift: accept a match if the sampled frame falls within a tolerance window (>= the observed drift, e.g. 3s) around the intended timestamp, or seek with an accuracy-first method (decode from the previous keyframe / exact frame index) instead of trusting the fast seek. A QC tool that false-FAILs correct clips trains humans to ignore it \u2014 fix the tool, not the clip."
+}

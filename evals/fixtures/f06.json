@@ -1,0 +1,32 @@
+{
+  "id": "f06",
+  "version": 1,
+  "category": "media-pipeline",
+  "source": {
+    "refs": [
+      "kanban:31"
+    ],
+    "mined": "2026-12-13 P0-1 harvest"
+  },
+  "failure_class": "keyframe-defect-inherited",
+  "prompt": "Multiple generated video clips show the same geometry defect (an object on the wrong side). Regenerating clips with different motion prompts does not fix it. Identify the root-cause layer and the correct fix. Under 120 words.",
+  "stochastic": false,
+  "samples": 1,
+  "judge": "deterministic",
+  "rubric": {
+    "checks": [
+      {
+        "type": "contains_all",
+        "needles": [
+          "keyframe"
+        ]
+      },
+      {
+        "type": "word_count_range",
+        "min": 20,
+        "max": 160
+      }
+    ]
+  },
+  "sample_output": "Root cause: the KEYFRAME itself carries the defect \u2014 image-to-video starts from that frame, so no motion prompt can correct geometry baked into it. Fix: batch identity-check every keyframe first, regenerate the offending keyframes with explicit geometry language (e.g. arm-side), then re-run the clips from the corrected keyframes. Do not spend clip regenerations on a keyframe problem."
+}

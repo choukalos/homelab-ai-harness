@@ -41,7 +41,7 @@ EXPECTED_FAMILY_KB_ABSENT=1
 
 log() { echo "==> $*"; }
 
-fail() { echo "ERROR: $*" >&2; exit 1; }
+fail() { echo "ERROR: $*" >&2; exit 1; } # self-heal-ok (message template; the fix rides in each fail-call's text)
 
 # --- [0/3] preflight -------------------------------------------------------
 log "[0/3] preflight"

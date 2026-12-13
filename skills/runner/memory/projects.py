@@ -151,7 +151,9 @@ def collect_kanban(user_id: str, days: int) -> Optional[List[dict]]:
     try:
         conn = _kanban_conn()
     except Exception as exc:  # noqa: BLE001 - degrade, never fail
-        logger.warning("projects: kanban DB unavailable (%s) — input skipped", exc)
+        logger.warning("projects: kanban DB unavailable (%s) — input "
+                       "skipped — fix: check the kanban DB is up (docker "
+                       "logs skill-runner)", exc)
         return None
     try:
         with conn.cursor() as cur:
@@ -168,7 +170,8 @@ def collect_kanban(user_id: str, days: int) -> Optional[List[dict]]:
             )
             rows = cur.fetchall() or []
     except Exception as exc:  # noqa: BLE001
-        logger.warning("projects: kanban query failed (%s) — input skipped", exc)
+        logger.warning("projects: kanban query failed (%s) — input skipped "
+                       "— fix: check the kanban DB query/table", exc)
         return None
     finally:
         try:
@@ -201,8 +204,8 @@ def fetch_kanban_card(card_id: str) -> Optional[Dict[str, Any]]:
     try:
         conn = _kanban_conn()
     except Exception as exc:  # noqa: BLE001 - degrade, never fail
-        logger.warning("projects: kanban DB unavailable for card %s: %s",
-                       card_id, exc)
+        logger.warning("projects: kanban DB unavailable for card %s: %s — "
+                       "fix: check the kanban DB is up", card_id, exc)
         return None
     try:
         with conn.cursor() as cur:
@@ -215,7 +218,8 @@ def fetch_kanban_card(card_id: str) -> Optional[Dict[str, Any]]:
             )
             row = cur.fetchone()
     except Exception as exc:  # noqa: BLE001
-        logger.warning("projects: kanban card lookup failed for %s: %s",
+        logger.warning("projects: kanban card lookup failed for %s: %s — "
+                       "fix: check the card exists in the kanban DB",
                        card_id, exc)
         return None
     finally:
@@ -288,7 +292,8 @@ def collect_sessions(user_id: str, days: int,
                             continue
                         out.append({"session_id": f.stem, "day": day_dir.name})
         except Exception as exc:  # noqa: BLE001
-            logger.warning("projects: session disk scan failed: %s", exc)
+            logger.warning("projects: session disk scan failed: %s — fix: "
+                           "check the session dir is readable", exc)
     return out[:20]
 
 
@@ -419,7 +424,8 @@ def load_sidecar(user_id: str,
     except FileNotFoundError:
         return {}
     except Exception as exc:  # noqa: BLE001 - corrupt sidecar is non-fatal
-        logger.warning("projects: sidecar load failed for %s: %s", user_id, exc)
+        logger.warning("projects: sidecar load failed for %s: %s — fix: "
+                       "check the sidecar file is readable JSON", user_id, exc)
         return {}
 
 
@@ -451,7 +457,8 @@ def save_sidecar(user_id: str, doc: Dict[str, Any],
                       json.dumps(doc, indent=2, sort_keys=True))
         return True
     except Exception as exc:  # noqa: BLE001
-        logger.warning("projects: sidecar write failed for %s: %s", user_id, exc)
+        logger.warning("projects: sidecar write failed for %s: %s — fix: "
+                       "check the sidecar dir is writable", user_id, exc)
         return False
 
 

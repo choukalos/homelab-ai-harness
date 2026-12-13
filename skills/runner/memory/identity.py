@@ -112,7 +112,9 @@ class IdentityResolver:
             user_id = user_id.strip()
             env_name = env_name.strip()
             if not user_id or not env_name:
-                logger.warning("MEMORY_USER_KEYS entry %r incomplete; skipped", part)
+                logger.warning("MEMORY_USER_KEYS entry %r incomplete; "
+                               "skipped — fix: give the entry both a user "
+                               "id and an env var name", part)
                 continue
             self._entries.append((user_id, env_name))
         if self._entries:

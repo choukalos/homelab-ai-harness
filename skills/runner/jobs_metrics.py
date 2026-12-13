@@ -177,7 +177,8 @@ def seed_from_jobs(jobs: Dict[str, Any]) -> None:
             len(jobs), len(_jobs_total), len(_hist),
         )
     except Exception as exc:  # noqa: BLE001 - metrics must never break startup
-        logger.warning("jobs_metrics.seed_from_jobs failed: %s", exc)
+        logger.warning("jobs_metrics.seed_from_jobs failed: %s — fix: check "
+                       "the jobs metrics table is writable", exc)
 
 
 def record_terminal(job: Any) -> None:
@@ -186,7 +187,8 @@ def record_terminal(job: Any) -> None:
         with _lock:
             _record_job(job)
     except Exception as exc:  # noqa: BLE001 - metrics must never fail a job
-        logger.warning("jobs_metrics.record_terminal failed: %s", exc)
+        logger.warning("jobs_metrics.record_terminal failed: %s — fix: check "
+                       "the jobs metrics table is writable", exc)
 
 
 def record_start(job: Any, jobs: Dict[str, Any]) -> None:
@@ -218,7 +220,8 @@ def record_start(job: Any, jobs: Dict[str, Any]) -> None:
                 )
                 return  # one re-run count per job
     except Exception as exc:  # noqa: BLE001 - metrics must never fail a job
-        logger.warning("jobs_metrics.record_start failed: %s", exc)
+        logger.warning("jobs_metrics.record_start failed: %s — fix: check "
+                       "the jobs metrics table is writable", exc)
 
 
 def exposition() -> str:

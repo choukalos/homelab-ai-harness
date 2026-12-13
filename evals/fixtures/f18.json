@@ -1,0 +1,40 @@
+{
+  "id": "f18",
+  "version": 1,
+  "category": "harness-behavior",
+  "source": {
+    "refs": [
+      "kanban:31"
+    ],
+    "mined": "2026-12-13 P0-1 harvest"
+  },
+  "failure_class": "validator-key-format-violation",
+  "prompt": "Two validators failed at final check: a stale i2v_pending flag in the state file, and SFX keys using double underscores which violate the C11 key-naming format. State the two fixes and the prevention. Under 90 words.",
+  "stochastic": false,
+  "samples": 1,
+  "judge": "deterministic",
+  "rubric": {
+    "checks": [
+      {
+        "type": "contains_all",
+        "needles": [
+          "c11"
+        ]
+      },
+      {
+        "type": "regex_any",
+        "patterns": [
+          "underscore",
+          "single",
+          "naming"
+        ]
+      },
+      {
+        "type": "word_count_range",
+        "min": 15,
+        "max": 130
+      }
+    ]
+  },
+  "sample_output": "Fixes: clear the stale i2v_pending flag (the stage it guards already completed) and rename the SFX keys to the C11 single-underscore format. Prevention: validate key format at WRITE time (the tool that mints keys enforces the naming schema), and treat validator failures as blocking \u2014 run the validators before declaring completion, not after publish."
+}

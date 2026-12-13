@@ -103,7 +103,8 @@ def wait_message(want_id, timeout=180):
         except queue.Empty:
             continue
         if etype == "__error__":
-            raise RuntimeError(f"SSE stream error: {data}")
+            raise RuntimeError(f"SSE stream error: {data} — fix: check the MCP "
+                               "server is up and reachable at the configured URL")
         if etype != "message":
             continue
         try:
@@ -112,7 +113,8 @@ def wait_message(want_id, timeout=180):
             continue
         if msg.get("id") == want_id:
             return msg
-    raise TimeoutError(f"no response for id={want_id}")
+    raise TimeoutError(f"no response for id={want_id} — fix: check the MCP "
+                       "server processed the request (server logs) and re-run")
 
 
 def setup():
@@ -122,7 +124,8 @@ def setup():
     while True:
         etype, data = events.get(timeout=30)
         if etype == "__error__":
-            raise RuntimeError(f"SSE error: {data}")
+            raise RuntimeError(f"SSE error: {data} — fix: check the MCP server "
+                               "is up and the endpoint URL is correct")
         if etype == "endpoint":
             msg_path = data
             break

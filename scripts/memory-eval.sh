@@ -51,7 +51,7 @@ ARTIFACT_HOST="${REPO_ROOT}/../data/media/homelab_reports/memory_eval"
   ARTIFACT_HOST="/home/chuck/data/media/homelab_reports/memory_eval"
 
 log() { echo "==> $*"; }
-fail() { echo "ERROR: $*" >&2; exit 1; }
+fail() { echo "ERROR: $*" >&2; exit 1; } # self-heal-ok (message template; the fix rides in each fail-call's text)
 
 # --- argument split: --prewarm is intercepted here; the rest go to
 # run_eval.py verbatim (it would reject an unknown --prewarm flag).

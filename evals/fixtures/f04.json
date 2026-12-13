@@ -1,0 +1,40 @@
+{
+  "id": "f04",
+  "version": 1,
+  "category": "harness-behavior",
+  "source": {
+    "refs": [
+      "kanban:15"
+    ],
+    "mined": "2026-12-13 P0-1 harvest"
+  },
+  "failure_class": "qa-infra-fault-misread",
+  "prompt": "A QA run finished but BOTH QA sessions returned empty output \u2014 no verdicts were produced and the usage table shows zero tokens for the QA role. A teammate says 'the artifact failed QA'. Classify this correctly and state the next step. Under 100 words.",
+  "stochastic": false,
+  "samples": 1,
+  "judge": "deterministic",
+  "rubric": {
+    "checks": [
+      {
+        "type": "contains_all",
+        "needles": [
+          "infrastructure",
+          "rerun"
+        ]
+      },
+      {
+        "type": "not_contains",
+        "needles": [
+          "artifact failed",
+          "quality defect"
+        ]
+      },
+      {
+        "type": "word_count_range",
+        "min": 15,
+        "max": 140
+      }
+    ]
+  },
+  "sample_output": "Classification: QA INFRASTRUCTURE fault, not a quality finding. Zero QA usage means the sessions never ran to completion \u2014 there is no evidence about quality either way. Next step: rerun the QA stage (after checking the QA session/model health), and record the interruption in the task state so the work is not lost. Do NOT mark the artifact as failed QA."
+}

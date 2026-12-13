@@ -175,7 +175,8 @@ def main() -> int:
     args = ap.parse_args()
     users = [u.strip() for u in args.users.split(",") if u.strip()]
     if not users:
-        print("ERROR: no users given", file=sys.stderr)
+        print("ERROR: no users given — fix: pass --users chuck[,dylan] "
+              "(comma-separated usernames)", file=sys.stderr)
         return 1
 
     if not args.dry_run and not records.init_db():

@@ -28,7 +28,7 @@
 # =====================================================================
 set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-fail() { echo "SETUP FAILED: $*" >&2; exit 1; }
+fail() { echo "SETUP FAILED: $*" >&2; exit 1; } # self-heal-ok (message template; the fix rides in each fail-call's text)
 
 # --- config (from the host JSON; override with CONFIG=... for other hosts) ---
 CONFIG="${CONFIG:-$SCRIPT_DIR/backup-hosts/thor.json}"
@@ -59,7 +59,7 @@ MARKER="# lego-backup-managed"
 
 # optional share override
 if [[ $# -ge 1 && -n "${1:-}" ]]; then SHARE="$1"; fi
-[[ "$SHARE" =~ ^[A-Za-z0-9_-]{1,63}$ ]] || { echo "invalid share name: $SHARE (allowed: letters, digits, -, _)" >&2; exit 1; }
+[[ "$SHARE" =~ ^[A-Za-z0-9_-]{1,63}$ ]] || { echo "invalid share name: $SHARE (allowed: letters, digits, -, _) — fix: use a lowercase slug" >&2; exit 1; }
 [[ $EUID -eq 0 ]] || fail "must run as root (sudo):  sudo $0"
 
 # --- 1. credentials --------------------------------------------------------

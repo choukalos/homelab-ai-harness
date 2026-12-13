@@ -18,6 +18,15 @@ inputs:
     description: "Max memories to fetch (private + household merged)."
 config:
   artifact_dir: /home/chuck/data/media/homelab_reports/memory_review
+# P1-4 autonomy ladder (harness_todo): this job is read-only over memories,
+# profile, and the uniform Tier A/B log (skills/runner/memory/tierlog.py);
+# it writes ONLY its own private artifact + pointer. No autonomous writes
+# to user data — it is the review surface for every other loop's auto
+# writes (evidence + one-command revert paths rendered per entry).
+autonomy_tiers:
+  "A": [private_digest_artifact]
+  "B": []
+  "C": []
 tools: []
 approval_gates: []
 channels: [cli, pi, n8n]

@@ -26,7 +26,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta, timezone
 from enum import Enum
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, List, Optional
 
 from fastapi import FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
@@ -48,6 +48,7 @@ import proposals  # Phase 3: harness change proposals (MySQL index + gauge)
 import jobs_metrics  # Phase 4: skill job metrics (dashboard backing)
 import learning_metrics  # Phase 4: harness_reflection learning metrics
 import execution_metrics  # P2-1: execution traces + first-pass success KPI
+import execution_traces  # P2-1: durable execution-trace capture (traces.jsonl)
 
 # ---------------------------------------------------------------------------
 # Logging
@@ -335,6 +336,9 @@ def _persist_job(job: Job) -> None:
     # (independent of DB availability; idempotent per job_id).
     if job.status in _TERMINAL_JOB_STATUSES:
         jobs_metrics.record_terminal(job)
+        # P2-1: append the terminal job to the durable execution-trace
+        # store (best-effort; never fails the persist path).
+        execution_traces.record_job_terminal(job)
     if not _JOBS_DB_AVAILABLE:
         return
     try:
@@ -368,7 +372,9 @@ def _persist_job(job: Job) -> None:
             finally:
                 conn.close()
     except Exception as exc:  # noqa: BLE001 - persistence must never break a job
-        logger.warning("Failed to persist job %s: %s", job.job_id, exc)
+        logger.warning("Failed to persist job %s: %s — fix: check the MySQL "
+                       "DB is reachable (docker logs skill-runner)",
+                       job.job_id, exc)
 
 
 def _hydrate_jobs() -> None:
@@ -391,7 +397,9 @@ def _hydrate_jobs() -> None:
             finally:
                 conn.close()
     except Exception as exc:  # noqa: BLE001
-        logger.warning("Failed to hydrate jobs from MySQL: %s", exc)
+        logger.warning("Failed to hydrate jobs from MySQL: %s — fix: check "
+                       "the MySQL DB is reachable; jobs fall back to "
+                       "in-memory", exc)
         return
 
     loaded = 0
@@ -400,7 +408,9 @@ def _hydrate_jobs() -> None:
         try:
             job = Job.model_validate_json(data)
         except Exception as exc:  # noqa: BLE001 - skip a corrupt row, keep going
-            logger.warning("Skipping corrupt job row: %s", exc)
+            logger.warning("Skipping corrupt job row: %s — fix: inspect the "
+                           "jobs table (the error above names the parse "
+                           "failure)", exc)
             continue
         if job.status not in _TERMINAL_JOB_STATUSES:
             job.status = JobStatus.interrupted
@@ -512,7 +522,9 @@ def dispatch_job(
             job.completed_at = datetime.now(timezone.utc).isoformat()
             job.error = f"Skill '{skill}' timed out after {timeout}s"
             job.add_log(f"TIMEOUT after {timeout}s")
-            logger.warning("Job %s timed out after %ds", job.job_id, timeout)
+            logger.warning("Job %s timed out after %ds — fix: check the "
+                           "skill's runtime vs the timeout (skill.yml "
+                           "max_runtime)", job.job_id, timeout)
         except Exception as exc:
             if job.status in (JobStatus.completed, JobStatus.failed):
                 return
@@ -1017,7 +1029,9 @@ def _execute_skill(job: Job) -> None:
         job.completed_at = datetime.now(timezone.utc).isoformat()
         job.error = f"Skill '{job.skill}' module not found"
         job.add_log(job.error)
-        logger.error("Skill not found: %s", job.skill)
+        logger.error("Skill not found: %s — fix: check the skill name "
+                     "against /skills (the catalog lists valid names)",
+                     job.skill)
         return
 
     job.add_log(f"Skill module found at: {skill_path}")
@@ -1128,13 +1142,15 @@ def _execute_skill(job: Job) -> None:
         job.status = JobStatus.failed
         job.error = f"Failed to import skill module: {exc}"
         job.add_log(f"ImportError: {exc}")
-        logger.error("Skill import error: %s", exc)
+        logger.error("Skill import error: %s — fix: check the skill module "
+                     "imports cleanly (run it with python3 directly)", exc)
 
     except Exception as exc:
         job.status = JobStatus.failed
         job.error = str(exc)
         job.add_log(f"Execution error: {exc}")
-        logger.error("Skill execution error: %s", exc)
+        logger.error("Skill execution error: %s — fix: read the traceback "
+                     "above, fix the skill, re-run the job", exc)
 
     # Finalize completion timestamp
     if job.status in (JobStatus.completed, JobStatus.failed):
@@ -1239,7 +1255,8 @@ async def lifespan(app: FastAPI):
             ).start()
             logger.info("Memory warmup thread started (background).")
     except Exception as e:  # noqa: BLE001 - memory must never break startup
-        logger.warning("Memory warmup not started (non-fatal): %s", e)
+        logger.warning("Memory warmup not started (non-fatal): %s — fix: "
+                       "non-fatal; check the memory DB is reachable", e)
 
     logger.info("Thor Skill Runner startup complete.")
 
@@ -1817,6 +1834,10 @@ def memory_profile_get(
     for key, b in bullets.items():
         sections.setdefault(str(b.get("section") or "general"), {})[key] = b
     history = list(doc.get("history") or [])
+    # P1-1 two-layer view: layer 1 = synthesized core sections,
+    # layer 2 = itemized bullets; steering rules listed separately.
+    steering = {k: b for k, b in bullets.items()
+                if isinstance(b, dict) and str(b.get("kind") or "") == "steer"}
     return {
         "user_id": user_id,
         "available": True,
@@ -1826,6 +1847,9 @@ def memory_profile_get(
         "bullet_count": len(bullets),
         "bullets": bullets,
         "sections": sections,
+        "core": doc.get("core") or {},
+        "core_rendered": _profile.render_core(doc),
+        "steering": steering,
         "history": history[-20:],
         "history_total": len(history),
         "markdown": _profile.render_markdown(doc),
@@ -1859,9 +1883,368 @@ def memory_profile_revert(
     })
 
 
+class MemoryProfileBulletRequest(BaseModel):
+    """Body for POST /api/memory/profile/bullet (P1-1 human add path)."""
+
+    field: str
+    text: str
+    kind: str = "preference"  # preference | pitfall | steer (Tier C)
+    scope: str = "personal"   # personal | household (medical rejected)
+    domain: str = "general"   # scope-discipline domain tag
+    triggers: Optional[List[str]] = None
+    evidence: Optional[List[str]] = None
+
+
+class MemoryProfileCoreApproveRequest(BaseModel):
+    """Body for POST /api/memory/profile/core/approve (P1-1 sign-off)."""
+
+    section: str
+
+
+@app.post("/api/memory/profile/bullet")
+def memory_profile_bullet_add(
+    body: MemoryProfileBulletRequest,
+    x_api_key: Optional[str] = Header(None),
+) -> dict:
+    """Add/update ONE profile bullet — the human path (P1-1 promotion).
+
+    Where Chuck's approval of a harness_reflection candidate bullet
+    lands ("Chuck adds them. Same lifecycle as proposals."). Steering
+    rules (kind="steer") can ONLY enter the profile through this path —
+    the auto-learn pass never produces them (P1-4 Tier C). Consent-
+    gated exactly like the auto-learn pass; every mutation is logged
+    and revertible via /api/memory/profile/revert.
+    """
+    user_id = _resolve_caller_user(x_api_key)
+    from memory import profile as _profile
+    result = _profile.add_bullet(
+        user_id,
+        field=body.field,
+        text=body.text,
+        kind=body.kind,
+        scope=body.scope,
+        domain=body.domain,
+        triggers=body.triggers,
+        evidence=body.evidence,
+    )
+    if result.get("errors") or result.get("reason"):
+        status = 400 if result.get("errors") else 403
+        return JSONResponse(status_code=status, content={
+            "user_id": user_id, "field": (body.field or "").strip(),
+            **result,
+        })
+    return {"user_id": user_id, **result}
+
+
+@app.post("/api/memory/profile/core/approve")
+def memory_profile_core_approve(
+    body: MemoryProfileCoreApproveRequest,
+    x_api_key: Optional[str] = Header(None),
+) -> dict:
+    """Approve ONE core profile section (P1-1 — machine drafts, Chuck
+    approves). An approved section is frozen against automatic machine
+    re-drafting until a human changes it. Consent-gated like every
+    profile write; the approval is logged (op=core_approve).
+    """
+    user_id = _resolve_caller_user(x_api_key)
+    section = (body.section or "").strip().lower()
+    if not section:
+        raise HTTPException(status_code=400, detail="section is required")
+    from memory import profile as _profile
+    result = _profile.approve_core_section(user_id, section)
+    if not result.get("approved"):
+        reason = str(result.get("reason") or "")
+        if reason.startswith("consent denied"):
+            # Consent gate — same posture as the bullet add endpoint
+            # (403, never a silent 400 for an authorization failure).
+            status = 403
+        elif reason.startswith("no core"):
+            status = 404
+        else:
+            status = 400
+        return JSONResponse(status_code=status, content={
+            "user_id": user_id, "section": section, **result,
+        })
+    return {"user_id": user_id, **result}
+
+
 class MemoryContextRequest(BaseModel):
     query: str = ""
     budget_tokens: Optional[int] = None
+
+
+class MemoryLessonsRequest(BaseModel):
+    """Body for POST /api/memory/lessons (P1-2 skill-scoped lessons)."""
+
+    skill: Optional[str] = None      # filter by skill key (exact)
+    status: Optional[str] = None     # candidate | validated
+    category: Optional[str] = None   # execution | quality | ... | general
+    limit: Optional[int] = None
+    budget_tokens: Optional[int] = None
+
+
+# ---------------------------------------------------------------------------
+# Skill lesson endpoints (harness_todo P1-2 — procedural memory).
+# Same per-user auth model as the profile endpoints: the caller's
+# X-API-Key resolves to a user_id; reads are scoped to what that caller
+# may see (shared lessons + validated rows; a caller's own private
+# candidates when the caller IS the writer). The loop never validates:
+# POST /api/memory/lessons/validate is the HUMAN sign-off path (Tier C
+# for shared scope, logged in the uniform tier log).
+# ---------------------------------------------------------------------------
+
+
+@app.post("/api/memory/lessons")
+def memory_lessons_get(
+    body: Optional[MemoryLessonsRequest] = None,
+    x_api_key: Optional[str] = Header(None),
+) -> dict:
+    """Skill-scoped procedural lessons (P1-2) for a skill context.
+
+    Retrieval half of the P1-2 wiring: validated lessons first, then
+    candidates (labeled), budget-aware. User-key authenticated like the
+    other /api/memory/* scoped routes (bad/unmapped keys 403/503 via
+    _resolve_caller_user); the store itself is household-shared
+    execution knowledge — no per-user consent gate (it holds no
+    personal facts by construction: private-scope taste lessons are
+    only ever returned to the authenticated caller, and candidates are
+    propose-only drafts).
+    """
+    user_id = _resolve_caller_user(x_api_key)
+    from memory import lessons as _lessons
+    skill = (body.skill or "") if body else ""
+    status = (body.status or "") if body else ""
+    category = (body.category or "") if body else ""
+    limit = 10
+    budget = _lessons.MAX_QUERY_TOKENS
+    if body is not None:
+        try:
+            limit = max(1, min(int(body.limit or 10), 50))
+        except (TypeError, ValueError):
+            limit = 10
+        try:
+            if body.budget_tokens:
+                budget = max(0, int(body.budget_tokens))
+        except (TypeError, ValueError):
+            pass
+    if status and status not in _lessons.STATUSES:
+        raise HTTPException(status_code=400,
+                            detail=f"status must be one of {list(_lessons.STATUSES)}")
+    rows = _lessons.query_lessons(skill=skill, status=status, category=category,
+                                  limit=limit)
+    return {
+        "user_id": user_id,
+        "skill_filter": skill or None,
+        "status_filter": status or None,
+        "count": len(rows),
+        "lessons": rows,
+        "rendered": _lessons.render_lessons(
+            skill=skill, status=status, category=category,
+            limit=limit, token_budget=budget),
+    }
+
+
+class MemoryLessonValidateRequest(BaseModel):
+    """Body for POST /api/memory/lessons/validate (P1-2 human sign-off)."""
+
+    id: str
+
+
+@app.post("/api/memory/lessons/validate")
+def memory_lesson_validate(
+    body: MemoryLessonValidateRequest,
+    x_api_key: Optional[str] = Header(None),
+) -> dict:
+    """Promote ONE lesson candidate to validated — the HUMAN path.
+
+    candidate->validated for a SHARED lesson is Tier C on the P1-4
+    ladder (approval); the caller's key IS the sign-off (the same
+    identity model as every other user-scoped route here). The store
+    never edits a SKILL.md: a validated shared lesson becomes a
+    SKILL.md edit only via proposals/ (P0-2).
+    """
+    user_id = _resolve_caller_user(x_api_key)
+    lesson_id = (body.id or "").strip()
+    if not lesson_id:
+        raise HTTPException(status_code=400, detail="id is required")
+    from memory import lessons as _lessons
+    result = _lessons.validate_lesson(lesson_id, actor=user_id)
+    if not result.get("ok"):
+        reason = str(result.get("reason") or "")
+        status = 404 if reason.startswith("no such lesson") else 400
+        return JSONResponse(status_code=status, content={
+            "user_id": user_id, "id": lesson_id, **result,
+        })
+    return {"user_id": user_id, **result}
+
+
+# ---------------------------------------------------------------------------
+# Quality gate endpoints (harness_todo P2-2 — per-skill quality gates).
+# Pure evaluator surface (quality_gates.py): deterministic rubric checks
+# first, LLM-judge second and ADVISORY only (never flips a verdict);
+# critical failures (facts/privacy/functional) block delivery regardless
+# of score; bounded revision loops escalate propose-only at the hard cap.
+# The evaluator/approval gates stay OUTSIDE the loop (Principle 5): these
+# routes only evaluate — they never write, never transition a proposal,
+# and the rubrics are code-reviewed module data (AST-guarded in
+# skills/runner/memory/tests/test_propose_only_guard.py). Staged: live at
+# Chuck's batched skill-runner rebuild (no rebuild by this task).
+# ---------------------------------------------------------------------------
+
+
+class QualityGateEvaluateRequest(BaseModel):
+    """Body for POST /api/quality-gates/evaluate (P2-2)."""
+
+    family: str
+    output: str = ""
+    judge_result: Optional[str] = None  # advisory; never flips the verdict
+
+
+class QualityGateCalibrationRequest(BaseModel):
+    """Body for POST /api/quality-gates/calibration (P2-1 cross-tab).
+
+    ``history`` rows are {"verdict", "outcome"} pairs — gate verdicts
+    cross-tabbed against the REAL P2-1 outcome classes. No scored gate
+    history exists yet; the report degrades to zero-with-note.
+    """
+
+    history: Optional[List[dict]] = None
+
+
+@app.post("/api/quality-gates/evaluate")
+def quality_gates_evaluate(
+    body: QualityGateEvaluateRequest,
+    x_api_key: Optional[str] = Header(None),
+) -> dict:
+    """Score ONE output against its family rubric (deterministic gate).
+
+    Verdict: pass / fail / blocked (any critical facts/privacy/functional
+    failure blocks regardless of score). Same user-key auth model as the
+    other scoped routes (bad/unmapped/no key 403/503 via
+    _resolve_caller_user); the gate itself holds no data — it only
+    scores what the caller supplies.
+    """
+    user_id = _resolve_caller_user(x_api_key)
+    import quality_gates as _qg
+    family = (body.family or "").strip()
+    if family not in _qg.FAMILIES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"unknown family {family!r}; known: {list(_qg.FAMILIES)}")
+    result = _qg.evaluate(family, body.output or "",
+                          judge_result=body.judge_result)
+    return {"user_id": user_id, **result}
+
+
+@app.get("/api/quality-gates/rubrics")
+def quality_gates_rubrics(
+    x_api_key: Optional[str] = Header(None),
+) -> dict:
+    """The rubric registry at a glance (inspectability surface)."""
+    user_id = _resolve_caller_user(x_api_key)
+    import quality_gates as _qg
+    return {"user_id": user_id, "rubrics": _qg.rubrics_listing()}
+
+
+@app.post("/api/quality-gates/calibration")
+def quality_gates_calibration(
+    body: Optional[QualityGateCalibrationRequest] = None,
+    x_api_key: Optional[str] = Header(None),
+) -> dict:
+    """Calibration against Chuck's real accept/reject history (P2-1).
+
+    Best-effort read of the P2-1 outcome feed + cross-tab of any scored
+    gate history supplied. Zero-with-note when no history exists yet.
+    """
+    user_id = _resolve_caller_user(x_api_key)
+    import quality_gates as _qg
+    history = body.history if body is not None else None
+    return {"user_id": user_id, **_qg.calibration(history=history)}
+
+
+# ---------------------------------------------------------------------------
+# Execution trace endpoints (harness_todo P2-1).
+# The trace store (execution_traces.py) holds job lifecycle rows and the
+# telemetry sink for the gateway callback (litellm/homelab_telemetry.py,
+# staged INERT). Reads are user-key authenticated like the other scoped
+# routes; the telemetry sink accepts the CALLER's own key (the callback
+# files events under the identity that made the call).
+# ---------------------------------------------------------------------------
+
+@app.get("/api/traces")
+def traces_list(
+    limit: int = 100,
+    x_api_key: Optional[str] = Header(None),
+) -> dict:
+    """Recent execution traces (job lifecycle rows), newest first.
+
+    Read-only observability surface: statuses, skills, durations, error
+    clips — no conversation text (the rows never carry any).
+    """
+    user_id = _resolve_caller_user(x_api_key)
+    try:
+        limit = max(1, min(int(limit), 1000))
+    except (TypeError, ValueError):
+        limit = 100
+    rows = execution_traces.load_traces(limit=limit)
+    return {"user_id": user_id, "count": len(rows), "traces": rows}
+
+
+class TelemetryEventRequest(BaseModel):
+    """Body for POST /api/traces/telemetry (gateway callback sink).
+
+    Metadata only by construction: event/model/identity/tool/ok/
+    latency_ms/token counts. Any text-ish key a caller sends is
+    stripped by record_telemetry (payload rule, enforced store-side).
+    """
+
+    event: str
+    model: Optional[str] = None
+    identity: Optional[str] = None
+    tool: Optional[str] = None
+    ok: Optional[bool] = None
+    latency_ms: Optional[int] = None
+    prompt_tokens: Optional[int] = None
+    completion_tokens: Optional[int] = None
+
+
+@app.post("/api/traces/telemetry")
+def traces_telemetry(
+    body: TelemetryEventRequest,
+    x_api_key: Optional[str] = Header(None),
+) -> dict:
+    """Telemetry sink for the (staged-inert) gateway callback.
+
+    Appends ONE sanitised event to telemetry.jsonl. The payload rule
+    (no conversation text, ever) is enforced twice: the callback only
+    builds metadata events, and execution_traces.record_telemetry
+    strips any text-ish key defensively.
+    """
+    user_id = _resolve_caller_user(x_api_key)
+    event = {k: v for k, v in body.model_dump().items() if v is not None}
+    result = execution_traces.record_telemetry(event)
+    if not result.get("ok"):
+        raise HTTPException(status_code=400,
+                            detail=str(result.get("reason") or "rejected"))
+    return {"user_id": user_id, "ok": True, "event": event.get("event")}
+
+
+@app.get("/api/traces/summary")
+def traces_summary_endpoint(
+    days: int = 7,
+    x_api_key: Optional[str] = Header(None),
+) -> dict:
+    """Aggregate trace summary (the reflection-input view of P2-1).
+
+    Population stats over the trace store: per-status/per-skill counts,
+    duration percentiles, telemetry tool-failure counts. No text.
+    """
+    user_id = _resolve_caller_user(x_api_key)
+    try:
+        days = max(1, min(int(days), 90))
+    except (TypeError, ValueError):
+        days = 7
+    return {"user_id": user_id, **execution_traces.trace_summary(days=days)}
 
 
 @app.post("/api/memory/context")
@@ -2515,7 +2898,8 @@ async def _handle_media_generate(text: str) -> ChatResponse:
                 if isinstance(item, dict) and item.get("type") == "text":
                     msg = item.get("text", msg)
                     break
-            logger.error("media-generate error: %s", msg)
+            logger.error("media-generate error: %s — fix: check the media "
+                         "service/tool result above", msg)
             return ChatResponse(
                 speak="I couldn't generate an image. Please try again.",
                 display=f"Error: {msg}",
@@ -2524,7 +2908,8 @@ async def _handle_media_generate(text: str) -> ChatResponse:
 
         gen = _parse_tool_json(result)
         if gen.get("error"):
-            logger.error("media-generate pipeline error: %s", gen)
+            logger.error("media-generate pipeline error: %s — fix: check "
+                         "the media pipeline stages above", gen)
             return ChatResponse(
                 speak="I couldn't generate an image. Please try again.",
                 display=f"Error: {gen['error']}",
@@ -2532,7 +2917,9 @@ async def _handle_media_generate(text: str) -> ChatResponse:
             )
         host_path = gen.get("path")
         if not host_path:
-            logger.error("media-generate: no path in tool result: %s", result)
+            logger.error("media-generate: no path in tool result: %s — fix: "
+                         "check the media tool returned a path (tool "
+                         "contract changed?)", result)
             return ChatResponse(
                 speak="I couldn't generate an image. Please try again.",
                 display="Error: pipeline returned no image path.",
@@ -2550,7 +2937,8 @@ async def _handle_media_generate(text: str) -> ChatResponse:
             f = _parse_tool_json(fetched)
             local_path = f.get("local_path")
         if not local_path:
-            logger.error("media_fetch failed: %s", fetched)
+            logger.error("media_fetch failed: %s — fix: check the media "
+                         "server URL is reachable from the runner", fetched)
             return ChatResponse(
                 speak="The image was generated but I couldn't download it. Please try again.",
                 display=f"Error: media_fetch failed: {fetched.get('output')}",
@@ -2591,7 +2979,8 @@ async def _handle_media_generate(text: str) -> ChatResponse:
             data={"skill": "mcp_media", "intent": "media-generate", "image_url": media_url},
         )
     except Exception as exc:
-        logger.error("media-generate exception: %s", exc)
+        logger.error("media-generate exception: %s — fix: read the traceback "
+                     "above; check the media service is up", exc)
         return ChatResponse(
             speak="I encountered an error generating the image. Please try again.",
             display=f"Error: {exc}",
@@ -3028,7 +3417,8 @@ async def _handle_remember(user_id: str, text: str, mem_on: bool) -> ChatRespons
     try:
         ids = await asyncio.to_thread(interface.remember_direct, user_id, text)
     except Exception as exc:  # noqa: BLE001 - non-fatal
-        logger.warning("memory remember failed: %s", exc)
+        logger.warning("memory remember failed: %s — fix: check the memory "
+                       "DB is reachable (docker logs skill-runner)", exc)
         ids = []
     if ids:
         logger.info("memory remember: user_id=%s stored=%s", user_id, ids)
@@ -3066,7 +3456,8 @@ async def _handle_forget(user_id: str, text: str, mem_on: bool) -> ChatResponse:
     try:
         deleted = await asyncio.to_thread(interface.forget_matching, user_id, target)
     except Exception as exc:  # noqa: BLE001 - non-fatal
-        logger.warning("memory forget failed: %s", exc)
+        logger.warning("memory forget failed: %s — fix: check the memory DB "
+                       "is reachable (docker logs skill-runner)", exc)
         deleted = []
     if deleted:
         texts = "; ".join(d["text"][:80] for d in deleted if d.get("text"))
@@ -3112,7 +3503,9 @@ async def _chat_direct(text: str, model: str, memory_enabled: bool = True,
             )
             mem_hits = mem_block.count("- ") if mem_block else 0
         except Exception as exc:  # noqa: BLE001 — never take chat down
-            logger.warning("memory context build failed: %s", exc)
+            logger.warning("memory context build failed: %s — fix: check "
+                           "the memory DB is reachable; chat continues "
+                           "without context", exc)
             mem_block = ""
         mem_ms = int((time.time() - t0) * 1000)
         logger.info(
@@ -3128,6 +3521,19 @@ async def _chat_direct(text: str, model: str, memory_enabled: bool = True,
         )
         if mem_block:
             system_prompt = system_prompt + "\n\n" + mem_block
+        # P1-3a C1 (chat side): per-request pre-user token estimate — the
+        # total context weight a chat request carries BEFORE the user
+        # message (system prompt + injected memory block). Metadata only
+        # (counts; never text). Extends the memory-block instrumentation
+        # above; feeds docs/harness/CONTEXT_BUDGET.md (C1 gate: measure →
+        # scope, never guess).
+        _pre_user_est = max(1, (len(system_prompt) + 3) // 4)
+        logger.info(
+            "context-budget: est_pre_user_tokens=%d system_chars=%d "
+            "memory_chars=%d (est ceil(chars/4))",
+            _pre_user_est, len(system_prompt) - len(mem_block),
+            len(mem_block),
+        )
         resp = await client.chat_completion(
             model=model,
             messages=[
@@ -3161,7 +3567,9 @@ async def _chat_direct(text: str, model: str, memory_enabled: bool = True,
                     run_id=_ctx.run_id if _ctx else None,
                 )
             except Exception as exc:  # noqa: BLE001 — writeback must never break chat
-                logger.warning("memory writeback failed: %s", exc)
+                logger.warning("memory writeback failed: %s — fix: check "
+                               "the memory DB is reachable; the turn is not "
+                               "lost", exc)
 
         return ChatResponse(
             speak=_truncate_for_speak(answer),
@@ -3169,7 +3577,8 @@ async def _chat_direct(text: str, model: str, memory_enabled: bool = True,
             data={"model_alias": model},
         )
     except Exception as exc:
-        logger.error("Chat error: %s", exc)
+        logger.error("Chat error: %s — fix: read the traceback above; check "
+                     "the LLM gateway + memory DB", exc)
         return ChatResponse(
             speak="I encountered an error processing your request.",
             display=f"Error: {exc}",
@@ -3215,7 +3624,9 @@ def _parse_skill_yml(path: Path) -> dict:
             data = yaml.safe_load(f)
         return data if isinstance(data, dict) else {}
     except Exception as exc:  # noqa: BLE001 - a bad manifest must not 500 the list
-        logger.warning("Failed to parse %s: %s", path, exc)
+        logger.warning("Failed to parse %s: %s — fix: check the file's "
+                       "format (the error above names the parse failure)",
+                       path, exc)
         return {}
 
 
@@ -3399,7 +3810,9 @@ def _cooldown_overrides() -> dict[str, float]:
         try:
             out[k.strip()] = float(v.strip())
         except ValueError:
-            logger.warning("Ignoring malformed cooldown override %r", part)
+            logger.warning("Ignoring malformed cooldown override %r — fix: "
+                           "use the documented override format "
+                           "(skill:hours)", part)
     # harness_reflection: 24h (mirrors its _JOB_WINDOW_GUARDS entry).
     out.setdefault("harness_reflection", 24.0)
     return out
@@ -3773,7 +4186,9 @@ async def list_jobs(
                     continue
             return JobListResponse(count=len(out), jobs=out)
         except Exception as exc:  # noqa: BLE001 - degrade to in-memory
-            logger.warning("Job list from MySQL failed, using in-memory: %s", exc)
+            logger.warning("Job list from MySQL failed, using in-memory: %s "
+                           "— fix: check the MySQL DB is reachable; results "
+                           "are in-memory only", exc)
 
     all_jobs = list(jobs.values())
     if status is not None:

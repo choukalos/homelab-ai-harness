@@ -75,7 +75,9 @@ def _get_mysql_connection():
         )
         return conn
     except Exception as exc:
-        logger.warning("execution_metrics: MySQL connection failed: %s", exc)
+        logger.warning("execution_metrics: MySQL connection failed: %s — "
+                       "fix: check MySQL is up (docker logs skill-runner)",
+                       exc)
         return None
 
 
@@ -177,7 +179,8 @@ def _compute_metrics() -> Dict[str, Any]:
             }
 
     except Exception as exc:
-        logger.warning("execution_metrics: query failed: %s", exc)
+        logger.warning("execution_metrics: query failed: %s — fix: check "
+                       "the metrics tables exist (schema migration)", exc)
         return {}
     finally:
         conn.close()

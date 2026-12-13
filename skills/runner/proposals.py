@@ -238,7 +238,9 @@ def insert(
     if not _DB_AVAILABLE:
         return False
     if not SLUG_RE.match(slug or ""):
-        logger.warning("proposals.insert: refusing unsafe slug %r", slug)
+        logger.warning("proposals.insert: refusing unsafe slug %r — fix: "
+                       "use a lowercase slug matching the slug pattern",
+                       slug)
         return False
     if status not in STATUSES:
         status = "open"
@@ -269,7 +271,9 @@ def insert(
         refresh_counts()
         return True
     except Exception as exc:  # noqa: BLE001 - indexing must never fail a proposal
-        logger.warning("Failed to insert proposal %s: %s", slug, exc)
+        logger.warning("Failed to insert proposal %s: %s — fix: check the "
+                       "proposals table is writable (docker logs skill-runner)",
+                       slug, exc)
         return False
 
 
@@ -287,7 +291,9 @@ def list_proposals(status: Optional[str] = None, limit: int = 50) -> List[Dict[s
     """
     _maybe_reprobe()
     if not _DB_AVAILABLE:
-        raise ProposalsUnavailable("proposals index unavailable (MySQL)")
+        raise ProposalsUnavailable("proposals index unavailable (MySQL) — "
+                                   "fix: check MySQL connectivity (docker "
+                                   "logs skill-runner)")
     limit = max(1, min(int(limit), 200))
     sql = (
         f"SELECT slug, title, evidence, target_files, status, created_at, "
@@ -320,7 +326,9 @@ def get(slug: str) -> Optional[Dict[str, Any]]:
     """
     _maybe_reprobe()
     if not _DB_AVAILABLE:
-        raise ProposalsUnavailable("proposals index unavailable (MySQL)")
+        raise ProposalsUnavailable("proposals index unavailable (MySQL) — "
+                                   "fix: check MySQL connectivity (docker "
+                                   "logs skill-runner)")
     if not SLUG_RE.match(slug or ""):
         return None
     with _DB_LOCK:
@@ -355,7 +363,9 @@ def transition(slug: str, new_status: str) -> Optional[Dict[str, Any]]:
     if new_status not in STATUSES:
         return None
     if not _DB_AVAILABLE:
-        raise ProposalsUnavailable("proposals index unavailable (MySQL)")
+        raise ProposalsUnavailable("proposals index unavailable (MySQL) — "
+                                   "fix: check MySQL connectivity (docker "
+                                   "logs skill-runner)")
     row = get(slug)
     if row is None:
         return None
@@ -430,7 +440,8 @@ def refresh_counts() -> Dict[str, int]:
             if status in counts:
                 counts[status] = int(n)
     except Exception as exc:  # noqa: BLE001 - metrics must never raise
-        logger.warning("proposals.refresh_counts failed: %s", exc)
+        logger.warning("proposals.refresh_counts failed: %s — fix: check "
+                       "the proposals table is reachable", exc)
         with _gauge_lock:
             return {s: int(v) for s, v in _gauge.items()}
     _set_gauge(counts)

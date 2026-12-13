@@ -122,7 +122,8 @@ def main() -> int:
         return 2
 
     if args.exp is not None and args.exp_days is not None:
-        print("error: use only one of --exp / --exp-days", file=sys.stderr)
+        print("error: use only one of --exp / --exp-days — fix: pass exactly "
+              "one expiry flag", file=sys.stderr)
         return 2
     exp = args.exp
     if args.exp_days is not None:

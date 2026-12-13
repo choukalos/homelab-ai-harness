@@ -269,5 +269,7 @@ def enforce_hits(hits: List[Dict], user_id: str,
             out.append(h)
         return out
     except Exception:  # noqa: BLE001 - enforcement must fail CLOSED
-        logger.warning("consent.enforce_hits failed — failing closed", exc_info=True)
+        logger.warning("consent.enforce_hits failed — failing closed — fix: "
+                       "check the consent store is reachable (traceback "
+                       "above)", exc_info=True)
         return []

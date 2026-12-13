@@ -57,7 +57,7 @@ die_api() {
     echo "$body" | json
     return 0
   fi
-  echo "ERROR (HTTP $code): $body" >&2
+  echo "ERROR (HTTP $code): $body — fix: the response body above carries the runner's error detail; for 5xx check docker logs skill-runner --tail 50" >&2
   exit 2
 }
 

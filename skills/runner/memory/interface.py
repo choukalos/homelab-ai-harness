@@ -399,7 +399,8 @@ def _search_scopes(
         try:
             raw = fut.result(timeout=remaining)
         except Exception as e:  # noqa: BLE001 - degrade
-            logger.warning("memory search (%s, query %d) failed: %s",
+            logger.warning("memory search (%s, query %d) failed: %s — fix: "
+                           "check Qdrant/DB reachability (docker logs skill-runner)",
                            scope_name, qi, e)
             degraded = True
             if not reason:
@@ -679,6 +680,36 @@ def search_memory(
     return result
 
 
+def _tierlog_record(user_id: str, ids: List[Any], source: Optional[str],
+                    agent_id: Optional[str], scope: str, operation: str,
+                    extra_evidence: Optional[List[str]] = None,
+                    shared: bool = False) -> None:
+    """P1-4 uniform tier log for one memory write (best-effort, never fatal).
+
+    Tier: household/shared writes are Tier-C operations (explicit human
+    statements — the human IS the approval; logged for audit); personal
+    writes are Tier A (automatic: reversible, own-data, provenance-
+    carrying). Evidence = the new memory ids + any caller-supplied refs
+    (e.g. the harness_reflection evidence_refs behind a supersedure).
+    """
+    try:
+        from . import tierlog as _tierlog
+        ev = [f"memory:{i}" for i in (ids or []) if str(i or "").strip()]
+        ev += [str(e) for e in (extra_evidence or []) if str(e or "").strip()]
+        _tierlog.record(
+            user_id, _tierlog.SURFACE_MEMORY, operation,
+            tier=_tierlog.TIER_C if shared else _tierlog.TIER_A,
+            evidence=ev[:_tierlog.MAX_EVIDENCE],
+            revert=("review + correct/delete: weekly memory_review digest "
+                    "(ids listed)"),
+            source=source or "", agent=agent_id or "", scope=scope or "",
+        )
+    except Exception as exc:  # noqa: BLE001 - audit log never breaks writes
+        logger.warning("tier log record failed (non-fatal): %s — fix: "
+                       "non-fatal; check the tierlog table/DB is reachable",
+                       exc)
+
+
 def learn_from_turn(
     user_id: str,
     messages: List[dict],
@@ -692,6 +723,7 @@ def learn_from_turn(
     household: bool = False,
     space: Optional[str] = None,
     audience: Optional[str] = None,
+    tier_evidence: Optional[List[str]] = None,
 ) -> List[str]:
     """Extract + store durable facts from a conversation turn.
 
@@ -723,6 +755,11 @@ def learn_from_turn(
     filtering: ``family`` (default) | ``guest`` | ``all``. An invalid
     value REFUSES the write (a mis-tagged guest fact leaking to family
     sessions is worse than a lost write).
+
+    ``tier_evidence`` (P1-4 autonomy ladder) carries the caller's evidence
+    refs (e.g. harness_reflection's ``evidence_refs`` behind a supersedure)
+    into the uniform Tier A/B audit log (``memory/tierlog.py``). Ids/refs
+    only — never fact text.
 
     Write-time dedupe/supersede (harness_reflection only): for
     ``source="harness_reflection"`` deterministic single-fact writes
@@ -846,6 +883,12 @@ def learn_from_turn(
                 # M1 record sync: the refreshed entry is re-confirmed.
                 if cfg.records_enabled:
                     _records.touch(str(hit["id"]))
+                # P1-4: a dedupe refresh IS an automatic write (the stored
+                # memory changed) — tier-log it with the refreshed id.
+                _tierlog_record(user_id, [str(hit["id"])], source, agent_id,
+                                str(metadata.get("scope") or ""),
+                                "dedupe_refresh", extra_evidence=tier_evidence,
+                                shared=bool(target_space))
                 return [str(hit["id"])]
             logger.warning(
                 "learn_from_turn dedupe refresh failed for %s (%s) — "
@@ -899,17 +942,26 @@ def learn_from_turn(
                     mid, write_scope, ftext,
                     metadata=metadata, infer=infer, run_id=run_id,
                 )
+        # P1-4: automatic write logged with evidence (uniform tier sink).
+        _tierlog_record(user_id, [str(i) for i in (ids or [])], source,
+                        agent_id, str(metadata.get("scope") or ""),
+                        "reflection_write" if source == "harness_reflection"
+                        else "fact_write",
+                        extra_evidence=tier_evidence,
+                        shared=bool(target_space))
         if cfg.debug_logging:
             logger.debug("learn_from_turn stored %d fact(s) for %s: %s",
                          len(ids), user_id, ids)
         return ids
     except MemoryTimeout as e:
-        logger.warning("learn_from_turn timed out for %s: %s", user_id, e)
+        logger.warning("learn_from_turn timed out for %s: %s — fix: check "
+                       "DB load / cfg.writeback_timeout_s", user_id, e)
         _metrics.get_metrics().record_writeback("timeout", time.monotonic() - t0, 0)
         _metrics.get_metrics().record_error("writeback")
         return []
     except Exception as e:  # noqa: BLE001 - degrade
-        logger.warning("learn_from_turn failed for %s: %s", user_id, e)
+        logger.warning("learn_from_turn failed for %s: %s — fix: check the "
+                       "memory DB logs (docker logs skill-runner)", user_id, e)
         _metrics.get_metrics().record_writeback("error", time.monotonic() - t0, 0)
         _metrics.get_metrics().record_error("writeback")
         return []
@@ -951,43 +1003,51 @@ def write_dreamer_fact(
     text = (text or "").strip()
     meta = dict(metadata or {})
     if not text:
-        logger.warning("write_dreamer_fact refused for %s: empty text", user_id)
+        logger.warning("write_dreamer_fact refused for %s: empty text — "
+                       "fix: pass non-empty text", user_id)
         return []
     if not _synth.is_family_key(user_id):
         logger.warning(
             "write_dreamer_fact refused for %s: not a family key "
-            "(agent/service keys excluded; guests deferred to M6)", user_id)
+            "(agent/service keys excluded; guests deferred to M6) — fix: "
+            "call with a family member key", user_id)
         return []
     if not _valid_user(user_id):
         return []
     if _policy.is_secret_like(text):
-        logger.warning("write_dreamer_fact refused for %s: secret-like text",
+        logger.warning("write_dreamer_fact refused for %s: secret-like text "
+                       "— fix: redact the secret before writing",
                        user_id)
         return []
     if _synth.looks_quoted(text):
         logger.warning("write_dreamer_fact refused for %s: quoted-text "
                        "rejection (never write quoted text as a user "
+                       "statement — fix: write the fact as a direct user "
                        "statement)", user_id)
         return []
     if _synth.looks_hypothetical(text):
         logger.warning("write_dreamer_fact refused for %s: hypothetical "
-                       "rejection (hypotheticals never become facts)", user_id)
+                       "rejection (hypotheticals never become facts) — fix: "
+                       "write observed facts", user_id)
         return []
     if _synth.is_assistant_source(meta):
         logger.warning("write_dreamer_fact refused for %s: assistant/tool-"
-                       "derived source rejected", user_id)
+                       "derived source rejected — fix: write user-sourced "
+                       "facts only", user_id)
         return []
     evidence = [str(e) for e in (meta.get("evidence_refs") or []) if str(e)]
     if not evidence:
         logger.warning("write_dreamer_fact refused for %s: no evidence_refs "
-                       "(every dreamer write carries evidence)", user_id)
+                       "(every dreamer write carries evidence) — fix: "
+                       "include evidence_refs in metadata", user_id)
         return []
     # TOMBSTONE RESPECT — fail-closed (records.is_tombstoned returns True
     # when the index is unreachable: a forgotten fact is never
     # resurrected by the dreamer, even in degraded mode).
     if _records.is_tombstoned(text):
         logger.warning("write_dreamer_fact refused for %s: text matches a "
-                       "tombstone (never resurrect a forgotten fact)", user_id)
+                       "tombstone (never resurrect a forgotten fact) — fix: "
+                       "choose different text", user_id)
         return []
 
     client = _get_client()
@@ -1019,11 +1079,14 @@ def write_dreamer_fact(
     try:
         res = client._with_timeout(_add_op, timeout_s=cfg.writeback_timeout_s)
     except MemoryTimeout as e:
-        logger.warning("write_dreamer_fact timed out for %s: %s", user_id, e)
+        logger.warning("write_dreamer_fact timed out for %s: %s — fix: "
+                       "check DB load / cfg.writeback_timeout_s", user_id, e)
         _metrics.get_metrics().record_error("writeback")
         return []
     except Exception as e:  # noqa: BLE001 - degrade
-        logger.warning("write_dreamer_fact failed for %s: %s", user_id, e)
+        logger.warning("write_dreamer_fact failed for %s: %s — fix: check "
+                       "the memory DB logs (docker logs skill-runner)",
+                       user_id, e)
         _metrics.get_metrics().record_error("writeback")
         return []
     ids = _extract_ids(res)
@@ -1046,6 +1109,31 @@ def write_dreamer_fact(
                 "importance": write_meta.get("importance"),
                 "evidence_refs": evidence,
             })
+    # P1-4: the dreamer's writes are Tier A/B per the ladder (the caller's
+    # metadata "tier" key — synthesis.py marks inferred-preference writes B;
+    # episodic/project summaries default to A). Evidence = the stored ids
+    # plus the mandatory evidence_refs the writer had to supply.
+    try:
+        from . import tierlog as _tierlog
+        kind = str(write_meta.get("kind") or "")
+        tier = str(meta.get("tier") or "A").strip().upper()
+        if tier not in _tierlog.TIERS:
+            tier = _tierlog.TIER_A
+        ev = [f"memory:{i}" for i in ids] + [str(e) for e in evidence]
+        _tierlog.record(
+            user_id, _tierlog.SURFACE_MEMORY,
+            f"dreamer_{kind}" if kind else "dreamer_write",
+            tier=tier, evidence=ev[:_tierlog.MAX_EVIDENCE],
+            revert=("review + correct/delete: weekly memory_review digest "
+                    "(ids listed)"),
+            source=str(write_meta.get("source") or "dreamer_synthesis"),
+            agent="memory_dreamer",
+            scope=str(write_meta.get("scope") or ""),
+        )
+    except Exception as exc:  # noqa: BLE001 - audit log never breaks writes
+        logger.warning("tier log record failed (non-fatal): %s — fix: "
+                       "non-fatal; check the tierlog table/DB is reachable",
+                       exc)
     if cfg.debug_logging:
         logger.info("write_dreamer_fact stored %d fact(s) for %s: %s",
                     len(ids), user_id, ids)
@@ -1120,7 +1208,8 @@ def forget_matching(
             )
         return deleted
     except Exception as e:  # noqa: BLE001 - degrade
-        logger.warning("forget_matching failed for %s: %s", user_id, e)
+        logger.warning("forget_matching failed for %s: %s — fix: check the "
+                       "memory DB logs (docker logs skill-runner)", user_id, e)
         return []
 
 
@@ -1173,7 +1262,8 @@ def list_memories(user_id: str, limit: int = 20) -> List[dict]:
                 seen_ids.add(nh["id"])
                 hits.append(nh)
         except (MemoryTimeout, Exception) as e:  # noqa: BLE001 - degrade
-            logger.warning("list_memories (%s) failed for %s: %s", label, user_id, e)
+            logger.warning("list_memories (%s) failed for %s: %s — fix: "
+                           "check the memory DB is up", label, user_id, e)
 
     # Standing-consent enforcement (TODO 2): same fail-closed filter as
     # search_memory — medical/household content is withheld unless its
@@ -1211,7 +1301,8 @@ def fetch_memory(memory_id: str) -> Optional[Dict[str, Any]]:
     try:
         raw = client._with_timeout(_get_op, timeout_s=cfg.admin_timeout_s)
     except Exception as e:  # noqa: BLE001 - degrade, never fatal
-        logger.warning("fetch_memory failed for %s: %s", memory_id, e)
+        logger.warning("fetch_memory failed for %s: %s — fix: check the "
+                       "memory DB is up (docker logs skill-runner)", memory_id, e)
         _metrics.get_metrics().record_error("fetch")
         return None
     if isinstance(raw, list):
@@ -1250,7 +1341,8 @@ def update_memory(memory_id: str, text: str) -> bool:
             _records.touch(str(memory_id))
         return True
     except (MemoryTimeout, Exception) as e:  # noqa: BLE001 - degrade
-        logger.warning("update_memory failed for %s: %s", memory_id, e)
+        logger.warning("update_memory failed for %s: %s — fix: check the "
+                       "memory DB is up (docker logs skill-runner)", memory_id, e)
         _metrics.get_metrics().record_error("update")
         return False
 
@@ -1281,7 +1373,8 @@ def delete_memory(memory_id: str, text: Optional[str] = None) -> bool:
             _records.mark_deleted(str(memory_id), text=text)
         return True
     except (MemoryTimeout, Exception) as e:  # noqa: BLE001 - degrade
-        logger.warning("delete_memory failed for %s: %s", memory_id, e)
+        logger.warning("delete_memory failed for %s: %s — fix: check the "
+                       "memory DB is up (docker logs skill-runner)", memory_id, e)
         _metrics.get_metrics().record_error("delete")
         return False
 
@@ -1325,7 +1418,9 @@ def delete_user_memories(user_id: str) -> int:
             _records.mark_user_deleted(user_id)
         return count
     except (MemoryTimeout, Exception) as e:  # noqa: BLE001 - degrade
-        logger.warning("delete_user_memories failed for %s: %s", user_id, e)
+        logger.warning("delete_user_memories failed for %s: %s — fix: check "
+                       "the memory DB is up (docker logs skill-runner)",
+                       user_id, e)
         _metrics.get_metrics().record_error("delete_user")
         return 0
 
@@ -1357,17 +1452,21 @@ def warmup() -> bool:
             _records.init_db()
         return True
     except Exception as e:  # noqa: BLE001 - warmup must never raise
-        logger.warning("memory warmup failed (non-fatal): %s", e)
+        logger.warning("memory warmup failed (non-fatal): %s — fix: "
+                       "non-fatal; check DB reachability", e)
         return False
 
 
-def _profile_layer(user_id: str, cfg: MemoryConfig, token_budget: int) -> str:
+def _profile_layer(user_id: str, cfg: MemoryConfig, token_budget: int,
+                   query: str = "") -> str:
     """M5 layer 1 — the always-on profile block (consent-gated).
 
     Personal-enrolled family keys only (standing consent: personal keys
     auto-sync; ``consent.personal_enrolled``). service/unknown/household
     and guest principals never get a profile layer. Missing/corrupt/empty
-    profile degrades to "" (non-fatal — chat never breaks).
+    profile degrades to "" (non-fatal — chat never breaks). ``query``
+    filters the P1-1 steering block to the rules the gate fires for the
+    request (scope discipline); empty query lists all steer rules.
     """
     if not user_id or user_id in ("service", "unknown", "household"):
         return ""
@@ -1378,11 +1477,14 @@ def _profile_layer(user_id: str, cfg: MemoryConfig, token_budget: int) -> str:
             return ""
         from . import profile as _profile  # lazy: keep import light
         doc = _profile.load_profile(user_id)
-        if not (doc.get("bullets")):
+        if not (doc.get("bullets") or doc.get("core")):
             return ""
-        return _profile.render_injectable(doc, token_budget)
+        return _profile.render_injectable(doc, token_budget,
+                                          query=query or None)
     except Exception as exc:  # noqa: BLE001 - profile layer never breaks chat
-        logger.warning("profile layer unavailable for %s: %s", user_id, exc)
+        logger.warning("profile layer unavailable for %s: %s — fix: check "
+                       "the memory DB is up (docker logs skill-runner)",
+                       user_id, exc)
         return ""
 
 
@@ -1408,7 +1510,9 @@ def _project_layer(user_id: str, query: str, token_budget: int,
         return _projects.latest_summary(user_id, query=query,
                                         token_budget=token_budget)
     except Exception as exc:  # noqa: BLE001 - project layer never breaks chat
-        logger.warning("project layer unavailable for %s: %s", user_id, exc)
+        logger.warning("project layer unavailable for %s: %s — fix: check "
+                       "the memory DB is up (docker logs skill-runner)",
+                       user_id, exc)
         return ""
 
 
@@ -1438,7 +1542,7 @@ def render_context(user_id: str, query: str,
     budget = max(200, min(budget, 8000))  # sanity clamp (hint is untrusted)
 
     profile_budget, project_budget = _context.allocate_layer_budgets(budget, cfg)
-    profile_text = _profile_layer(user_id, cfg, profile_budget)
+    profile_text = _profile_layer(user_id, cfg, profile_budget, query=query)
     project_text = _project_layer(user_id, query, project_budget, cfg)
 
     hits = search_memory(user_id, query)

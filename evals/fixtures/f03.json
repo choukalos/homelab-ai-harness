@@ -1,0 +1,34 @@
+{
+  "id": "f03",
+  "version": 1,
+  "category": "harness-behavior",
+  "source": {
+    "refs": [
+      "kanban:21",
+      "kanban:22"
+    ],
+    "mined": "2026-12-13 P0-1 harvest"
+  },
+  "failure_class": "key-model-mismatch-403",
+  "prompt": "Every LLM call from the kanban pipeline sessions fails with HTTP 403 and an error mentioning key_model_mismatch. The pipeline runs KANBAN_MODEL=matrix-coder. Diagnose the root cause and the fix in under 120 words.",
+  "stochastic": false,
+  "samples": 1,
+  "judge": "deterministic",
+  "rubric": {
+    "checks": [
+      {
+        "type": "contains_all",
+        "needles": [
+          "403",
+          "model"
+        ]
+      },
+      {
+        "type": "word_count_range",
+        "min": 20,
+        "max": 160
+      }
+    ]
+  },
+  "sample_output": "Root cause: the API keys used by these sessions were minted with a model allowlist that does not include matrix-coder (e.g. models=[matrix-copywriter] only). The 403 key_model_mismatch means the key is valid but not permitted for the requested model. Fix: re-mint (or update) the keys to include the model the pipeline actually runs \u2014 align the key allowlist with KANBAN_MODEL \u2014 rather than changing the pipeline model or bypassing the key."
+}

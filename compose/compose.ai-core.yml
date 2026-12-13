@@ -77,6 +77,27 @@ services:
       # 12-12: "only run so many concurrent connections"); the G11 queue
       # (bounded worker + idle-time processing) is the planned later phase.
       - MEMORY_CAPTURE_MAX_INFLIGHT=${MEMORY_CAPTURE_MAX_INFLIGHT:-2}
+      # P2-1 gateway telemetry (harness_todo P2-1): litellm callback that
+      # reports EXECUTION EVENTS (model-usage telemetry, tool-call
+      # success/failure, guard/error class names) to skill-runner
+      # POST /api/traces/telemetry -> telemetry.jsonl. Same infra as the
+      # M6 capture callback, different payload: counts/latency/models/
+      # identities — NEVER conversation text. INERT until ALL of:
+      # (1) this compose change is applied (recreate — mount before
+      # config reference, the 2026-12-04 incident class), (2) the
+      # callbacks entry is added via the proposed-config runbook
+      # (scripts/litellm-config-apply.sh), (3) TELEMETRY_ENABLED=true.
+      # Fail-open for chat: telemetry failures log a WARNING and never
+      # affect the response. Env var NAMES only — no values here.
+      - TELEMETRY_ENABLED=${TELEMETRY_ENABLED:-false}
+      - TELEMETRY_SERVICE_URL=${TELEMETRY_SERVICE_URL:-http://skill-runner:8091}
+      # Optional scoping (all default-empty = permissive within the
+      # exclusion rules; names only, never secrets):
+      - TELEMETRY_MODELS=${TELEMETRY_MODELS:-}
+      - TELEMETRY_EXCLUDE_MODELS=${TELEMETRY_EXCLUDE_MODELS:-}
+      - TELEMETRY_IDENTITIES=${TELEMETRY_IDENTITIES:-}
+      - TELEMETRY_SKIP_IDENTITIES=${TELEMETRY_SKIP_IDENTITIES:-service,unknown}
+      - TELEMETRY_MAX_INFLIGHT=${TELEMETRY_MAX_INFLIGHT:-4}
     networks:
       - ai-net
     ports:
@@ -98,6 +119,12 @@ services:
       # ask only).
       - ../litellm/homelab_memory_inject.py:/app/homelab_memory_inject.py:ro
       - ../litellm/homelab_memory_capture.py:/app/homelab_memory_capture.py:ro
+      # P2-1 telemetry callback module (staged inert 2026-12-13): the
+      # config callbacks entry homelab_telemetry.telemetry resolves
+      # against the config dir (/app) — same mount-before-reference rule
+      # as the modules above (2026-12-04 incident class). Lands at the
+      # next batched recreate (Chuck's explicit-ask rule).
+      - ../litellm/homelab_telemetry.py:/app/homelab_telemetry.py:ro
       - /home/chuck/data/litellm:/app/data
       - ../mcp:/home/chuck/homelab/mcp
     extra_hosts:

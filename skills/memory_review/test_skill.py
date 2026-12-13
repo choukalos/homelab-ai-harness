@@ -146,8 +146,88 @@ def main():
                   str(entries))
             check("_profile_entries: missing user -> []",
                   skill._profile_entries("nobody", 7, now) == [])
+            # P1-1: core-layer ops (core_draft/core_approve) are part of
+            # the profile change surface (Tier B flagging + sign-offs).
+            doc2 = json.loads((pdir / "chuck.json").read_text())
+            doc2["history"] += [
+                {"at": (now - timedelta(hours=2)).isoformat(),
+                 "op": "core_draft", "field": "core:communication",
+                 "before": None, "after": {"status": "draft"}},
+                {"at": (now - timedelta(hours=1)).isoformat(),
+                 "op": "core_approve", "field": "core:identity",
+                 "before": {"status": "draft"},
+                 "after": {"status": "approved"}},
+            ]
+            (pdir / "chuck.json").write_text(json.dumps(doc2))
+            entries2 = skill._profile_entries("chuck", 7, now)
+            check("_profile_entries: core ops included",
+                  [e["field"] for e in entries2 if e["op"].startswith("core")]
+                  == ["core:communication", "core:identity"], str(entries2))
+            core_lines = skill._profile_section_lines("chuck", entries2)
+            core_txt = "\n".join(core_lines)
+            check("core draft rendered as Tier B flag",
+                  "core:communication" in core_txt
+                  and "re-drafted" in core_txt)
+            check("core approval rendered as sign-off",
+                  "core:identity" in core_txt
+                  and "APPROVED" in core_txt)
         finally:
             os.environ.pop("MEMORY_PROFILE_DIR", None)
+
+    # ── P1-1: profile decay flags (90d, flag-only) ────────────────
+    with tempfile.TemporaryDirectory() as tmp:
+        pdir = Path(tmp)
+        stale_ts = (now - timedelta(days=91)).isoformat()
+        doc = {
+            "user_id": "chuck", "version": 1, "updated_at": None,
+            "bullets": {
+                "old-preference": {
+                    "field": "old-preference", "section": "general",
+                    "text": "a preference nobody touched in 91 days",
+                    "kind": "preference", "scope": "personal",
+                    "created_at": stale_ts, "updated_at": stale_ts,
+                },
+                "fresh-preference": {
+                    "field": "fresh-preference", "section": "general",
+                    "text": "a fresh preference",
+                    "kind": "preference", "scope": "personal",
+                    "created_at": fresh, "updated_at": fresh,
+                },
+            },
+            "core": {}, "history": [],
+        }
+        (pdir / "chuck.json").write_text(json.dumps(doc))
+        decay = skill._profile_decay_result("chuck", now,
+                                            profile_dir=pdir)
+        flagged = decay.get("flagged") or []
+        check("decay: 91d bullet flagged",
+              any(f["field"] == "old-preference" for f in flagged),
+              str(flagged))
+        check("decay: fresh bullet not flagged",
+              not any(f["field"] == "fresh-preference" for f in flagged))
+        check("decay: default window 90d", decay.get("days") == 90)
+        check("decay: flag-only note",
+              "flag-only" in str(decay.get("note", "")))
+        dl = skill._profile_decay_lines("chuck", decay)
+        dl_txt = "\n".join(dl)
+        check("decay section header + count",
+              "## Profile decay flags (1)" in dl_txt)
+        check("decay section shows field + age + reason",
+              "old-preference" in dl_txt and "91d" in dl_txt
+              and "untouched" in dl_txt)
+        check("decay section: nothing-deleted footer",
+              "nothing was deleted" in dl_txt)
+        empty_dl = skill._profile_decay_lines(
+            "chuck", skill._profile_decay_result("nobody", now,
+                                                 profile_dir=pdir))
+        check("decay: no flags -> none note",
+              "_none" in "\n".join(empty_dl))
+        full_md = skill.render_digest("chuck", hits, 7, now, None, None,
+                                      decay)
+        check("digest integrates the decay section",
+              "## Profile decay flags (1)" in full_md
+              and full_md.index("## Profile decay flags")
+              > full_md.index("## Household"))
 
     # ── M4: _classify_records bucketing (pure, no MySQL) ──────────
     def _rec(mid, **kw):
@@ -289,6 +369,61 @@ def main():
           "Record layer unavailable" in degraded
           and "session index unavailable" in degraded
           and "_degraded: record layer: MySQL down_" in degraded)
+
+    # ── P1-4: Tier A/B auto-write log section (uniform tier sink) ──
+    tl_lines = ["## Tier A/B auto-write log (1 in window) — P1-4", "",
+                "- **[A]** memory · fact_write (2026-10-21) — evidence: "
+                "memory:m1 — revert: `digest review`"]
+    tl_md = skill.render_digest("chuck", hits, 7, now, None, None, None,
+                                tl_lines)
+    check("digest integrates the tier-log section",
+          "## Tier A/B auto-write log (1 in window)" in tl_md
+          and tl_md.index("## Tier A/B auto-write log")
+          < tl_md.index("## How to correct or delete"))
+    check("tier-log section optional (None -> absent)",
+          "## Tier A/B auto-write log"
+          not in skill.render_digest("chuck", hits, 7, now))
+
+    # Real-sink integration: record via memory.tierlog, render via skill.
+    import memory as memory_pkg
+    from memory import tierlog as real_tierlog
+    with tempfile.TemporaryDirectory() as tmp:
+        saved_tl = os.environ.get("MEMORY_TIER_LOG")
+        os.environ["MEMORY_TIER_LOG"] = os.path.join(tmp, "tier.jsonl")
+        try:
+            now2 = datetime(2026, 10, 21, 18, 0, tzinfo=timezone.utc)
+            real_tierlog.record("chuck", "memory", "fact_write", tier="A",
+                                evidence=["memory:m1"],
+                                revert="digest review", now=now2)
+            real_tierlog.record("dylan", "memory", "fact_write", now=now2)
+            lines = skill._tierlog_lines("chuck", 7, now2)
+            txt = "\n".join(lines)
+            check("tier-log: real sink entry rendered",
+                  "fact_write" in txt and "memory:m1" in txt, txt[:160])
+            check("tier-log: other user excluded", "dylan" not in txt)
+            check("tier-log: header with window count",
+                  "## Tier A/B auto-write log (1 in window)" in txt)
+            # Degradation: a broken sink renders a visible note (the
+            # section must never silently vanish).
+            class _Boom:
+                def render_digest_lines(self, *a, **k):
+                    raise RuntimeError("sink broken")
+            real_mod = memory_pkg.tierlog
+            memory_pkg.tierlog = _Boom()
+            try:
+                deg = skill._tierlog_lines("chuck", 7, now2)
+                check("tier-log: broken sink degrades to visible note",
+                      any("unavailable" in ln for ln in deg), str(deg))
+            finally:
+                memory_pkg.tierlog = real_mod
+            empty = skill._tierlog_lines("nobody", 7, now2)
+            check("tier-log: empty window renders explicit _none_",
+                  any("_none" in ln for ln in empty), str(empty[:2]))
+        finally:
+            if saved_tl is None:
+                os.environ.pop("MEMORY_TIER_LOG", None)
+            else:
+                os.environ["MEMORY_TIER_LOG"] = saved_tl
 
     # ── M4: _write_pointer ────────────────────────────────────────
     with tempfile.TemporaryDirectory() as tmp:

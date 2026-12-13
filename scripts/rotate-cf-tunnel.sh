@@ -10,7 +10,7 @@ set -euo pipefail
 
 ENV_FILE="${ENV_FILE:-/home/chuck/homelab/.env}"
 if [ ! -f "$ENV_FILE" ]; then
-    echo "ERROR: $ENV_FILE not found" >&2
+    echo "ERROR: $ENV_FILE not found — fix: point ENV_FILE at an existing env file or create it" >&2
     exit 1
 fi
 
@@ -30,14 +30,14 @@ if [ -z "${CF_API_TOKEN:-}" ]; then
 fi
 if [ -z "${CF_API_TOKEN:-}" ]; then
     {
-        echo "ERROR: CF_API_TOKEN is not set (blank or missing)."
+        echo "ERROR: CF_API_TOKEN is not set (blank or missing). — fix: export CF_API_TOKEN='<token>' before running (usage below)"
         echo
         echo "Usage:"
         echo "  CF_API_TOKEN='<your CF API token>' $0"
         echo
         echo "The token is intentionally NOT stored in $ENV_FILE (2026-09-23) —"
         echo "keep it in your secure notes and pass it via the environment so the"
-        echo "live value never touches disk. It must have 'Cloudflare Tunnel: Edit'"
+        echo "live value never touches disk. It must have 'Cloudflare Tunnel: Edit'" # self-heal-ok (usage text; the fix is in the usage block below)
         echo "permission at account level."
         echo
         echo "CF_ACCOUNT_ID / CF_TUNNEL_ID are read from $ENV_FILE automatically."

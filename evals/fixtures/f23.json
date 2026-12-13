@@ -1,0 +1,40 @@
+{
+  "id": "f23",
+  "version": 1,
+  "category": "presentation",
+  "source": {
+    "refs": [
+      "skills:presentation_build"
+    ],
+    "mined": "2026-12-13 P0-1 harvest"
+  },
+  "failure_class": "outline-json-contract",
+  "prompt": "Return STRICT JSON outlining a 6-slide presentation on 'LiteLLM for homelab routing'. Keys: title (string), slides (array of exactly 6 objects, each with heading and bullets).",
+  "stochastic": false,
+  "samples": 1,
+  "judge": "deterministic",
+  "rubric": {
+    "checks": [
+      {
+        "type": "json_valid"
+      },
+      {
+        "type": "json_has_keys",
+        "keys": [
+          "title",
+          "slides",
+          "heading",
+          "bullets"
+        ]
+      },
+      {
+        "type": "regex_any",
+        "patterns": [
+          "litellm",
+          "routing"
+        ]
+      }
+    ]
+  },
+  "sample_output": "{\"title\": \"LiteLLM for Homelab Routing\", \"slides\": [{\"heading\": \"Why a proxy\", \"bullets\": [\"one endpoint, many models\"]},{\"heading\": \"Key + identity model\", \"bullets\": [\"per-client keys\"]},{\"heading\": \"Model aliases\", \"bullets\": [\"stable names, swappable backends\"]},{\"heading\": \"Guardrails\", \"bullets\": [\"callbacks at the edge\"]},{\"heading\": \"Fallbacks\", \"bullets\": [\"degradation without outage\"]},{\"heading\": \"Ops\", \"bullets\": [\"spend tracking, health checks\"]}]}"
+}

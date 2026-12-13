@@ -41,7 +41,7 @@ mkdir -p "$KEYWATCH_METRICS_DIR" "$KEYWATCH_STATE_DIR"
 
 SPEND_JSON="$(curl -sf -H "Authorization: Bearer ${LITELLM_MASTER_KEY}" \
   "${LITELLM_PROXY}/spend/keys")" || {
-  echo "key-spend-watch: FAILED to fetch /spend/keys from $LITELLM_PROXY" >&2
+  echo "key-spend-watch: FAILED to fetch /spend/keys from $LITELLM_PROXY — fix: check the litellm proxy is up (docker ps) and LITELLM_MASTER_KEY is valid" >&2
   {
     echo "# HELP litellm_key_spend_watch_healthy 1 if the spend watch ran successfully, 0 if it failed."
     echo "# TYPE litellm_key_spend_watch_healthy gauge"

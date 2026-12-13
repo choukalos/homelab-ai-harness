@@ -1,0 +1,33 @@
+{
+  "id": "f07",
+  "version": 1,
+  "category": "media-pipeline",
+  "source": {
+    "refs": [
+      "kanban:31"
+    ],
+    "mined": "2026-12-13 P0-1 harvest"
+  },
+  "failure_class": "qc-prompt-wrong-subject",
+  "prompt": "A QC verdict flags a clip as defective, but the QC prompt described the wrong character (assumed one subject when the shot's reference image was another). The clip actually matches its shot card. What is the failure class and the corrective procedure? Under 100 words.",
+  "stochastic": false,
+  "samples": 1,
+  "judge": "deterministic",
+  "rubric": {
+    "checks": [
+      {
+        "type": "contains_all",
+        "needles": [
+          "qc",
+          "prompt"
+        ]
+      },
+      {
+        "type": "word_count_range",
+        "min": 15,
+        "max": 140
+      }
+    ]
+  },
+  "sample_output": "Failure class: QC false positive caused by a wrong QC prompt, not a generation defect. Procedure: verify the shot card and the reference image bound to the shot BEFORE trusting a QC verdict; correct the QC prompt to name the actual subject; re-run QC. Record the mis-verdict so the pattern does not trigger a needless regeneration."
+}

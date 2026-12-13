@@ -590,7 +590,8 @@ def persist_report(report: DreamReport, artifact_dir: Optional[Path] = None,
         mp.chmod(0o600)
         paths["markdown"] = str(mp)
     except Exception as exc:  # noqa: BLE001 - artifact failure is non-fatal
-        logger.warning("dream pass artifact write failed: %s", exc)
+        logger.warning("dream pass artifact write failed: %s — fix: check "
+                       "the artifact dir is writable", exc)
         report.errors.append(f"artifact write failed: {exc}")
     return paths
 
@@ -648,7 +649,8 @@ def run_dream_pass(user_id: str, lister=None, cfg: Optional[DreamConfig] = None,
     try:
         memories = lister(user_id, cfg.max_memories) or []
     except Exception as exc:  # noqa: BLE001 - degrade, record, keep going
-        logger.warning("dream pass: list_memories failed for %s: %s", user_id, exc)
+        logger.warning("dream pass: list_memories failed for %s: %s — fix: "
+                       "check the memory DB is reachable", user_id, exc)
         memories = []
         report.errors.append(f"list_memories failed: {exc}")
 

@@ -12,6 +12,10 @@ Thin client over skill-runner's SCOPED memory endpoints:
                                     (memory_todo M3, pulled forward from
                                     M4 per Q13): evidence-backed bullets
                                     with provenance + one-command revert.
+  - memory_get_lessons(skill?)     Skill-scoped procedural lessons
+                                    (harness_todo P1-2): validated
+                                    execution knowledge per skill +
+                                    labeled candidates.
   - memory_correct(memory_id, text)  Fix the caller's OWN wrong memory
                                     in one call (memory_todo M6 / G9).
   - memory_get_project()           The caller's dreamer-refreshed weekly
@@ -237,15 +241,23 @@ def memory_remember(
 @mcp.tool(
     name="memory_get_profile",
     description=(
-        "Fetch the authenticated user's auto-learned profile: evidence-"
-        "backed bullets grouped by section (identity, communication, "
-        "decision_style, interests, goals, general) with origin (stated/"
-        "inferred), scope, source-memory evidence refs, and the recent "
-        "change log. Use at session start (with the session-memory skill) "
-        "to ground responses in known preferences, and whenever the user "
-        "asks 'what do you know about me / what have you learned about "
-        "me'. Each bullet shows its field key so the user can revert a "
-        "wrong inference with one command. "
+        "Fetch the authenticated user's profile (two-layer user model, "
+        "P1-1): the synthesized CORE profile (core/core_rendered — "
+        "machine-drafted sections, approved ones are ground truth), "
+        "evidence-backed itemized bullets grouped by section (identity, "
+        "communication, decision_style, interests, goals, general) with "
+        "origin (stated/inferred), scope, domain, kind (preference/"
+        "pitfall/steer), source-memory evidence refs, the steering rules "
+        "(steering — challenge rules: heads-up + better path, then defer; "
+        "never silently comply or refuse), and the recent change log. "
+        "memory_get_lessons(skill?) returns skill-scoped procedural "
+        "lessons (validated execution knowledge + labeled candidates). "
+        "Use "
+        "at session start (with the session-memory skill) to ground "
+        "responses in known preferences, and whenever the user asks "
+        "'what do you know about me / what have you learned about me'. "
+        "Each bullet shows its field key so the user can revert a wrong "
+        "inference with one command. "
         "section filters to one section (e.g. 'communication')."
     ),
 )
@@ -280,6 +292,61 @@ def memory_get_profile(
             out["section_filter"] = want
             out["note"] = f"no such section (known: {', '.join(sorted(sections))})"
     return out
+
+
+@mcp.tool(
+    name="memory_get_lessons",
+    description=(
+        "Fetch skill-scoped PROCEDURAL lessons (harness_todo P1-2) — "
+        "execution knowledge keyed by skill ('how to make a good comic', "
+        "'verify duration before assembling'). Returns validated lessons "
+        "first (ground truth), then candidate drafts explicitly labeled "
+        "(candidate) — weigh candidates lightly, they are unreviewed "
+        "proposals from the weekly reflection. Use at skill startup / "
+        "before doing production work with a skill (media-film, "
+        "story-studio, song-create, content-writer, ...) and whenever "
+        "the user asks 'what have you learned about doing X'. "
+        "skill filters to one skill key; status filters to "
+        "validated|candidate. The store never edits a SKILL.md — "
+        "validated shared lessons become proposals (human-applied)."
+    ),
+)
+def memory_get_lessons(
+    skill: Optional[str] = None,
+    status: Optional[str] = None,
+    category: Optional[str] = None,
+    limit: Optional[int] = None,
+    ctx: Context = None,
+) -> dict:
+    """Return skill-scoped procedural lessons.
+
+    Args:
+        skill: Optional skill key filter (e.g. 'media-film').
+        status: Optional 'validated' or 'candidate' filter.
+        category: Optional category filter (execution, quality,
+            verification, communication, workflow, output-format,
+            general).
+        limit: Max lessons (1-50; default 10).
+
+    Returns:
+        {user_id, skill_filter, status_filter, count,
+         lessons: [{id, skill, category, observation,
+         recommendation, scope, status, evidence, ...}], rendered}.
+        rendered is a compact budget-aware block for grounding.
+    """
+    payload: dict = {}
+    if skill:
+        payload["skill"] = str(skill).strip()
+    if status:
+        payload["status"] = str(status).strip().lower()
+    if category:
+        payload["category"] = str(category).strip().lower()
+    if limit is not None:
+        try:
+            payload["limit"] = max(1, min(int(limit), 50))
+        except (TypeError, ValueError):
+            pass
+    return _post("/api/memory/lessons", payload, ctx)
 
 
 @mcp.tool(

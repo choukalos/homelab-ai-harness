@@ -46,7 +46,8 @@ def record_run() -> None:
         with _lock:
             _runs_total += 1.0
     except Exception as exc:  # noqa: BLE001 - metrics must never fail a run
-        logger.warning("learning_metrics.record_run failed: %s", exc)
+        logger.warning("learning_metrics.record_run failed: %s — fix: check "
+                       "the learning metrics table is writable", exc)
 
 
 def record_maintenance(kind: str, amount: int = 1) -> None:
@@ -57,7 +58,9 @@ def record_maintenance(kind: str, amount: int = 1) -> None:
         with _lock:
             _maintenance_total[kind] += float(amount)
     except Exception as exc:  # noqa: BLE001 - metrics must never fail a run
-        logger.warning("learning_metrics.record_maintenance failed: %s", exc)
+        logger.warning("learning_metrics.record_maintenance failed: %s — "
+                       "fix: check the learning metrics table is writable",
+                       exc)
 
 
 def exposition() -> str:

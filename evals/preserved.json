@@ -1,0 +1,34 @@
+{
+  "registry": "preserved-paths",
+  "registry_version": 1,
+  "purpose": "P0-2 removal-protection registry (Principle 2): every path listed here is production harness surface that is PRESERVED + versioned in git. Any deletion (or mass-edit) of a listed path requires golden-suite ablation evidence (docs/harness/ABLATION.md) + explicit human approval. Check: python3 evals/preservation.py verify",
+  "policy": "removal-protected (Principle 2): no capability deletion without golden-suite ablation evidence + explicit approval; prefer selective/dynamic context loading over deletion",
+  "preserved": [
+    {"path": "agents-skills/", "kind": "dir", "what": "pi/agent production skills + prompts (SKILL.md bodies, references, workflows, tools)", "provenance": "in git since skill creation; deployed read-only via /data/harness mount"},
+    {"path": "skills/", "kind": "dir", "what": "skill-runner production skills (skill.py + skill.yml + prompts/, e.g. memory_dreamer/prompts/, harness_reflection)", "provenance": "in git; container mounts the working tree (verified 2026-12-13: repo md5 == container md5 for harness_reflection/skill.py)"},
+    {"path": "litellm/config.yml", "kind": "file", "what": "live gateway config (model aliases, guardrails wiring)", "provenance": "in git; applied via scripts/litellm-config-apply.sh (pre-validation + backup + rollback)"},
+    {"path": "litellm/config.proposed.yml", "kind": "file", "what": "staged gateway config (inert until Chuck's batched activation)", "provenance": "in git"},
+    {"path": "litellm/homelab_guardrails.py", "kind": "file", "what": "gateway guardrail callback (proven integration path)", "provenance": "in git; live on litellm-proxy"},
+    {"path": "litellm/homelab_memory_inject.py", "kind": "file", "what": "P2-3 core: gateway profile/memory injection (M5, live)", "provenance": "in git; live"},
+    {"path": "litellm/homelab_memory_capture.py", "kind": "file", "what": "M6 conversation capture callback (live)", "provenance": "in git; live"},
+    {"path": "scheduler/schedules.json", "kind": "file", "what": "production job schedule (dreaming cadence, weekly reflection, reviews)", "provenance": "in git; mounted into skill-runner"},
+    {"path": "compose/", "kind": "dir", "what": "all compose stacks (core/ai-core/mcp/skill-runner/edge/...)", "provenance": "in git; recreates are Chuck's explicit-ask manual action"},
+    {"path": "mcp/servers/", "kind": "dir", "what": "MCP server sources (memory, knowledge, sessions, kanban, media, vision, ...)", "provenance": "in git"},
+    {"path": "scripts/", "kind": "dir", "what": "operational scripts (litellm-config-apply/rollback, memory-regression, backups)", "provenance": "in git"},
+    {"path": "cli/", "kind": "dir", "what": "operator CLIs (proposals.sh, memory-admin.sh, litellm-keys.sh, run-skill.sh)", "provenance": "in git"},
+    {"path": "evals/fixtures/", "kind": "dir", "what": "P0-1 golden suite frozen evals (never edit in place — version bump)", "provenance": "added 2026-12-13 (TODO 1)"},
+    {"path": "evals/baselines.json", "kind": "file", "what": "P0a artifact baselines registry", "provenance": "added 2026-12-13 (TODO 1)"},
+    {"path": "evals/pairs.json", "kind": "file", "what": "P0-2 artifact+workflow-config pairs registry", "provenance": "added 2026-12-13 (TODO 2)"},
+    {"path": "docs/harness/", "kind": "dir", "what": "eval protocol, ablation procedure, preservation inventory, state log", "provenance": "added 2026-12-13 (TODOs 1-2)"},
+    {"path": "proposals/", "kind": "dir", "what": "proposal lifecycle (propose-only; human transitions via cli/proposals.sh)", "provenance": "in git; lifecycle documented in proposals/README.md"},
+    {"path": "HARNESS_PRINCIPLES.md", "kind": "file", "what": "governing principles (Section 0 of harness_todo.md)", "provenance": "committed 2026-12-12"}
+  ],
+  "intentional_exclusions": [
+    {"path": "/home/chuck/data/user-model/", "why": "personal info NEVER in git (Chuck decision 2026-12-11, memory_todo §5 Q4 / harness_todo P1-1): private data dir, backup-covered. Profile files (chuck.md, chuck.json) live here by design."},
+    {"path": "/home/chuck/data/media/", "why": "artifact store (produced outputs); referenced by path+sha256 from evals/baselines.json + evals/pairs.json, not committed"},
+    {"path": ".env", "why": "secrets — env var NAMES only anywhere in the repo (constraint f)"},
+    {"path": "litellm/backups/", "why": "generated config backups (gitignored); rollback source, not source-of-truth"},
+    {"path": "mcp/servers/kanban/dist/", "why": "build output (gitignored); src/ is the source of truth"},
+    {"path": "skills/market_research_brief/references/*.crawls.json", "why": "transient 24h crawl cache (gitignored by design, .gitignore line 60)"}
+  ]
+}

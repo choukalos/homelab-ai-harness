@@ -1,0 +1,39 @@
+{
+  "id": "f20",
+  "version": 1,
+  "category": "harness-behavior",
+  "source": {
+    "refs": [
+      "kanban:31"
+    ],
+    "mined": "2026-12-13 P0-1 harvest"
+  },
+  "failure_class": "wrong-abi-shebang-node",
+  "prompt": "A native-module install picked the wrong prebuilt binary: the prebuild-install shebang is #!/usr/bin/env node, which resolved to the SYSTEM Node 22 instead of the project's Node 20, selecting a v127 (Node 22 ABI) build. State the diagnosis and the fix. Under 110 words.",
+  "stochastic": false,
+  "samples": 1,
+  "judge": "deterministic",
+  "rubric": {
+    "checks": [
+      {
+        "type": "contains_all",
+        "needles": [
+          "abi"
+        ]
+      },
+      {
+        "type": "regex_any",
+        "patterns": [
+          "node",
+          "shebang"
+        ]
+      },
+      {
+        "type": "word_count_range",
+        "min": 15,
+        "max": 150
+      }
+    ]
+  },
+  "sample_output": "Diagnosis: prebuild-install runs via #!/usr/bin/env node, so it used the system Node 22 and downloaded the Node-22-ABI prebuild while the runtime is Node 20 \u2014 the module loads the wrong ABI. Fixes: run the installer through the project's Node (nvm exec / explicit path / corepack pin) so the shebang resolves correctly, or build from source for the target ABI; pin the Node version for the workspace and verify the installed ABI matches after install."
+}

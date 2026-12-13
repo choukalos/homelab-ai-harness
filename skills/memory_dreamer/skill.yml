@@ -29,9 +29,20 @@ config:
   #     (origin=inferred, confidence 0.3-0.5 cap 0.9).
   #   C (nothing): harness/behavior changes — propose-only via proposals/,
   #     never applied here.
+  # P1-4 autonomy ladder (harness_todo): autonomy granted per OPERATION,
+  # not per topic (governing line: blast radius + reversibility).
+  # 2026-12-13 reconciliation: supersede_repair moved A->B (the ladder
+  # table places "contradiction resolution among existing memories" at
+  # Tier B — auto-applied but digest-flagged, veto/revertible);
+  # core_section_draft added to B ("regenerated DRAFT sections of the
+  # profile" is Tier B; drafts never overwrite approved sections without
+  # sign-off); profile_bullet_write added to A (Q13 auto-learn:
+  # reversible, own-data, provenance-carrying). Every A/B write lands in
+  # the uniform tier log (skills/runner/memory/tierlog.py), rendered by
+  # the weekly memory_review digest with evidence + a revert path.
   autonomy_tiers:
-    "A": [episodic_summary_write, dedupe_merge, confidence_decay, supersede_repair]
-    "B": [inferred_preference_write]
+    "A": [episodic_summary_write, dedupe_merge, confidence_decay, profile_bullet_write]
+    "B": [supersede_repair, inferred_preference_write, core_section_draft]
     "C": []
   prompts_dir: /app/skills/memory_dreamer/prompts
 tools: []

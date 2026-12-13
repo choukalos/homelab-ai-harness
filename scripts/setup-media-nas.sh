@@ -27,7 +27,7 @@ MARKER="# managed: media-nas (setup-media-nas.sh)"
 SUDOERS_FILE="/etc/sudoers.d/media-nas"
 SUDO_USER_NAME="${SUDO_USER:-chuck}"
 
-fail() { echo "ERROR: $*" >&2; exit 1; }
+fail() { echo "ERROR: $*" >&2; exit 1; } # self-heal-ok (message template; the fix rides in each fail-call's text)
 [[ $EUID -eq 0 ]] || fail "must run as root:  sudo $0"
 [[ -f "$CRED_FILE" ]] || fail "credentials file $CRED_FILE missing (username=/password=)"
 

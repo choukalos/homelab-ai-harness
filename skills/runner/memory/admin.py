@@ -69,7 +69,9 @@ def list_user(
                     seen.add(nh["id"])
                     hits.append(nh)
         except Exception as e:  # noqa: BLE001 - degrade per scope
-            logger.warning("admin list (%s) failed for %s: %s", label, user_id, e)
+            logger.warning("admin list (%s) failed for %s: %s — fix: check "
+                           "the memory DB is up (docker logs skill-runner)",
+                           label, user_id, e)
             degraded = True
             _metrics.get_metrics().record_error("admin_list")
 
@@ -136,7 +138,8 @@ def unwind_user(user_id: str) -> Dict[str, int]:
         _metrics.get_metrics().set_user_count(user_id, 0)
         result["mem0"] = count
     except Exception as e:  # noqa: BLE001 - degrade
-        logger.warning("admin unwind: mem0 failed for %s: %s", user_id, e)
+        logger.warning("admin unwind: mem0 failed for %s: %s — fix: check "
+                       "the mem0/Qdrant service is up", user_id, e)
         _metrics.get_metrics().record_error("delete_user")
 
     # 2. records-layer rows (tombstone; covers episodic summaries — they
@@ -146,8 +149,8 @@ def unwind_user(user_id: str) -> Dict[str, int]:
         if _records.available():
             result["records_tombstoned"] = _records.mark_user_deleted(user_id)
     except Exception as e:  # noqa: BLE001 - degrade
-        logger.warning("admin unwind: records tombstone failed for %s: %s",
-                       user_id, e)
+        logger.warning("admin unwind: records tombstone failed for %s: %s — "
+                       "fix: check the records DB is writable", user_id, e)
 
     # 3. profile files, if any (same uid-sanitization as the write path).
     try:
@@ -159,8 +162,8 @@ def unwind_user(user_id: str) -> Dict[str, int]:
             except FileNotFoundError:
                 pass
     except Exception as e:  # noqa: BLE001 - degrade
-        logger.warning("admin unwind: profile removal failed for %s: %s",
-                       user_id, e)
+        logger.warning("admin unwind: profile removal failed for %s: %s — "
+                       "fix: check the profile store is reachable", user_id, e)
 
     logger.info(
         "admin unwind %s: mem0=%d records_tombstoned=%d profile_files=%d",
@@ -244,8 +247,9 @@ def seed_space(
             client._with_timeout(_add_op, timeout_s=cfg.admin_timeout_s)
             stored += 1
         except Exception as e:  # noqa: BLE001 - degrade per fact
-            logger.warning("seed_space (%s) failed for fact %r: %s",
-                           space, fact["text"][:60], e)
+            logger.warning("seed_space (%s) failed for fact %r: %s — fix: "
+                           "check the space/DB is reachable", space,
+                           fact["text"][:60], e)
             _metrics.get_metrics().record_error("admin_seed")
     logger.info("seed_space: %d/%d fact(s) seeded into '%s' (audience=%s, seeded=%s)",
                 stored, len(normalized), space, audience, seeded)

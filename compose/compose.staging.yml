@@ -1,0 +1,120 @@
+# P3-3 (harness_todo.md): per-working-copy STAGING compose — "let the agent
+# run the app". Boots the skill-runner service from the WORKING TREE (code
+# mounted read-only over the baked image code) with mocked externals, so
+# qa-verify can boot services, drive them, read logs, and prove the fix
+# WITHOUT touching the production stack:
+#
+#   - separate compose project (ai-staging) + separate container name, so
+#     `docker compose -p ai-staging ...` can never touch the live
+#     skill-runner (project ai-skill-runner) or litellm (project ai-core);
+#   - localhost-only port (127.0.0.1:18091) — nothing is exposed to the LAN;
+#   - NO env_file, NO secret values (env var NAMES only; the one key is a
+#     documented non-secret placeholder default overridable via
+#     STAGING_SMOKE_KEY);
+#   - mocked externals: no litellm / MySQL / Qdrant / MCP services are
+#     declared — every consumer in main.py degrades gracefully when its
+#     backing store is absent (in-memory job index, memory disabled,
+#     "kanban: SKIPPED"-style degradation);
+#   - scheduler loads ZERO schedules (fresh empty state under /tmp/staging),
+#     so no job can fire during a smoke run;
+#   - NO build step: reuses the existing skill-runner:local image (fast
+#     start; image rebuilds remain Chuck's batched production operation).
+#
+# This file is NEVER applied against production. Usage:
+#   docker compose -f compose/compose.staging.yml -p ai-staging up -d --wait
+#   docker compose -f compose/compose.staging.yml -p ai-staging down
+# or the frozen smoke script (recommended):
+#   scripts/staging-smoke.sh
+#
+# Constraint history: harness_todo.md P3-3; staged 2026-12-13 (TODO 7) —
+# inert by construction (a separate project that is never `up`ed against
+# production containers). No litellm restart/recreate is implied.
+
+name: ai-staging
+
+services:
+  skill-runner-staging:
+    # Reuse the locally built production image; the WORKING TREE code is
+    # mounted read-only over /app below, so what runs is the working copy.
+    image: skill-runner:local
+    container_name: skill-runner-staging
+    # Same uid/gid as production (chuck) — /tmp/staging is created by the
+    # container user, so no host ownership issues.
+    user: "1000:1000"
+    restart: "no"
+    environment:
+      # --- server basics ---
+      - SKILL_RUNNER_HOST=0.0.0.0
+      - SKILL_RUNNER_PORT=8091
+      - PYTHONUNBUFFERED=1
+      - PYTHONDONTWRITEBYTECODE=1  # /app is read-only; never write __pycache__
+      - TZ=America/Chicago
+      # Transport auth for the smoke run: a NON-SECRET placeholder default
+      # (localhost-only throwaway container). Override with STAGING_SMOKE_KEY
+      # if a real-shaped key is ever needed — env NAME passthrough, never a
+      # committed value.
+      - SKILL_RUNNER_API_KEY=${STAGING_SMOKE_KEY:-staging-smoke-not-a-secret}
+      # Identity map (user_id=ENV_VAR format, see memory/identity.py): the
+      # staging key resolves to user "staging" so the caller-scoped surfaces
+      # (/api/traces*, /api/quality-gates/*, /skills) accept it. The key
+      # value is the non-secret placeholder above — no secret involved.
+      - MEMORY_USER_KEYS=staging=SKILL_RUNNER_API_KEY
+      # --- writable scratch (ephemeral container-layer /tmp) ---
+      - EXECUTION_TRACES_DIR=/tmp/staging/traces
+      - SKILL_RUNNER_LOG_DIR=/tmp/staging/logs
+      - ARTIFACT_ROOT=/tmp/staging/artifacts
+      - SCHEDULER_CONFIG_PATH=/tmp/staging/scheduler/schedules.json
+      - SCHEDULER_STATE_PATH=/tmp/staging/scheduler/state.json
+      # --- mocked externals: memory OFF, no MySQL, no Qdrant, no MCP ---
+      # main.py degrades to in-memory-only when MYSQL_DB_* is unset (durable
+      # job index), memory is fully disabled here, and the scheduler loads an
+      # empty config (zero schedules — nothing can fire).
+      - MEMORY_ENABLED=false
+      - MEMORY_RETRIEVAL_ENABLED=false
+      - MEMORY_WRITEBACK_ENABLED=false
+      - MEMORY_MCP_ENABLED=false
+      - MEMORY_HOUSEHOLD_ENABLED=false
+      - MEMORY_PROFILE_ENABLED=false
+      - MEMORY_RECORDS_ENABLED=false
+      - MEMORY_DREAMER_ENABLED=false
+      - MEMORY_DREAMER_SYNTHESIS_ENABLED=false
+      - MEMORY_DREAMER_EPISODIC_ENABLED=false
+      - MEMORY_DREAMER_MERGE_ENABLED=false
+      - MEMORY_DREAMER_PROPOSALS_ENABLED=false
+      - MEM0_TELEMETRY=false
+      # mem0's setup.py does os.makedirs(~/.mem0) at import time; keep it in
+      # /tmp (production binds a durable volume — staging must not).
+      - MEM0_DIR=/tmp/.mem0
+      # No MYSQL_DB_HOST / KANBAN_DB_* / LITELLM_API_KEY on purpose: every
+      # consumer degrades (kanban inputs SKIPPED, chat unavailable). Staging
+      # proves the working-tree code boots and serves its read/observability
+      # surfaces — not the LLM path.
+    ports:
+      # LOCALHOST-ONLY: the production runner binds ${THOR_IP}:8091; staging
+      # must never collide with it or be reachable off-host.
+      - "127.0.0.1:18091:8091"
+    volumes:
+      # Per-working-copy code: the working tree's skills/runner overlays the
+      # image's baked /app (read-only — same mount pattern as the sanctioned
+      # throwaway-container test runs). NOTE: no nested /app/skills mount —
+      # docker cannot create a mountpoint inside a read-only bind mount
+      # (runc: "mkdirat ... read-only file system"), and creating
+      # skills/runner/skills/ on the host just to hold a mountpoint would
+      # pollute the working tree. Staging therefore serves an EMPTY skills
+      # catalog (GET /skills still exercises the discovery code path; the
+      # quality-gates check below is what proves the working-tree mount).
+      - ../skills/runner:/app:ro
+    # Create the scratch dirs, then exec the same uvicorn command the image
+    # uses. /tmp/staging lives in the container layer — destroyed on `down`.
+    command:
+      - sh
+      - -c
+      - "mkdir -p /tmp/staging/traces /tmp/staging/logs /tmp/staging/artifacts /tmp/staging/scheduler && exec uvicorn main:app --host 0.0.0.0 --port 8091 --log-level info"
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - python3 -c "import urllib.request; urllib.request.urlopen('http://localhost:8091/health')"
+      interval: 3s
+      timeout: 3s
+      retries: 20
+      start_period: 5s

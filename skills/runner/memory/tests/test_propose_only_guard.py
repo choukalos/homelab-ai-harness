@@ -412,6 +412,32 @@ PIPELINE_MODULES = (
     Path(RUNNER_ROOT) / "memory" / "consent.py",
     Path(RUNNER_ROOT) / "memory" / "proposal_bridge.py",
     Path(RUNNER_ROOT) / "memory" / "synthesis.py",
+    # P1-4 (2026-12-13): the uniform tier log + the steering gate join the
+    # audited pipeline — neither may ever grow exec/shell/network capability
+    # or call a proposal-transition function.
+    Path(RUNNER_ROOT) / "memory" / "tierlog.py",
+    Path(RUNNER_ROOT) / "memory" / "steering.py",
+    # P1-2 (2026-12-13): the skill-scoped lesson store joins the audited
+    # pipeline — it may never grow exec/shell/network capability, edit a
+    # SKILL.md, or transition a proposal (validated shared lessons become
+    # SKILL.md edits only through the proposals/ lifecycle, by a human).
+    Path(RUNNER_ROOT) / "memory" / "lessons.py",
+    # P2-1 (2026-12-13): the execution-trace store joins the audited
+    # pipeline — it may never grow exec/shell/network capability or call a
+    # proposal-transition function (traces are observability data, not a
+    # write surface into the harness).
+    Path(RUNNER_ROOT) / "execution_traces.py",
+    # P2-2 (2026-12-13): the quality-gate evaluator joins the audited
+    # pipeline — it is a VERIFIER and must stay outside the loop: no
+    # exec/shell/network capability, no proposal transitions, no write
+    # surface (rubric edits are code-reviewed changes, never runtime).
+    Path(RUNNER_ROOT) / "quality_gates.py",
+    # P2-4 (2026-12-13): the monthly doc-gardener joins the audited
+    # pipeline — it is PROPPOSE-ONLY by design (its only writes are
+    # proposal files + best-effort index rows): no exec/shell/network
+    # capability, no proposal transitions, no write surface beyond
+    # proposals/ + its artifact dir.
+    Path(REPO_ROOT) / "skills" / "harness_gardener" / "skill.py",
     Path(REPO_ROOT) / "skills" / "memory_dreamer" / "skill.py",
 )
 

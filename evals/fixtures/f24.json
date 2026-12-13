@@ -1,0 +1,39 @@
+{
+  "id": "f24",
+  "version": 1,
+  "category": "creative",
+  "source": {
+    "refs": [
+      "creative-regression:m01"
+    ],
+    "mined": "2026-12-13 P0-1 harvest"
+  },
+  "failure_class": "music-brief-json-contract",
+  "prompt": "Return STRICT JSON specifying a 30-second instrumental cue: keys bpm (number 60-120), key (string), mood (string), duration_s (number, must be 30), structure (array of >=2 sections with name and bars).",
+  "stochastic": false,
+  "samples": 1,
+  "judge": "deterministic",
+  "rubric": {
+    "checks": [
+      {
+        "type": "json_valid"
+      },
+      {
+        "type": "json_has_keys",
+        "keys": [
+          "bpm",
+          "key",
+          "mood",
+          "duration_s",
+          "structure"
+        ]
+      },
+      {
+        "type": "max_occurrences",
+        "needle": "null",
+        "max": 0
+      }
+    ]
+  },
+  "sample_output": "{\"bpm\": 92, \"key\": \"C major\", \"mood\": \"warm, resilient\", \"duration_s\": 30, \"structure\": [{\"name\": \"intro\", \"bars\": 4}, {\"name\": \"theme\", \"bars\": 8}, {\"name\": \"outro\", \"bars\": 4}]}"
+}

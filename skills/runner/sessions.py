@@ -270,7 +270,9 @@ def list_ingests(
     SessionIndexUnavailable when MySQL is down.
     """
     if not _DB_AVAILABLE:
-        raise SessionIndexUnavailable("session index unavailable (MySQL)")
+        raise SessionIndexUnavailable("session index unavailable (MySQL) — "
+                                      "fix: check MySQL connectivity (docker "
+                                      "logs skill-runner)")
     limit = max(1, min(int(limit), 500))
     with _DB_LOCK:
         conn = _db_conn()
@@ -403,9 +405,11 @@ def read_transcript(
     if owner is None or not parts:
         return None
     if line_start is not None and int(line_start) < 1:
-        raise ValueError("line_start must be >= 1")
+        raise ValueError("line_start must be >= 1 — fix: pass a 1-based "
+                         "line number")
     if line_end is not None and line_start is not None and int(line_end) < int(line_start):
-        raise ValueError("line_end must be >= line_start")
+        raise ValueError("line_end must be >= line_start — fix: pass an "
+                         "end line at or after the start line")
 
     part_meta: List[Tuple[int, Path, str, int]] = []
     line_counts: List[Tuple[int, int]] = []  # (part, line count)
@@ -420,7 +424,9 @@ def read_transcript(
     start = int(line_start) if line_start is not None else 1
     end = int(line_end) if line_end is not None else total
     if start > total:
-        raise ValueError("line_start is past the end of the transcript")
+        raise ValueError("line_start is past the end of the transcript — "
+                         "fix: check the transcript length and pass a "
+                         "smaller line_start")
     end = min(end, total)
 
     # Which part holds the first returned line (cumulative line counts)?

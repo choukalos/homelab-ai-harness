@@ -29,7 +29,7 @@ if [[ -z "$MASTER_KEY" ]]; then
   fi
 fi
 if [[ -z "$MASTER_KEY" ]]; then
-  echo "ERROR: LITELLM_MASTER_KEY not set (env or .env)." >&2
+  echo "ERROR: LITELLM_MASTER_KEY not set (env or .env). fix: set LITELLM_MASTER_KEY in the repo .env (env var NAMES only in git) and re-run cli/litellm-keys.sh <cmd>" >&2
   exit 1
 fi
 
@@ -42,7 +42,7 @@ case "$cmd" in
     # /key/list returns masked tokens; /key/info with a raw token returns metadata.
     # We can only list masked tokens (the API doesn't return raw values).
     curl -s -H "Authorization: Bearer $MASTER_KEY" "$LITELLM_BASE_URL/key/list" \
-      | jq -r '.keys[] | . as $t | "  \($t[0:4])...(\($t[-4:]))"' 2>/dev/null || echo "  (failed)"
+      | jq -r '.keys[] | . as $t | "  \($t[0:4])...(\($t[-4:]))"' 2>/dev/null || echo "  (failed — check LITELLM_BASE_URL reachability and MASTER_KEY; curl /key/list directly)"
     ;;
   generate)
     alias="${1:?Usage: litellm-keys.sh generate <alias> [user_id] [max_budget]}"

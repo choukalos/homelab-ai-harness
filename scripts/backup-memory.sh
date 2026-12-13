@@ -71,7 +71,7 @@ chmod 700 "$BACKUP_DIR"
 
 echo "==> [1/5] .env -> ${BACKUP_DIR}/env-${STAMP}.env"
 if [[ ! -f "$ENV_FILE" ]]; then
-  echo "ERROR: $ENV_FILE not found" >&2
+  echo "ERROR: $ENV_FILE not found — fix: create it from the template (see the script header) or set ENV_FILE" >&2
   exit 1
 fi
 ENV_DEST="${BACKUP_DIR}/env-${STAMP}.env"
@@ -89,7 +89,7 @@ if [[ "$HTTP_CODE" == "404" ]]; then
   SNAP_DEST="skipped"
 else
   if [[ "$HTTP_CODE" != "200" ]]; then
-    echo "ERROR: Qdrant snapshot request failed (HTTP $HTTP_CODE):" >&2
+    echo "ERROR: Qdrant snapshot request failed (HTTP $HTTP_CODE): — fix: check Qdrant is up and the response body below" >&2
     cat /tmp/qdrant-snap-resp.json >&2
     exit 1
   fi
@@ -100,7 +100,7 @@ else
     SNAP_NAME="$(basename "$(jq -r '.result | select(type == "string")' /tmp/qdrant-snap-resp.json)")"
   fi
   if [[ -z "$SNAP_NAME" ]]; then
-    echo "ERROR: could not parse snapshot name from response" >&2
+    echo "ERROR: could not parse snapshot name from response — fix: check the response body (snapshot API shape changed?)" >&2
     cat /tmp/qdrant-snap-resp.json >&2
     exit 1
   fi
@@ -114,7 +114,7 @@ else
   fi
   chmod 600 "$SNAP_DEST"
   if [[ ! -s "$SNAP_DEST" ]]; then
-    echo "ERROR: extracted snapshot is empty" >&2
+    echo "ERROR: extracted snapshot is empty — fix: check disk space + Qdrant snapshot size" >&2
     rm -f "$SNAP_DEST"
     exit 1
   fi
@@ -129,7 +129,7 @@ UM_DEST="skipped"
 if [[ -d "$USER_MODEL_DIR" ]]; then
   UM_DEST="${BACKUP_DIR}/user-model-${STAMP}.tar.gz"
   if ! tar -czf "$UM_DEST" -C "$(dirname "$USER_MODEL_DIR")" "$(basename "$USER_MODEL_DIR")"; then
-    echo "ERROR: user-model tar failed" >&2
+    echo "ERROR: user-model tar failed — fix: check disk space and the source paths above" >&2
     rm -f "$UM_DEST"
     exit 1
   fi

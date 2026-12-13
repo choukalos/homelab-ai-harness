@@ -109,7 +109,7 @@ done
 
 mask() { local v="$1"; [ ${#v} -le 12 ] && { echo "(short)"; return; }; echo "${v:0:12}..."; }
 step() { echo; echo "── $1"; }
-die()  { echo; echo "ABORT: $*" >&2; exit 1; }
+die()  { echo; echo "ABORT: $*" >&2; exit 1; } # self-heal-ok (message template; the fix rides in each die-call's text)
 die2() { echo; echo "PREFLIGHT FAILURE: $*" >&2; exit 2; }
 
 # ── 1. Preflight ───────────────────────────────────────────────────────────

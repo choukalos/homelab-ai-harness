@@ -143,8 +143,8 @@ cmp -s "$LIVE_CONFIG" "$BACKUP_CONFIG" || {
   echo "       known-good state. Inspect before running this script." >&2
   exit 2
 }
-[ -f "$STAGED_CONFIG" ] || { echo "FATAL: staged config $STAGED_CONFIG missing" >&2; exit 2; }
-[ -f "$STAGED_COMPOSE" ] || { echo "FATAL: staged compose $STAGED_COMPOSE missing" >&2; exit 2; }
+[ -f "$STAGED_CONFIG" ] || { echo "FATAL: staged config $STAGED_CONFIG missing — fix: the staging step produces it (litellm/config.yml.tier1); run the tier1 staging flow first" >&2; exit 2; }
+[ -f "$STAGED_COMPOSE" ] || { echo "FATAL: staged compose $STAGED_COMPOSE missing — fix: the staging step produces it (compose/compose.ai-core.yml.tier1); run the tier1 staging flow first" >&2; exit 2; }
 python3 - "$STAGED_CONFIG" <<'PYEOF'
 import sys, yaml
 d = yaml.safe_load(open(sys.argv[1]))

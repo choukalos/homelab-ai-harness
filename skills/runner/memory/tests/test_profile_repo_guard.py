@@ -87,7 +87,14 @@ ALLOWLIST = {
     # M5 layered-injection fixtures: synthetic profile docs built by
     # _write_profile (no real evidence UUIDs — checked below).
     "skills/runner/memory/tests/test_layered_injection.py",
+    # P1-1 steering-gate fixtures: synthetic profile docs built by the
+    # _doc()/_steer() helpers (no real evidence UUIDs — checked below).
+    "skills/runner/memory/tests/test_steering.py",
     "skills/runner/memory/tests/test_profile_repo_guard.py",  # this file
+    # P1-4 tier-log test fixture: a synthetic profile doc (the
+    # draft_core_sections hook input — no real evidence UUIDs; checked
+    # by the allowlist bullet-evidence rule below).
+    "skills/runner/memory/tests/test_tier_log.py",
     "docs/memory/IMPLEMENTATION_STATE.md",
     "memory_todo.md",
 }

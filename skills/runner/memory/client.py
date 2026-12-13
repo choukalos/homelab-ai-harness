@@ -146,7 +146,9 @@ class MemoryClient:
         try:
             return fut.result(timeout=budget)
         except _FuturesTimeout:
-            raise MemoryTimeout(f"memory op timed out after {budget:.2f}s")
+            raise MemoryTimeout(f"memory op timed out after {budget:.2f}s — "
+                                "fix: check the memory DB load / raise the "
+                                "timeout in config")
 
     # ── Health ───────────────────────────────────────────────────────
     def is_healthy(self) -> bool:

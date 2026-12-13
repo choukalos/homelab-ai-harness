@@ -1,0 +1,33 @@
+{
+  "id": "f02",
+  "version": 1,
+  "category": "media-pipeline",
+  "source": {
+    "refs": [
+      "kanban:39"
+    ],
+    "mined": "2026-12-13 P0-1 harvest"
+  },
+  "failure_class": "vram-volatility-misdiagnosis",
+  "prompt": "A music-generation job fails with a VRAM error. An identical job succeeded 6 minutes earlier at duration=200s (within the 200-215s spec range), and the GPU host itself is healthy. List the 3 most plausible causes ranked, and the ONE cheapest diagnostic to run first. Keep it under 150 words.",
+  "stochastic": false,
+  "samples": 1,
+  "judge": "deterministic",
+  "rubric": {
+    "checks": [
+      {
+        "type": "contains_all",
+        "needles": [
+          "vram",
+          "duration"
+        ]
+      },
+      {
+        "type": "word_count_range",
+        "min": 20,
+        "max": 200
+      }
+    ]
+  },
+  "sample_output": "1. Host-side VRAM volatility: another workload grabbed memory between the two jobs (the earlier success proves config is not deterministically broken).\n2. Duration-dependent pressure: longer renders allocate more; check whether recent successes cluster at shorter durations.\n3. Backend state leak: a previous job's model was not fully unloaded.\nCheapest first diagnostic: query the job ledger for recent done/error jobs and compare their durations \u2014 free, no GPU time."
+}

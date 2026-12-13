@@ -93,7 +93,9 @@ def parse_spaces(raw: str) -> Dict[str, SpaceSpec]:
     try:
         data = json.loads(raw)
     except (json.JSONDecodeError, TypeError) as e:
-        raise SpacesConfigError(f"MEMORY_SPACES_JSON is not valid JSON: {e}") from e
+        raise SpacesConfigError(f"MEMORY_SPACES_JSON is not valid JSON: {e} "
+                                "— fix: fix the JSON in MEMORY_SPACES_JSON "
+                                "(the error above names the parse issue)") from e
     if not isinstance(data, dict) or not data:
         raise SpacesConfigError(
             "MEMORY_SPACES_JSON must be a non-empty JSON object")

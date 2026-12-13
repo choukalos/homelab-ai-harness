@@ -1,0 +1,32 @@
+{
+  "id": "f08",
+  "version": 1,
+  "category": "media-pipeline",
+  "source": {
+    "refs": [
+      "kanban:31"
+    ],
+    "mined": "2026-12-13 P0-1 harvest"
+  },
+  "failure_class": "artifact-baked-in-keyframe",
+  "prompt": "Every clip generated from shot S9 shows a muzzle flash artifact. The shot card does NOT call for a flash. Investigation shows the keyframe image itself contains 225 bright pixels in the muzzle region. Explain why no prompt will fix this and what to do instead. Under 100 words.",
+  "stochastic": false,
+  "samples": 1,
+  "judge": "deterministic",
+  "rubric": {
+    "checks": [
+      {
+        "type": "contains_all",
+        "needles": [
+          "keyframe"
+        ]
+      },
+      {
+        "type": "word_count_range",
+        "min": 15,
+        "max": 140
+      }
+    ]
+  },
+  "sample_output": "Frame 0 of an image-to-video clip IS the keyframe, so the flash is present from the first frame regardless of the motion prompt \u2014 the prompt cannot remove what the source image contains. Fix: regenerate the keyframe without the muzzle-flash pixels (negative prompt / inpaint), verify the pixel region, then regenerate the clip from the corrected keyframe."
+}

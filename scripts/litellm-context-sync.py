@@ -149,15 +149,21 @@ def validate_shape(text, models):
     for mo in models:
         entry = by_name.get(mo["name"])
         if entry is None:
-            raise ValueError("scanned model %r not in parsed model_list" % mo["name"])
+            raise ValueError("scanned model %r not in parsed model_list — "
+                             "fix: reconcile the scanned model_list with "
+                             "config.yml (re-run the sync after correcting "
+                             "one side)" % mo["name"])
         mi = entry.get("model_info") or {}
         lp = entry.get("litellm_params") or {}
         if mi.get("max_input_tokens") != mo["max_input"]:
-            raise ValueError("max_input mismatch for %r" % mo["name"])
+            raise ValueError("max_input mismatch for %r — fix: reconcile the "
+                             "scanned value with config.yml model_info" % mo["name"])
         if mi.get("max_output_tokens") != mo["max_output"]:
-            raise ValueError("max_output mismatch for %r" % mo["name"])
+            raise ValueError("max_output mismatch for %r — fix: reconcile the "
+                             "scanned value with config.yml model_info" % mo["name"])
         if lp.get("api_base") != mo["api_base"]:
-            raise ValueError("api_base mismatch for %r" % mo["name"])
+            raise ValueError("api_base mismatch for %r — fix: reconcile the "
+                             "scanned value with config.yml litellm_params" % mo["name"])
     return doc
 
 

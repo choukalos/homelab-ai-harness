@@ -1,0 +1,182 @@
+{
+  "registry": "artifact-workflow-config-pairs",
+  "registry_version": 1,
+  "purpose": "P0-2: which workflow config produced which successful artifact \u2014 the durable, queryable successful-example store (few-shot context per skill). Every pair is removal-protected (Principle 2): deletion requires golden-suite ablation evidence (docs/harness/ABLATION.md) + explicit approval. Verify: python3 evals/pairs.py verify",
+  "policy": "removal-protected (Principle 2): deletion requires golden-suite ablation evidence (docs/harness/ABLATION.md) + explicit approval",
+  "pairs": [
+    {
+      "id": "pair-song-country-roads",
+      "capability": "music (full song production)",
+      "skill": "song-create",
+      "artifact": {
+        "path": "/home/chuck/data/media/public/audio/dreams-of-vt/country-roads-of-vermont.mp3",
+        "baseline": "song-country-roads",
+        "sha256": "ba3ed825c3186a166eafbea2573f0d7d3fa2bde8fc1e9210ccfe2753edbc22ec"
+      },
+      "workflow_config": [
+        {
+          "path": "agents-skills/song-create/SKILL.md",
+          "role": "skill body (production prompt)"
+        },
+        {
+          "path": "agents-skills/song-create/references/genres/country-folk.md",
+          "role": "genre reference used for this take"
+        }
+      ],
+      "provenance": {
+        "produced": "2026-12-12",
+        "evidence": [
+          "kanban:39 (tmh-country-roads-v2, accepted after VRAM-volatility retry saga)",
+          "media ledger job a9db7bfa757f (client country-roads-of-vermont/qc-take4-vocals, QC take 4)"
+        ],
+        "notes": "Duration within the 200-215s spec; QC BPM/key calibration verified in-task."
+      },
+      "protected": true
+    },
+    {
+      "id": "pair-comic-blue-cj7",
+      "capability": "comics (page generation + assembly)",
+      "skill": "comic-book",
+      "artifact": {
+        "path": "/home/chuck/data/media/public/comics/blue-cj7/blue-cj7.cbz",
+        "baseline": "comic-blue-cj7",
+        "sha256": "0aa369b1512f3dd326145286c4915f72f3d00f0aa5e175267db49d11e32af252"
+      },
+      "workflow_config": [
+        {
+          "path": "agents-skills/comic-book/SKILL.md",
+          "role": "skill body (production prompt)"
+        },
+        {
+          "path": "agents-skills/comic-book/references/styles.md",
+          "role": "style reference"
+        }
+      ],
+      "provenance": {
+        "produced": "2026-11 (published; cbz stamped 2026-12-11)",
+        "evidence": [
+          "media store public/comics/blue-cj7/ (7 pages + cover PNGs alongside)"
+        ],
+        "notes": "Character-consistency reference for the comic capability."
+      },
+      "protected": true
+    },
+    {
+      "id": "pair-infographic-battletech-lance",
+      "capability": "infographics",
+      "skill": "infographic",
+      "artifact": {
+        "path": "/home/chuck/data/media/public/images/battletech_lance_infographic.png",
+        "baseline": "infographic-battletech-lance",
+        "sha256": "2e12a14a8688b6842f55481663f7637c335fb8cbc87552707a23efbbb8c5e775"
+      },
+      "workflow_config": [
+        {
+          "path": "agents-skills/infographic/SKILL.md",
+          "role": "skill body (production prompt)"
+        }
+      ],
+      "provenance": {
+        "produced": "2026-11-21",
+        "evidence": [
+          "media/generated/pipeline/20261121T015910_battletech_lance_infographic.png (pipeline run copy)"
+        ],
+        "notes": "Non-personal infographic style. Personal-history infographics were REJECTED on direction (kanban:37, 2026-12-12) \u2014 that rejection is a direction lesson (frozen as golden fixture f05), not a capability deletion."
+      },
+      "protected": true
+    },
+    {
+      "id": "pair-presentation-ml-beginners",
+      "capability": "presentations",
+      "skill": "presentation_build",
+      "artifact": {
+        "path": "/home/chuck/data/media/presentations/about-machine-learning-for-beginners-v3.pptx",
+        "baseline": "presentation-ml-beginners",
+        "sha256": "b1e6c2bfa63fb043110579eeea32e6200dc73e09ea606fb78248b303e0bbe085"
+      },
+      "workflow_config": [
+        {
+          "path": "agents-skills/presentation-build/SKILL.md",
+          "role": "skill body (production prompt)"
+        },
+        {
+          "path": "/home/chuck/data/media/presentations/about-machine-learning-for-beginners-v3.metadata.json",
+          "role": "persisted outline + sources sidecar (the actual generation config; media store, not git)"
+        }
+      ],
+      "provenance": {
+        "produced": "2026-06-22 (v3; presentation_id dacb673d-7852-4a36-bc98-56e53b5b64f0)",
+        "evidence": [
+          "metadata sidecar created_at 2026-06-22T22:26:35Z, 8 slides"
+        ],
+        "notes": "Latest accepted version of a multi-version build; sidecar carries outline + sources."
+      },
+      "protected": true
+    },
+    {
+      "id": "pair-brief-market-research-smarthome",
+      "capability": "research briefs (market research)",
+      "skill": "market_research_brief",
+      "artifact": {
+        "path": "/home/chuck/data/media/market_research_briefs/market_research_brief_smarthome_homesecurity_2026-12-01T15-04-10.md",
+        "baseline": "brief-market-research-smarthome",
+        "sha256": "cfc15ff603c9454861a1474a8c81db48a3413995e2d70bf02a0e3df88e3584fb"
+      },
+      "workflow_config": [
+        {
+          "path": "skills/market_research_brief/profiles/smarthome_homesecurity.yml",
+          "role": "market profile (segments, competitors) \u2014 the workflow config"
+        },
+        {
+          "path": "skills/market_research_brief/references/smarthome_homesecurity.json",
+          "role": "pinned market-size/context values (validate-then-atomic-rename guard, 2026-11-23)"
+        },
+        {
+          "path": "skills/market_research_brief/skill.py",
+          "role": "brief engine"
+        }
+      ],
+      "provenance": {
+        "produced": "2026-12-01",
+        "evidence": [
+          "references/smarthome_homesecurity.json built_at 2026-10-13, stale_after_days 365; artifact filename timestamp 2026-12-01T15:04"
+        ],
+        "notes": "December rebuild preserving pinned reference values per the pinned-reference guard."
+      },
+      "protected": true
+    },
+    {
+      "id": "pair-video-high-noon-duel",
+      "capability": "video (media-film pipeline)",
+      "skill": "media-film",
+      "artifact": {
+        "path": "/home/chuck/data/media/public/video/high_noon_duel.mp4",
+        "baseline": "video-high-noon-duel",
+        "sha256": "e7793da70b3c3c776c2b4023bda89798a3753394228605479caae4c56654966f"
+      },
+      "workflow_config": [
+        {
+          "path": "agents-skills/media-film/SKILL.md",
+          "role": "skill body (production prompt)"
+        },
+        {
+          "path": "agents-skills/media-film/references/pipeline-contract.md",
+          "role": "pipeline contract (M1-M5 handoff landed against it)"
+        },
+        {
+          "path": "agents-skills/media-film/templates/_card_template.json",
+          "role": "shot-card template"
+        }
+      ],
+      "provenance": {
+        "produced": "2026-12-02 (file stamp; production family runs from 2026-11-17)",
+        "evidence": [
+          "media store public/video/ (high_noon_duel_production.mp4 alongside)",
+          "docs/matrix_media_pipeline_improvements_handoff.md (M1-M5 evidence from this family's runs)"
+        ],
+        "notes": "Shot-level QC lessons (keyframe-geometry, seek-drift tolerance) frozen as golden fixtures f06-f09."
+      },
+      "protected": true
+    }
+  ]
+}

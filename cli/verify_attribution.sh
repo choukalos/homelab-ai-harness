@@ -52,7 +52,7 @@ run_skill() {
       echo "  $label: COMPLETED (sync) speak=$speak"
       return 0
     fi
-    echo "  $label: FAILED (no job_id, no speak): $resp"
+    echo "  $label: FAILED (no job_id, no speak): $resp — fix: check the runner is up and the key maps to the expected user" >&2
     return 1
   fi
   # Poll for completion
@@ -76,15 +76,15 @@ run_skill() {
 }
 
 echo "T5: chuck's key"
-run_skill "$LITELLM_KEY_CHUCK" "chuck" || echo "  T5: FAILED"
+run_skill "$LITELLM_KEY_CHUCK" "chuck" || echo "  T5: FAILED — fix: see the FAILED/TIMEOUT line above"
 echo ""
 
 echo "T6: dylan's key"
-run_skill "$LITELLM_KEY_DYLAN" "dylan" || echo "  T6: FAILED"
+run_skill "$LITELLM_KEY_DYLAN" "dylan" || echo "  T6: FAILED — fix: see the FAILED/TIMEOUT line above"
 echo ""
 
 echo "T7: legacy key (maps to chuck)"
-run_skill "$SIRI_API_KEY" "legacy" || echo "  T7: FAILED"
+run_skill "$SIRI_API_KEY" "legacy" || echo "  T7: FAILED — fix: see the FAILED/TIMEOUT line above"
 echo ""
 
 echo "=== Done ==="

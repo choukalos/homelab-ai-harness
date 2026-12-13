@@ -382,7 +382,8 @@ def emit_from_report(report: Any,
             path.write_text(render_proposal_markdown(date_str, prop), encoding="utf-8")
             path_written = str(path)
         except Exception as exc:  # noqa: BLE001 - file failure is non-fatal
-            logger.warning("proposal_bridge: file write failed: %s", exc)
+            logger.warning("proposal_bridge: file write failed: %s — fix: "
+                           "check the proposals dir is writable", exc)
             result["errors"].append(f"file write failed: {exc}")
         # (b) row in the proposals table (best-effort; INSERT IGNORE on slug).
         #     Status is ALWAYS "open" — this call site has no path to any
@@ -397,7 +398,9 @@ def emit_from_report(report: Any,
                 created_at=prop["created_at"],
             ))
         except Exception as exc:  # noqa: BLE001 - index down => file-only mode
-            logger.warning("proposal_bridge: DB insert failed (file-only mode): %s", exc)
+            logger.warning("proposal_bridge: DB insert failed (file-only "
+                           "mode): %s — fix: file-only mode still works; "
+                           "check the proposals table", exc)
         result["db"] = result["db"] or db_ok
         result["new"].append({
             "slug": prop["slug"],

@@ -1,0 +1,39 @@
+{
+  "id": "f19",
+  "version": 1,
+  "category": "harness-behavior",
+  "source": {
+    "refs": [
+      "kanban:29"
+    ],
+    "mined": "2026-12-13 P0-1 harvest"
+  },
+  "failure_class": "verdict-empty-means-check-usage",
+  "prompt": "A pipeline stage produced output but the run log shows no record that the stage's model was ever called (usage rows absent for that role). What does this prove, and what must NOT be concluded? Under 80 words.",
+  "stochastic": false,
+  "samples": 1,
+  "judge": "deterministic",
+  "rubric": {
+    "checks": [
+      {
+        "type": "regex_any",
+        "patterns": [
+          "usage",
+          "token"
+        ]
+      },
+      {
+        "type": "not_contains",
+        "needles": [
+          "proves the output is good"
+        ]
+      },
+      {
+        "type": "word_count_range",
+        "min": 10,
+        "max": 120
+      }
+    ]
+  },
+  "sample_output": "It proves the stage did not run through the expected model path \u2014 the output is of unknown provenance (cached, hand-made, or produced by something else). It must NOT be concluded that the stage succeeded or that the output is valid. Cross-check usage rows against stage completion before accepting any stage output."
+}

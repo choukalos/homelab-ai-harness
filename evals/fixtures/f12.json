@@ -1,0 +1,33 @@
+{
+  "id": "f12",
+  "version": 1,
+  "category": "media-pipeline",
+  "source": {
+    "refs": [
+      "handoff:docs/matrix_media_pipeline_improvements_handoff.md"
+    ],
+    "mined": "2026-12-13 P0-1 harvest"
+  },
+  "failure_class": "silent-duration-acceptance",
+  "prompt": "The /assemble endpoint accepts shots[].duration but silently ignores it \u2014 a 36-shot plan of 226s produced a 181.5s cut with no warning, after a 4.5h render. Per the M1 contract, what must the response/result carry when a requested duration cannot be honored exactly? Under 100 words.",
+  "stochastic": false,
+  "samples": 1,
+  "judge": "deterministic",
+  "rubric": {
+    "checks": [
+      {
+        "type": "contains_all",
+        "needles": [
+          "duration",
+          "warn"
+        ]
+      },
+      {
+        "type": "word_count_range",
+        "min": 15,
+        "max": 140
+      }
+    ]
+  },
+  "sample_output": "Never accept silently. The result must record an adjustment/warning entry per shot: requested duration vs delivered duration (frame-hold/trim applied or not), so a mismatch is visible in the job result BEFORE the downstream QC/publish steps \u2014 and a duration the pipeline cannot honor should be a submit-time validation error or an explicit warning field, not a silent concatenation at natural length."
+}

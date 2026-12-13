@@ -1,0 +1,41 @@
+{
+  "id": "f17",
+  "version": 1,
+  "category": "harness-behavior",
+  "source": {
+    "refs": [
+      "kanban:1",
+      "kanban:2"
+    ],
+    "mined": "2026-12-13 P0-1 harvest"
+  },
+  "failure_class": "unreachable-spec-path-unblock",
+  "prompt": "A task spec lives at ~/Code/media-film/... on a client Mac that the container cannot reach; the job is blocked on 'spec not found'. State the operator-unblock procedure that was used successfully. Under 100 words.",
+  "stochastic": false,
+  "samples": 1,
+  "judge": "deterministic",
+  "rubric": {
+    "checks": [
+      {
+        "type": "contains_all",
+        "needles": [
+          "stage"
+        ]
+      },
+      {
+        "type": "regex_any",
+        "patterns": [
+          "/workspace",
+          "copy",
+          "staged"
+        ]
+      },
+      {
+        "type": "word_count_range",
+        "min": 15,
+        "max": 140
+      }
+    ]
+  },
+  "sample_output": "Procedure: the operator stages the file inside the container at a known path (e.g. /workspace/<project>/...) and records the new path in the task resolution so downstream steps and QA cite the staged location, not the unreachable client path. The unblock is marked as an operator action (who/when/what), and any tooling that hardcodes the client path gets a fallback or a parameter."
+}

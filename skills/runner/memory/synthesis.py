@@ -140,7 +140,8 @@ def load_prompt(name: str, prompts_dir: Optional[Path] = None) -> Tuple[str, str
     """
     name = str(name or "")
     if name not in PROMPT_FILES:
-        raise ValueError(f"unknown prompt {name!r} (known: {PROMPT_FILES})")
+        raise ValueError(f"unknown prompt {name!r} (known: {PROMPT_FILES}) "
+                         "— fix: pass one of the known prompts")
     base = Path(prompts_dir) if prompts_dir else DEFAULT_PROMPTS_DIR
     try:
         text = (base / name).read_text()

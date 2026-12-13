@@ -59,7 +59,7 @@ while [[ $# -gt 0 ]]; do
     --host) HOST_ARG="${2:?}"; shift 2 ;;
     --config) CONFIG_ARG="${2:?}"; shift 2 ;;
     -h|--help) sed -n '2,40p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    *) echo "ERROR: unknown argument: $1" >&2; exit 2 ;;
+    *) echo "ERROR: unknown argument: $1 — fix: see the usage at the top of this script" >&2; exit 2 ;;
   esac
 done
 
@@ -67,7 +67,7 @@ resolve_config "$CONFIG_ARG" "$HOST_ARG"
 ensure_nas_root "$ROOT_OVERRIDE"
 HOST_ROOT="$NAS_ROOT/$HOST_ID"
 if [[ ! -d "$HOST_ROOT" ]]; then
-  echo "ERROR: no backup data for host '$HOST_ID' under $HOST_ROOT" >&2
+  echo "ERROR: no backup data for host '$HOST_ID' under $HOST_ROOT — fix: run scripts/backup-nas.sh for this host first" >&2
   exit 2
 fi
 
@@ -532,7 +532,7 @@ if [[ "$ACTION" == "full" ]]; then
   cfg_items="$(jq -r '((.daily // []) + (.weekly // []))[] | select(.name != "qdrant") | .name' "$CONFIG" 2>/dev/null | awk '!seen[$0]++')"
   full_items="$( { echo "$cfg_items"; echo "$qcols"; } | grep -v '^$' | awk '!seen[$0]++')"
   if [[ -z "$full_items" ]]; then
-    echo "ERROR: no items to restore (empty config / no committed runs)" >&2
+    echo "ERROR: no items to restore (empty config / no committed runs) — fix: check the config has committed runs (backup-verify.sh lists them)" >&2
     exit 2
   fi
 

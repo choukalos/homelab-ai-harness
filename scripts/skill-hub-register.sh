@@ -159,7 +159,7 @@ print(json.dumps({
 done
 
 echo ""
-echo "Done: ${added} added, ${skipped} already registered, ${failed} failed."
+echo "Done: ${added} added, ${skipped} already registered, ${failed} failed. — fix: check the WARN lines above for the failed skill(s)"
 if (( failed > 0 )); then
     exit 1
 fi

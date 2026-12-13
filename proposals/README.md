@@ -11,6 +11,13 @@ open ──> accepted ──> applied
   └────> dismissed   (terminal)
 ```
 
+**Direct-edit ban (P0-2, extended to skill bodies):** automated loops
+(`harness_reflection`, `memory_dreamer`, future gardener) never edit
+production surfaces directly — including skill bodies
+(`agents-skills/*/SKILL.md`, `skills/*/skill.py`) and prompts. Their
+output lands only as a `proposals/` entry here or a candidate branch for
+human review. See `docs/harness/PRESERVATION.md`.
+
 Review + transition via the CLI (admin key, talks to skill-runner
 `/api/proposals/*`):
 
@@ -25,7 +32,11 @@ cli/proposals.sh mark-applied <slug>
 State lives in two places, keyed by **slug** (canonical):
 
 - **Markdown file** in this directory — the human-readable proposal
-  (What / Why / Risk / Files touched).
+  (What / Why / Risk / **Eval** / Files touched). The **`## Eval` section is
+  required** (P0-1 golden suite, `docs/harness/EVAL_PROTOCOL.md`): target
+  case + before/after scores from `python3 evals/golden.py` for any proposal
+  touching measurable behavior; reflection-generated proposals carry it
+  automatically, human-authored ones must fill it before accept.
 - **`proposals` table** in the homelab MySQL DB (see
   `skills/runner/proposals.py`) — the durable index the reflection skill
   reads for dedup ("N open before run").
@@ -54,6 +65,54 @@ State lives in two places, keyed by **slug** (canonical):
 Tier is a priority bucket, not a reflection-pipeline tier (the
 "Tier 1 propose-only / Tier 2 human applies" language in older footers
 refers to the reflection pipeline's own roles).
+
+## Autonomy ladder (P1-4) — distinct from the priority tiers above
+
+The tier1/2/3 buckets above are PRIORITY labels for human scheduling. The
+autonomy ladder below is a separate vocabulary: it codifies — per
+operation, not per topic — what the dreaming / reflection / profile loops
+may do AUTOMATICALLY vs. what needs human approval. Governing line
+(harness_todo P1-4): **autonomy is granted by blast radius +
+reversibility** — reversible, own-data-scoped, provenance-carrying,
+behavior-neutral writes are automatic; anything that changes how the
+agent behaves or what it can do, or touches shared/household state or
+other users, requires approval.
+
+| Tier | Operations | Autonomy |
+|---|---|---|
+| **A — automatic** | memory fact writes/supersedes · personal friction lessons · profile bullet auto-learn · confidence decay/expiry on inferred items · lesson candidate drafts (`status=candidate`) · execution traces + telemetry (P2-1) | Auto; ALWAYS logged with evidence refs in the uniform tier log (`skills/runner/memory/tierlog.py`, sink `MEMORY_TIER_LOG`); user-visible in the weekly memory_review digest; reviewable/deletable at the source (every log entry carries a revert path) |
+| **B — auto + periodic human review** | contradiction resolution among existing memories · candidate→validated promotion within personal memory · regenerated **draft** sections of the profile / project summaries · inferred-preference synthesis | Auto-applied but flagged in the digest; Chuck can veto/revert; drafts never overwrite an approved section without sign-off |
+| **C — approval required** | steering rules + core profile sections · skill-body/prompt/workflow edits · removing/merging skills or tools · shared (household) lessons or anything affecting another user · harness-architecture changes | Propose-only via this directory's lifecycle — what reflection Tier 1 already does |
+
+**Per-job declaration:** every dreamer/proposer job declares its tiers per
+operation in its `skill.yml` (`autonomy_tiers:` block — see
+`skills/memory_dreamer/skill.yml`, `skills/harness_reflection/skill.yml`,
+`skills/memory_review/skill.yml`).
+
+**Earned autonomy:** autonomy is granted per operation type on evidence
+and is revocable by incident (e.g. "promotion within personal memory:
+N consecutive eval-passing promotions + zero user overrides → Tier B→A,
+re-review quarterly"). Nothing about skill-body edits or steering rules
+moves tiers until the golden suite (P0-1) has measured them safe AND
+Chuck approves the tier change. Negative results (an operation that earned
+demotion or failed to earn promotion) are recorded in the §3 registry.
+
+**Human transition path:** C-tier proposals transition ONLY through this
+directory's lifecycle (`cli/proposals.sh list/show/accept/dismiss/
+mark-applied`, admin key). Automated loops call `proposals.insert(...,
+status="open")` and NEVER transition — enforced by the propose-only AST
+guard (`skills/runner/memory/tests/test_propose_only_guard.py`).
+
+**Uniform Tier logging (P1-4):** every automatic write lands in one sink
+(`MEMORY_TIER_LOG`, default `/home/chuck/data/user-model/tier_log.jsonl`
+— text-free JSONL: ids/field keys/evidence refs only, never fact text)
+and is rendered in the weekly memory_review digest with evidence + a
+one-command revert path. The log is flag-only: never auto-deleted.
+
+**Chat-client extraction privacy posture:**
+`docs/harness/EXTRACTION_PRIVACY.md` — cites the §3 standing consent
+(personal keys auto-sync, household opt-in); decided BEFORE P2-3 builds
+the gateway extraction callback.
 
 ## Current state (2026-12-10)
 

@@ -153,7 +153,8 @@ def main() -> int:
             (adir / "latest.json").write_text(text)
             print(f"ARTIFACT: {stamped}")
         except Exception as exc:  # noqa: BLE001
-            print(f"WARN: artifact write failed: {exc}", file=sys.stderr)
+            print(f"WARN: artifact write failed: {exc} — fix: check the "
+                  "artifact dir is writable", file=sys.stderr)
 
     if args.json_out:
         print(json.dumps(record, indent=2))

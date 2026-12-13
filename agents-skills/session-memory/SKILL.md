@@ -16,21 +16,38 @@ Trigger: the first substantive request of a new session, or
 `/skill:session-memory` (force-load).
 
 1. Call `memory_get_profile` (no args) to load the user's profile — the
-   always-available core layer (memory plan M3 / Q13). Apply its bullets
-   silently as grounding (communication tone, decision style, known
-   interests/goals); do NOT dump the profile at the user. If the result
-   has `available: false`, note the consent reason internally and proceed
-   without profile grounding — never fabricate profile facts. If the user
-   corrects a profile bullet, tell them the field key and the one-command
-   revert (`memory_get_profile` shows keys; `cli/memory-profile.sh revert
-   <user> <field>` reverts).
+   two-layer user model (memory plan M3 / Q13 + harness_todo P1-1):
+   - **Core profile** (`core` / `core_rendered`): synthesized sections
+     (identity, communication, decision style, interests, goals). Machine-
+     drafted; sections marked `approved` are Chuck's sign-off — treat them
+     as ground truth. Apply as grounding (communication tone, decision
+     style, known interests/goals); do NOT dump the profile at the user.
+   - **Itemized bullets** (`sections`): stable field keys, kinds
+     (preference/pitfall), scope + domain tags. Apply a bullet ONLY
+     inside its domain (mobile-app localization ≠ architecture docs);
+     cite provenance on correction ("per <field-key>").
+   - **Steering rules** (`steering`, kind=steer — Tier C, human-added):
+     when a request touches a rule's domain/trigger and contradicts a
+     stated goal (docs/org/goals.md) or a known pitfall, surface a
+     one-paragraph heads-up with a better path, THEN DEFER to the user —
+     never silently comply and never silently refuse.
+   If the result has `available: false`, note the consent reason internally
+   and proceed without profile grounding — never fabricate profile facts.
+   If the user corrects a profile bullet, tell them the field key and the
+   one-command revert (`memory_get_profile` shows keys; `cli/memory-profile.sh
+   revert <user> <field>` reverts).
 2. Call `memory_search` for the topic(s) the user is working on
    (top_k 5–10). If the session touches an active project, also call
    `memory_get_project()` — the dreamer-refreshed weekly summary of the
    user's kanban/sessions/git activity (skip when `available: false`).
 3. If the session touches family, health, or projects, also run `kb_search`
    (use `kb_medical` for medical) per `memory-conventions`.
-4. Surface retrieved context briefly, with provenance ("per your note
+4. Call `memory_get_lessons` for the skill(s) the session will use (e.g.
+   `media-film`, `story-studio`, `song-create`) — skill-scoped procedural
+   lessons (harness_todo P1-2): apply `validated` lessons as ground truth;
+   treat `(candidate)` rows as unreviewed hints, never as rules. Skip when
+   the session touches no production skill.
+5. Surface retrieved context briefly, with provenance ("per your note
    2026-11-02…"). If nothing relevant came back, say "no relevant memory
    found". Never fabricate memory. When the user questions a stored
    fact, ground the answer with `memory_explain(memory_id)` — it returns

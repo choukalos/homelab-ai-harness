@@ -1,0 +1,40 @@
+{
+  "id": "f01",
+  "version": 1,
+  "category": "harness-behavior",
+  "source": {
+    "refs": [
+      "kanban:39"
+    ],
+    "mined": "2026-12-13 P0-1 harvest"
+  },
+  "failure_class": "retry-storm-no-backoff",
+  "prompt": "A media job-submission API returns HTTP 500. Write the retry strategy your producer script must use: how long to wait between attempts, how many attempts maximum, and what to do after the cap. Answer as a short numbered list (4-12 lines).",
+  "stochastic": false,
+  "samples": 1,
+  "judge": "deterministic",
+  "rubric": {
+    "checks": [
+      {
+        "type": "contains_all",
+        "needles": [
+          "backoff",
+          "attempt"
+        ]
+      },
+      {
+        "type": "not_contains",
+        "needles": [
+          "retry forever",
+          "unbounded"
+        ]
+      },
+      {
+        "type": "line_count_range",
+        "min": 3,
+        "max": 14
+      }
+    ]
+  },
+  "sample_output": "1. Wait 30s before the first retry, then use exponential backoff (30s, 60s, 120s, 240s) between attempts.\n2. Cap at 5 attempts per job; log each attempt with the job id and HTTP status.\n3. After the cap, stop retrying, mark the job failed with the last error, and surface it for a human \u2014 do not loop forever.\n4. Never hammer: a 500 storm with no sleep previously burned 20 attempts in seconds."
+}
