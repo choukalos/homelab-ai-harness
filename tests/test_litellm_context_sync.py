@@ -254,6 +254,31 @@ class SyncEndToEndTests(unittest.TestCase):
         self.assertEqual(statuses.get("matrix-coder"), "upstream-model-missing")
         self.assertGreaterEqual(report["summary"]["upstream_errors"], 2)
 
+    def test_partial_outage_fixes_reachable_leaves_down_untouched(self):
+        # Spec: "an outage must not corrupt config or block an unrelated
+        # apply" — one upstream down must NOT abort the reachable model's fix.
+        # Regression 2026-12-13: the broad `if report["errors"]` abort let a
+        # down macstudio block the matrix-coder sync entirely.
+        path = self._write_sample()
+        orig = sync_mod.fetch_upstream_models
+
+        def partial_fetch(base, key_raw, host_map, env, timeout=10):
+            if "macstudio" in base:
+                return {}, [base + ": fetch failed: simulated outage"]
+            return fake_fetch(base, key_raw, host_map, env, timeout=timeout)
+
+        try:
+            sync_mod.fetch_upstream_models = partial_fetch
+            report = sync_mod.sync(path, env_file=None, fix=True)
+        finally:
+            sync_mod.fetch_upstream_models = orig
+        self.assertEqual(report["summary"]["rewritten"], 1)
+        self.assertFalse(any("fix aborted" in e for e in report["errors"]))
+        self.assertTrue(any("simulated outage" in e for e in report["errors"]))
+        text = open(path).read()
+        self.assertIn("max_input_tokens: 229376", text)  # matrix-coder fixed
+        self.assertIn("max_input_tokens: 128000", text)  # down model untouched
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

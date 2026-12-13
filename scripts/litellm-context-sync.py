@@ -347,16 +347,26 @@ def sync(config_path, env_file=None, fix=False, timeout=10):
 
     if fix and changes:
         lines = text.splitlines(keepends=True)
+        rewrite_failures = []
         for mo, row in changes:
             idx = mo["max_input_line"]
             old_line = lines[idx]
             newline = re.sub(r"(max_input_tokens:\s*)\d+", r"\g<1>%d" % row["new"], old_line)
             if newline == old_line:
-                report["errors"].append("%s: line rewrite failed at line %d" % (mo["name"], idx + 1))
+                msg = "%s: line rewrite failed at line %d" % (mo["name"], idx + 1)
+                rewrite_failures.append(msg)
+                report["errors"].append(msg)
                 continue
             lines[idx] = newline
             report["summary"]["rewritten"] += 1
-        if report["errors"]:
+        if rewrite_failures:
+            # Only genuine line-rewrite failures abort the write. Upstream
+            # fetch errors (already recorded in report["errors"] above) must
+            # NOT block syncing the reachable models — spec: "an outage must
+            # not corrupt config or block an unrelated apply" (proposal
+            # tier1-litellm-context-sync). Regression: 2026-12-13, a down
+            # macstudio upstream aborted the whole fix while matrix-coder
+            # was reachable and drifted.
             report["errors"].append("fix aborted — no changes written")
             return report
         new_text = "".join(lines)

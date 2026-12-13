@@ -3,7 +3,7 @@
 - slug: tier1-litellm-context-sync
 - date: 2026-12-12
 - tier: 1
-- status: open
+- status: accepted
 
 ## What
 
