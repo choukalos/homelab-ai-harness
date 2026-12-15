@@ -97,10 +97,18 @@
 # vision (VLM), native reasoning — all work. Same recreate command to take effect.
 model_list:
   # -- Inkling-2-Mini via OMLX on Mac Studio M1 (Backup LLM) ----------------
+  # context window 2026-12-13: declared 128000 -> 13616 (tier1-litellm-context-
+  # sync). OMLX was unreachable at sync time (server down + hostname not
+  # resolving), so the sync tool left the value; 13616 is the proposal's
+  # measured honest figure (upstream max_model_len 30000 - 16384 output).
+  # Chuck 2026-12-13: the Mac's usable window fluctuates 30k-120k with load
+  # ("sometimes as low as 30k") — the low-water figure is the safe declaration
+  # for a backup model. A future sync follows reality once upstream is stable
+  # (or a dedicated backup host lands — chuck is looking into one).
   - model_name: studio-inkling-mini
     model_info:
       mode: chat
-      max_input_tokens: 128000
+      max_input_tokens: 13616
       max_output_tokens: 16384
       supports_function_calling: true
       supports_vision: true
@@ -123,7 +131,7 @@ model_list:
   - model_name: matrix-coder
     model_info:
       mode: chat
-      max_input_tokens: 196608
+      max_input_tokens: 229376
       max_output_tokens: 32768
       supports_function_calling: true
       supports_parallel_function_calling: true
@@ -149,7 +157,7 @@ model_list:
   - model_name: matrix-coder-fast
     model_info:
       mode: chat
-      max_input_tokens: 196608
+      max_input_tokens: 229376
       max_output_tokens: 32768
       supports_function_calling: true
       supports_parallel_function_calling: true
