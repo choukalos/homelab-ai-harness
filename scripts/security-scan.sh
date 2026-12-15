@@ -31,6 +31,21 @@
 # check_guest_surface() adds four static regression groups — guest-allowlist,
 # guest-vision, guest-memory-acl, guest-budget — so future changes can't
 # silently widen guest access. See the function for the per-group contract.
+#
+# Repo-hygiene assertion (proposal 2026-12-13-repo-tmp-artifact-guard;
+# false-positive follow-up 2026-12-15): check_repo_hygiene() is the ONLY
+# group that changes the exit code — the scan exits 1 when scratch
+# artifacts are present under the repo root: tmp/ directories, *.bak*
+# files, untracked handoff/plan/verification markdown OUTSIDE docs/,
+# transcript files. Scratch/handoff artifacts belong in
+# /home/chuck/workspace, never under the checked-in tree. REPO_HYGIENE_
+# EXCLUDES (conf) lists grep -E patterns of repo-relative paths to skip
+# (default: ^litellm/backups/ — the sanctioned config-apply rollback
+# backups). REPO_HYGIENE_TOOL_OUTPUT (conf) lists tool-output paths that
+# are durable by design, not scratch (default: ^tmp/pi-long-task/ — the
+# Pi Long Task tool's durable output directory); a tmp/ directory whose
+# entire content is tool output is not flagged. REPO_HYGIENE_REPO
+# overrides the scanned root for fixture tests.
 # =====================================================================
 set -euo pipefail
 
@@ -48,6 +63,8 @@ SMTP_PORTS=()
 MAIL_TOOLS=()
 CDN_CIDRS=()
 NOISE_PATTERNS=()
+REPO_HYGIENE_EXCLUDES=()
+REPO_HYGIENE_TOOL_OUTPUT=()
 if [[ -f "$CONF" ]]; then
   # shellcheck source=/dev/null
   . "$CONF"
@@ -78,6 +95,23 @@ fi
 RETENTION_DAILY_DAYS="${RETENTION_DAILY_DAYS:-90}"
 RETENTION_WEEKLY_WEEKS="${RETENTION_WEEKLY_WEEKS:-52}"
 GUEST_SCAN_ENABLED="${GUEST_SCAN_ENABLED:-1}"
+REPO_HYGIENE_ENABLED="${REPO_HYGIENE_ENABLED:-1}"
+# Fixture-test override: scan a different root instead of the repo (same
+# idea as the GUEST_SCAN_* overrides; documented in security-scan.conf).
+REPO_HYGIENE_REPO="${REPO_HYGIENE_REPO:-}"
+REPO_HYGIENE_FAILED=0
+if [[ ${#REPO_HYGIENE_EXCLUDES[@]} -eq 0 ]]; then
+  # Sanctioned exception: scripts/litellm-config-apply.sh writes rollback
+  # backups to litellm/backups/ (gitignored by design). Without this they
+  # would be flagged as *.bak* scratch on every scan. Adjust in the conf.
+  REPO_HYGIENE_EXCLUDES=('^litellm/backups/')
+fi
+if [[ ${#REPO_HYGIENE_TOOL_OUTPUT[@]} -eq 0 ]]; then
+  # Tool output, not scratch: the Pi Long Task tool's durable output
+  # directory (tmp/pi-long-task/<run-id>/TODO.md + TASK_RESULT.md). False-
+  # positive follow-up to proposal 2026-12-13-repo-tmp-artifact-guard.
+  REPO_HYGIENE_TOOL_OUTPUT=('^tmp/pi-long-task/')
+fi
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -627,6 +661,155 @@ PYEOF
   return 0
 }
 
+# --- Repo-hygiene assertion (proposal 2026-12-13-repo-tmp-artifact-guard) ---
+# Scratch artifacts under the repo root are a hygiene/leak risk: 2026-12-10
+# Chuck flagged the repo-local tmp/ folder ("thats what we check into github
+# and you may be leaking secrets/etc") and the same day's closeout cleaned
+# todo/plan files out of the repo. Scratch/handoff artifacts go to
+# /home/chuck/workspace, never under /home/chuck/homelab. This group is the
+# scan's exit-code driver: any recorded repo-hygiene anomaly makes the whole
+# scan exit 1 (other checks stay report-only, as before).
+#
+# Detections (repo-relative paths; REPO_HYGIENE_EXCLUDES and
+# REPO_HYGIENE_TOOL_OUTPUT patterns skip them):
+#   tmp/ directories        — repo-local scratch (retired 2026-12-10 per
+#                             .gitignore; recurs 2026-12-13). A tmp/ whose
+#                             ENTIRE content is tool output (default: the
+#                             Pi Long Task tool's tmp/pi-long-task/)
+#                             is durable tool output, not scratch
+#                             (2026-12-15 false-positive follow-up).
+#   *.bak* files            — the gitignore *.bak* family (stray backups of
+#                             configs/env files); default-excluded: the
+#                             sanctioned litellm/backups/ rollback chain
+#   handoff/plan/verification markdown — UNTRACKED files OUTSIDE docs/ and
+#                             proposals/ only (docs/ markdown such as
+#                             docs/harness/HANDOVER_TEMPLATE.md is durable
+#                             committed content; proposals/ is lifecycle-
+#                             managed and its slugs legitimately contain
+#                             these words — 2026-12-15 false-positive
+#                             follow-up). Without git (e.g. a fixture copy)
+#                             only root-level matches are flagged — the
+#                             unambiguous scratch case.
+#   transcript files        — *.jsonl (pi-session format) and
+#                             *transcript*.{md,log,txt,json}
+# node_modules/, .git/, and .venv/ are pruned from every find.
+# NOISE_PATTERNS still applies: a suppressed finding is not counted, so the
+# exit code follows the recorded (un-suppressed) findings.
+repo_hygiene_excluded() { # $1 = repo-relative path
+  local p="$1" x
+  for x in "${REPO_HYGIENE_EXCLUDES[@]:-}"; do
+    [[ -z "$x" ]] && continue
+    printf '%s\n' "$p" | grep -qE "$x" && return 0
+  done
+  return 1
+}
+
+# Tool-output paths (durable by design, never scratch). The pattern is
+# matched against the path AND the path with a trailing slash appended, so
+# a directory pattern like '^tmp/pi-long-task/' also matches the directory
+# entry itself, not only files underneath.
+repo_hygiene_tool_output() { # $1 = repo-relative path
+  local p="$1" x
+  for x in "${REPO_HYGIENE_TOOL_OUTPUT[@]:-}"; do
+    [[ -z "$x" ]] && continue
+    printf '%s\n%s\n' "$p" "$p/" | grep -qE "$x" && return 0
+  done
+  return 1
+}
+
+# A directory is "tool output only" when it is empty or every direct child
+# is tool output — i.e. the directory exists solely to hold tool output
+# (the Pi Long Task tool's tmp/ holds tmp/pi-long-task/). Any other child
+# makes the directory scratch and it is flagged as before. A find failure
+# is NOT treated as clean (returns 1 = not exempt).
+# $1 = repo root, $2 = repo-relative dir path.
+repo_hygiene_dir_tool_output_only() {
+  local root="$1" d="$2" child relchild listing
+  if ! listing="$(find "$root/$d" -mindepth 1 -maxdepth 1 2>/dev/null)"; then
+    return 1
+  fi
+  if [[ -z "$listing" ]]; then
+    return 0   # empty directory: no scratch content
+  fi
+  while IFS= read -r child; do
+    relchild="${child#"$root"/}"
+    repo_hygiene_tool_output "$relchild" || return 1
+  done <<< "$listing"
+  return 0
+}
+
+check_repo_hygiene() {
+  (( REPO_HYGIENE_ENABLED )) || return 0
+  local repo="${REPO_HYGIENE_REPO:-$SCRIPT_DIR/..}"
+  if ! repo="$(cd "$repo" 2>/dev/null && pwd)"; then
+    add_finding note repo-hygiene "repo-hygiene scan skipped: root '$repo' not readable"
+    return 0
+  fi
+  local rel p md_list
+
+  # -- tmp/ directories (unless the directory's entire content is tool
+  # output — e.g. the Pi Long Task tool's tmp/pi-long-task/).
+  while IFS= read -r p; do
+    [[ -n "$p" ]] || continue
+    rel="${p#"$repo"/}"
+    repo_hygiene_excluded "$rel" && continue
+    repo_hygiene_dir_tool_output_only "$repo" "$rel" && continue
+    add_finding anomaly repo-hygiene "scratch directory ${rel}/ under the repo root — move scratch/handoff artifacts to /home/chuck/workspace, never under the checked-in tree (proposal repo-tmp-artifact-guard; .gitignore: repo-local tmp/ retired 2026-12-10)"
+  done < <(find "$repo" \( -name .git -o -name node_modules -o -name .venv \) -prune -o -type d -name tmp -print 2>/dev/null || true)
+
+  # -- *.bak* files (the gitignore *.bak* family).
+  while IFS= read -r p; do
+    [[ -n "$p" ]] || continue
+    rel="${p#"$repo"/}"
+    repo_hygiene_excluded "$rel" && continue
+    repo_hygiene_tool_output "$rel" && continue
+    add_finding anomaly repo-hygiene "backup file ${rel} under the repo root — scratch backups go to /home/chuck/workspace, never under the checked-in tree (proposal repo-tmp-artifact-guard)"
+  done < <(find "$repo" \( -name .git -o -name node_modules -o -name .venv \) -prune -o -type f -name '*.bak*' -print 2>/dev/null || true)
+
+  # -- transcript files.
+  while IFS= read -r p; do
+    [[ -n "$p" ]] || continue
+    rel="${p#"$repo"/}"
+    repo_hygiene_excluded "$rel" && continue
+    repo_hygiene_tool_output "$rel" && continue
+    add_finding anomaly repo-hygiene "transcript file ${rel} under the repo root — session transcripts go to /home/chuck/workspace, never under the checked-in tree (proposal repo-tmp-artifact-guard)"
+  done < <(find "$repo" \( -name .git -o -name node_modules -o -name .venv \) -prune -o -type f \( -name '*.jsonl' -o -iname '*transcript*.md' -o -iname '*transcript*.log' -o -iname '*transcript*.txt' -o -iname '*transcript*.json' \) -print 2>/dev/null || true)
+
+  # -- handoff/plan/verification markdown (untracked only; tracked docs are
+  # durable content; docs/ markdown such as docs/harness/HANDOVER_TEMPLATE.md
+  # is durable committed content, proposals/ is lifecycle-managed — 2026-12-15
+  # false-positive follow-up).
+  if git -C "$repo" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    md_list="$(git -C "$repo" ls-files --others --exclude-standard 2>/dev/null \
+      | grep -iE '(handoff|handover|plan|verification)[^/]*\.md$' \
+      | grep -vE '^(proposals|docs)/' || true)"
+  else
+    # No git (fixture copy, or git refuses e.g. dubious ownership): only
+    # root-level matches are unambiguous scratch.
+    md_list="$(find "$repo" -maxdepth 1 -type f \( -iname '*handoff*.md' -o -iname '*handover*.md' -o -iname '*plan*.md' -o -iname '*verification*.md' \) -print 2>/dev/null || true)"
+    md_list="$(printf '%s\n' "$md_list" | sed "s|^${repo%/}/||" || true)"
+  fi
+  while IFS= read -r rel; do
+    [[ -n "$rel" ]] || continue
+    repo_hygiene_excluded "$rel" && continue
+    repo_hygiene_tool_output "$rel" && continue
+    add_finding anomaly repo-hygiene "scratch handoff/plan/verification markdown ${rel} under the repo root — handoff/plan artifacts go to /home/chuck/workspace, never under the checked-in tree (proposal repo-tmp-artifact-guard)"
+  done < <(printf '%s\n' "$md_list")
+
+  # Stdout confirmation + exit-code driver (mirrors the guest-surface group's
+  # clean-state line; violations are counted from the recorded anomalies so
+  # NOISE_PATTERNS suppression fully disables a finding, exit code included).
+  local n
+  n="$(awk -F'\t' '$2 == "repo-hygiene"' "$ANOMALIES" | wc -l)"
+  if (( n > 0 )); then
+    REPO_HYGIENE_FAILED=1
+    echo "repo-hygiene: $n scratch artifact(s) under $repo — scan will exit 1; move them to /home/chuck/workspace"
+  else
+    echo "repo-hygiene: OK (no tmp/ dirs, *.bak* files, scratch handoff/plan/verification markdown, or transcript files under $repo)"
+  fi
+  return 0
+}
+
 # --- Baseline diff table -------------------------------------------------
 # render_diff BASE LIVE: full baseline-vs-live table for the report.
 # The caller normalizes BOTH sides to the same item format (e.g. LISTENERS
@@ -693,6 +876,7 @@ main() {
   check_sensitive_files
   check_processes
   check_guest_surface
+  check_repo_hygiene
   if (( HAS_BASELINE )); then
     check_baseline_age
   fi
@@ -836,6 +1020,14 @@ main() {
   echo "  report:  $REPORT_FILE"
   echo "  alerts:  $ALERTS_LOG (+$n_anom)"
   echo "  metrics: $METRICS_FILE"
+
+  # repo-hygiene is the scan's exit-code driver (proposal
+  # 2026-12-13-repo-tmp-artifact-guard): scratch artifacts under the repo
+  # root fail the scan so the daily timer surfaces them as a failed unit.
+  if (( REPO_HYGIENE_FAILED )); then
+    echo "repo-hygiene: FAIL — scratch artifacts present under the repo root (see report); move them to /home/chuck/workspace"
+    exit 1
+  fi
 }
 
 main

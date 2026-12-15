@@ -11,6 +11,10 @@ Keep the repo's durable state clean. Codifies the 2026-11-22 proposal cleanup
 no external research). Used by the Coding Team (the update-documentation step)
 and all roles (durable state — strategy docs, PRDs, and reports live here too).
 
+## Scratch artifacts
+
+- **Rule:** scratch/handoff artifacts (tmp/ dirs, backup files, handoff/plan/verification drafts, transcripts) go to `/home/chuck/workspace` — never under `/home/chuck/homelab` (the checked-in tree); `scripts/security-scan.sh` fails the daily scan when they appear in the repo (proposal `repo-tmp-artifact-guard`).
+
 ## Proposal lifecycle
 
 - **States:** `open → accepted → applied` / `dismissed` (terminal).
@@ -89,6 +93,41 @@ proposal note).
 4. **Verification record:** the significant work from this session gets its
    applied+verified note.
 
+## Session closeout checklist
+
+When closing out a session ("do the session close out…"), run the scripted
+checklist instead of the manual audit — one run, one summary line per step,
+in this order:
+
+```bash
+scripts/closeout-check.sh
+```
+
+1. **Proposal drift** — `scripts/proposal-drift-check.sh` measures the
+   two-place state (file status vs DB row, archive placement, missing
+   evidence) and prints `proposal drift: N`; fix any item it lists per the
+   Proposal lifecycle rules above.
+2. **Todo/plan retirement** — completed todo/plan files are listed; retire
+   them per the rules above (report only — the script never deletes).
+3. **README "Current state"** — dated Current-state sections older than
+   `STALE_DAYS` (default 7) are flagged; refresh per the rules above.
+4. **Session memory capture** — pending; capture durable outcomes via the
+   `session-memory` skill.
+5. **Transcript sync** — pending; with the user's agreement, sync via the
+   `session-sync` skill.
+6. **Commit & push** — the script reports dirty/unpushed counts only;
+   committing stays a human/agent decision (git-flow skill).
+
+The scripts are read-only reporters — they never mutate proposals, delete
+todo files, or commit. The authoritative rules stay in this skill and
+`proposals/README.md`; the scripts only measure agreement with them.
+
+When a session ends with a handover/verification doc, author it from
+`docs/harness/HANDOVER_TEMPLATE.md` — the `## Accepted deviations` table is
+mandatory: every signed-off or accepted-for-the-window finding gets a row
+(item, what was accepted, why, owner, revisit-by date) before the doc is
+considered complete (proposal `handover-accepted-deviations-section`).
+
 ## Gotchas
 
 - **Two-place drift is the #1 failure** — always check the DB row, not just the
@@ -103,6 +142,10 @@ proposal note).
 
 - `proposals/README.md` — the spec (lifecycle, layout, tiers, Current state).
 - `cli/proposals.sh` — the lifecycle CLI (list/show/accept/dismiss/mark-applied).
+- `scripts/closeout-check.sh` — the session closeout checklist (one run, one
+  summary line per step; read-only).
+- `scripts/proposal-drift-check.sh` — proposal file-vs-DB drift count
+  (used by step 1 of the closeout checklist; exits 1 on drift).
 - `skills/runner/proposals.py` — the DB table (schema; idempotent insert by
   slug).
 - `git-flow` — the commits that ship the housekeeping (one logical change per

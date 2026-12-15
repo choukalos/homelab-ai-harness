@@ -18,12 +18,12 @@
 
 ## Planning + state (authoritative)
 
-- `harness_todo.md` — the improvement plan (P0–P3) and its §3
-  declined/deferred registry. Tick boxes with dated evidence; never
-  delete the file.
-- `docs/harness/IMPROVEMENT_STATE.md` — the authoritative state log:
-  dated per-phase reports (built / staged-inert vs live / deferred with
-  reason / Left for Chuck). Append; do not rewrite history.
+- `docs/harness/IMPROVEMENT_STATE.md` — the authoritative state log: the
+  improvement plan (P0–P3, all phases complete) and its dated per-phase
+  reports (built / staged-inert vs live / deferred with reason / Left for
+  Chuck). Append; do not rewrite history.
+- `docs/harness/DECLINED_PROPOSALS.md` — the declined/deferred registry
+  (moved from the retired `harness_todo.md` §3 on 2026-12-13).
 - `docs/harness/README.md` — index of the harness docs below.
 
 ## Harness measurement docs (docs/harness/)
