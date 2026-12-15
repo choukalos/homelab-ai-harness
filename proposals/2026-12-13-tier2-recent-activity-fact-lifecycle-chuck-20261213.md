@@ -3,7 +3,7 @@
 - slug: tier2-recent-activity-fact-lifecycle-chuck-20261213
 - date: 2026-12-13
 - tier: 2
-- status: open
+- status: accepted
 - type: harness-behavior
 - source: dreamer-dedupe review (tier2-dreamer-dedupe-detection-chuck-20261212, review 2026-12-13, recommendation 4b)
 - target user: chuck
@@ -68,6 +68,15 @@ regenerations, and merge remains available as the bounded cleanup path).
   replace-previous-run + its tests).
 - `skills/runner/memory/interface.py` ONLY if alternative (b) is chosen
   (not recommended now — see wording-arm-floor proposal).
+
+## Decision (2026-12-15, chuck)
+
+ACCEPTED — implement FIRST of the two dedupe follow-ups (root cause: the
+scheduled recent_activity path bypasses write-time dedupe). Recommended
+approach: skill-side lifecycle (update-in-place / replace-previous-run),
+which does not depend on the wording-arm floor. The write-path alternative
+(b) stays gated on `tier2-dedupe-wording-arm-floor-chuck-20261213` landing
+first.
 
 ---
 _Propose-only — behavior change; applying is a human decision (`cli/proposals.sh`)._

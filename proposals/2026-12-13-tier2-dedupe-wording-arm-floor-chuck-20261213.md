@@ -3,7 +3,7 @@
 - slug: tier2-dedupe-wording-arm-floor-chuck-20261213
 - date: 2026-12-13
 - tier: 2
-- status: open
+- status: accepted
 - type: harness-behavior
 - source: dreamer-dedupe review (tier2-dreamer-dedupe-detection-chuck-20261212, review 2026-12-13, recommendation 4c)
 - target user: chuck
@@ -59,6 +59,14 @@ Rollback: revert the call-site gate.
 - `skills/runner/memory/interface.py` (call-site floor in `_dedupe_find`).
 - tests (interface dedupe suite: wording arm + low overlap -> no
   supersede; high overlap -> supersede; lesson-stem arm unaffected).
+
+## Decision (2026-12-15, chuck)
+
+ACCEPTED — implement SECOND, after
+`tier2-recent-activity-fact-lifecycle-chuck-20261213` (root cause first,
+guard hardening second). Ordering nuance from the evidence: this floor must
+land before any EXTENSION of write-path source coverage (e.g. alternative
+(b) of the lifecycle proposal), not before the skill-side lifecycle itself.
 
 ---
 _Propose-only — behavior change; applying is a human decision (`cli/proposals.sh`)._
