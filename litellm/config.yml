@@ -108,7 +108,7 @@ model_list:
   - model_name: studio-inkling-mini
     model_info:
       mode: chat
-      max_input_tokens: 13616
+      max_input_tokens: 105616
       max_output_tokens: 16384
       supports_function_calling: true
       supports_vision: true
