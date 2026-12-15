@@ -7,6 +7,7 @@
   `/health` 200, board UI live at `thor.local:3000`, MCP key scoping verified,
   MySQL migrations ran (7 tables), proxy registration + E2E verified,
   `KANBAN_GITHUB_TOKEN` set + verified. All chuck action items done.)
+- applied: 2026-11-21 — evidence record restored 2026-12-15 (proposal lifecycle reconciliation, scripts/proposal-drift-check.sh): DB row verified status 'applied' (reviewed_at 2026-11-21T00:00:00Z), agreeing with this archived file; original application evidence is in the '- status:' annotation above. File-side fix only — DB untouched.
 - superseded by: `2026-11-21-tier2-mcp-kanban-mcp-first.md` (read-only web
   UI, interactive grooming, 23 tools),
   `2026-11-21-tier2-mcp-kanban-phase2-user-spend.md` (per-user spend

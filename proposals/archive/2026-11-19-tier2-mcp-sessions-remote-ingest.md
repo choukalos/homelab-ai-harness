@@ -24,6 +24,7 @@
   (2026-11-16T21-16-06-464Z…, 585 KB) — sync from the Mac with a single
   sessions_ingest call (session-sync remote mode); thor has no SSH path to
   the Mac. harness_reflection will see the ingested sessions next weekly run.)
+- applied: 2026-11-21 — evidence record restored 2026-12-15 (proposal lifecycle reconciliation, scripts/proposal-drift-check.sh): DB row verified status 'applied' (reviewed_at 2026-11-21T04:11:57Z), agreeing with this archived file; original application evidence is in the '- status:' annotation above. File-side fix only — DB untouched.
 - tier: 2
 - target user: chuck
 - source: workspace/ideas/2026-11-16-mcp-sessions-ingest.md (full design; open question 1 resolved by this review)

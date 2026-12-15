@@ -7,6 +7,7 @@
   (single write path, atomic temp-file rename) on all three write paths
   (`build_reference`, `retry_competitors`, `retry_market`); tests in
   `test_reference.py`. (skill.py only reads the reference JSON — no change needed.)
+- applied: 2026-11-23 — evidence record restored 2026-12-15 (proposal lifecycle reconciliation, scripts/proposal-drift-check.sh): DB row verified status 'applied' (reviewed_at 2026-11-23T14:31:59Z), agreeing with this archived file; original application evidence is in the '- status:' annotation above. File-side fix only — DB untouched.
 - target user: chuck
 
 ## What

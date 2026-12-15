@@ -3,6 +3,7 @@
 - slug: tier2-mcp-kanban-improvements
 - date: 2026-11-21
 - status: applied (2026-11-21)
+- applied: 2026-11-21 — evidence record restored 2026-12-15 (proposal lifecycle reconciliation, scripts/proposal-drift-check.sh): DB row verified status 'applied' (reviewed_at 2026-11-21T00:00:00Z), agreeing with this archived file; original application evidence is in the '- status:' annotation above. File-side fix only — DB untouched.
 - tier: 2
 - target user: chuck
 - follows: `2026-11-21-tier2-mcp-kanban` (deploy), `-mcp-first` (read-only UI,

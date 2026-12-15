@@ -6,6 +6,7 @@
   source+year; `pinned: true` entries survive fresh runs; an empty market
   phase keeps prior values) + `_merge_market_context` (empty-run guard),
   wired into `build_reference` + `retry_market`; tests in `test_reference.py`
+- applied: 2026-11-23 — evidence record restored 2026-12-15 (proposal lifecycle reconciliation, scripts/proposal-drift-check.sh): DB row verified status 'applied' (reviewed_at 2026-11-23T14:31:58Z), agreeing with this archived file; original application evidence is in the '- status:' annotation above. File-side fix only — DB untouched.
 - target user: chuck
 
 ## What
