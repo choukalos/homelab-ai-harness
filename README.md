@@ -44,6 +44,9 @@ Personal homelab focused on:
   `security_todo.md` checked against shipped reality; completed items carry
   dated evidence, genuine remainders are listed as kanban-idea candidates in
   each file's "Remaining work (2026-12-15 triage)" section.
+  `todo_homebridge.md` retired same day — the Homebridge activity-history
+  idea was dropped by chuck (not building; recon/design preserved in git
+  history only).
 
 ---
 
