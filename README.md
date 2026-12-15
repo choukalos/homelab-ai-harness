@@ -9,6 +9,42 @@ Personal homelab focused on:
 - CI/CD driven self-hosted services
 - Privacy-first architecture
 
+## Current state (2026-12-15)
+
+- **Harness improvement plan P0–P3 complete** — per-phase dated log in
+  `docs/harness/IMPROVEMENT_STATE.md` (authoritative state file; golden suite
+  `evals/golden.py`, durable execution traces, reflection upgrades). Remainders
+  sit on a trigger-based wait list (e.g. context-diet scoping ~2027-01-12).
+- **Gateway callbacks:** CF-524 image guardrail + reasoning-effort guard
+  (`homelab_guardrails.cf_guard` / `.reasoning_guard`) and long-term memory
+  inject/capture (`homelab_memory_inject.memory_inject`,
+  `homelab_memory_capture.memory_capture`) are LIVE in `litellm/config.yml`
+  `litellm_settings.callbacks`; the P2-1 telemetry callback
+  (`homelab_telemetry.telemetry`) is staged inert — `TELEMETRY_ENABLED`
+  defaults false in `compose/compose.ai-core.yml`, lands at the batched
+  recreate.
+- **LiteLLM context windows synced AND applied** — commit `e566531`
+  (2026-12-15, context-sync at apply): studio-inkling-mini 13616 → 105616
+  (`max_input_tokens` in `litellm/config.yml`); applied via
+  `scripts/litellm-config-apply.sh`.
+- **Security monitoring deployed** — Phases 6/10/11 of `security_todo.md`:
+  4 active systemd timers (host daily scan, public-surface daily, two weekly
+  digests — verified via `systemctl list-timers 'security-*'`); latest daily
+  verdict (2026-12-15): 0 anomalies / 1 benign note
+  (`/home/chuck/data/security/reports/`).
+- **Proposal lifecycle current (drift 0)** — `proposals/README.md` Current
+  state (2026-12-13): file↔DB state agrees (45 rows); lifecycle via
+  `cli/proposals.sh`.
+- **Pi Long Task tool-output convention** — `tmp/pi-long-task/` is excluded
+  from the repo-hygiene guard as durable tool output
+  (`REPO_HYGIENE_TOOL_OUTPUT` in `scripts/security-scan.conf`, 2026-12-15,
+  follow-up to proposal `2026-12-13-repo-tmp-artifact-guard`); `tmp/` is
+  gitignored.
+- **Stale todos triaged 2026-12-15** — `mcp_admin_todo.md` +
+  `security_todo.md` checked against shipped reality; completed items carry
+  dated evidence, genuine remainders are listed as kanban-idea candidates in
+  each file's "Remaining work (2026-12-15 triage)" section.
+
 ---
 
 # Goals

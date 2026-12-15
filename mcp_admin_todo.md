@@ -2,10 +2,15 @@
 
 > Source requirements: archived at `docs/office-admin-requirements.md`
 > (2026-12-10; RETIRED banner there).
-> Status: **Phase 0 + Phase 1 code DONE 2026-12-06** (deployed, 10/10
-> tests, LiteLLM `chuck-personal` gate verified). Blocked: Google OAuth
-> consent returns Error 400 (parked — resume with the address-bar URL +
-> error text; see §8A). **Mail phase CLOSED 2026-12-10 (chuck): not
+> Status (**2026-12-15 triage**): **Phase 0 + Phase 1 code DONE
+> 2026-12-06** (deployed, 10/10 tests); **LiteLLM config APPLIED** (live
+> `config.yml` carries the `mcp_office_admin` entry, line 421; apply
+> receipt commit c9138d8 2026-12-13); container `mcp_office_admin` Up on
+> `ai-net` (`docker ps` 2026-12-15). Still blocked: Google OAuth consent
+> returns Error 400 (parked — no `google-token.json` in the state dir as
+> of 2026-12-15; resume with the address-bar URL + error text; see §8A).
+> Runtime key-gate verification (chuck sees tools, dylan/agents see zero)
+> not yet confirmed — needs the proxy API keys. **Mail phase CLOSED 2026-12-10 (chuck): not
 > happening** — all Yahoo third-party access paths dead for his account
 > (no app passwords, basic-auth IMAP discontinued, no individual mail
 > OAuth; Gmail forwarding needs a paid Yahoo plan — rejected). Mail tools
@@ -16,7 +21,14 @@
 > hosted on Thor, chuck-only via the LiteLLM per-tool permission layer,
 > consumed remotely (pi.dev laptop → LiteLLM → CF tunnel → Thor).
 
-## 0. Current-state findings (surveyed 2026-12-06)
+## 0. Current-state findings (surveyed 2026-12-06; re-surveyed 2026-12-15)
+
+**Re-survey 2026-12-15 (triage):** container `mcp_office_admin` Up on
+`ai-net`; `litellm/config.yml` now carries the `mcp_office_admin` entry
+(lines 417–423, streamable HTTP `/mcp`) — the staged apply has happened;
+live and `config.proposed.yml` are in sync (18 `mcp_servers` entries).
+`chuck-personal` gate comment present (line 417); runtime key-gate
+verification still pending. Everything below stands as surveyed.
 
 What the build plugs into — verified against the live system:
 
@@ -150,7 +162,9 @@ State dir on host: `/home/chuck/data/ai-admin/` —
 - [x] 200-event cap + audit lines.
 - [ ] **BLOCKED on Google consent: Error 400** (persists after branding +
       test-user fixes — see §8A parked note). Manual fetch/search test
-      deferred to the resume session.
+      deferred to the resume session. *(re-confirmed 2026-12-15: no
+      `google-token.json` in `/home/chuck/data/ai-admin/` — consent still
+      outstanding.)*
 
 **Exit:** code complete + deployed + 10/10 tests; blocked only on the
 one-time browser consent.
@@ -174,55 +188,96 @@ calendar-only (`include_email=false` path).
 
 ### Phase 3 — `summarize_day` + polish (≈1 h)
 - [ ] Compose digest per the requirements output shape; 50 events /
-      25 highlights caps; email block omitted when `include_email=false`.
-- [ ] `RATE_LIMITED`/`UNAVAILABLE` structured errors everywhere.
-- [ ] README (setup, `.env`, first-run OAuth via docker exec, client
-      pointer).
-- [ ] E2E: one `summarize_day` call → digest the LLM can present.
+      25 highlights caps; email block omitted when `include_email=false`
+      (**OPEN 2026-12-15** — `server.py` `summarize_day` handler still
+      returns the stub: "Phase 3 composes the digest" comment).
+- [x] `RATE_LIMITED`/`UNAVAILABLE` structured errors everywhere —
+      **DONE 2026-12-15** — implemented in the Phase-0 stub layer
+      (`server.py` `_guard`/`_unavailable`; every call audited +
+      rate-limited; `test_rate_limiter_*` green in the 10/10 run).
+- [x] README (setup, `.env`, first-run OAuth via docker exec, client
+      pointer) — **DONE 2026-12-15** — `mcp/servers/office_admin/README.md`
+      exists (status block dated 2026-12-10; mail-CLOSED documented).
+- [ ] E2E: one `summarize_day` call → digest the LLM can present
+      (**OPEN 2026-12-15** — blocked behind the digest implementation +
+      Google consent).
 
 ### Phase 4 — Hardening (≈1 h)
-- [ ] Egress allowlist enforced in the HTTP/IMAP wrapper.
-- [ ] Rate limiter wired into every tool (60/min, 20/min read_message).
-- [ ] Audit rotation + 7-day retention verified (test with fake timestamps).
+- [ ] Egress allowlist enforced in the HTTP/IMAP wrapper (**OPEN
+      2026-12-15** — allowlist defined in `config.py` but the comment
+      "phase 4 wires this into the clients" still stands; no enforcement
+      module).
+- [x] Rate limiter wired into every tool (60/min, 20/min read_message) —
+      **DONE 2026-12-15** — live from Phase 0 (every call audited +
+      rate-limited; `test_rate_limiter_global_exhaustion` +
+      `test_rate_limiter_per_tool` in the 10/10 green run).
+- [x] Audit rotation + 7-day retention verified (test with fake
+      timestamps) — **DONE 2026-12-15** — `test_audit_rotates` +
+      `test_audit_appends_jsonl` in the 10/10 green run (rotation shift
+      bug fixed during Phase-0 testing).
 - [ ] Fail-closed tests: missing env, expired/unrefreshable token, IMAP
-      disconnect mid-call.
-- [ ] Unit tests: caps, limiter, audit writer.
-- [ ] Write-path grep gate clean (`smtp|insert|patch|delete|expunge|store`).
+      disconnect mid-call (**OPEN 2026-12-15** — `tests/test_phase0.py`
+      covers config defaults + stub shapes, not these failure modes;
+      IMAP cases moot with mail closed — env/token cases remain).
+- [x] Unit tests: caps, limiter, audit writer — **DONE 2026-12-15** —
+      10 tests incl. window-parsing caps, both limiter tests, both audit
+      tests (10/10 green in the built image, 2026-12-06).
+- [x] Write-path grep gate clean (`smtp|insert|patch|delete|expunge|store`)
+      — **DONE 2026-12-15** — triage grep over all `*.py` finds no write
+      primitives (only a "PKCE verifier" comment false-positive).
 
 ### Phase 5 — Integration + gate (≈1 h, needs approval windows)
-- [ ] `litellm/config.yml`: add `mcp_office_admin` (streamable HTTP `/mcp`,
+- [x] `litellm/config.yml`: add `mcp_office_admin` (streamable HTTP `/mcp`,
       `extra_headers: [Authorization]`, timeout 7200) + header comment —
-      **STAGED 2026-12-06** in `litellm/config.proposed.yml`
+      **DONE 2026-12-15** — live `config.yml` carries the entry (lines
+      417–423) incl. the chuck-personal comment; live + proposed in sync.
 - [x] **Do NOT add the server to `family-mcp-full`.** `chuck-personal`
       group created 2026-12-06 (`fc65ddd0-00d3-4b8d-b4cb-f5aed7142f83`):
       `mcp_office_admin` only + chuck's key only (dylan/agents excluded).
 
 - [x] Backup config: `/home/chuck/data/ai-admin` added to the thor.json
       weekly `misc` tar (2026-12-06).
-- [ ] Apply LiteLLM config (`scripts/litellm-config-apply.sh`) — pending
-      quiet window (see header note).
+- [x] Apply LiteLLM config (`scripts/litellm-config-apply.sh`) —
+      **DONE 2026-12-15** — applied (apply-script swap receipt in commit
+      c9138d8 2026-12-13); live config carries the entry; container Up.
 - [ ] Verify: chuck key sees the 6 tools via proxy; **dylan key sees
-      zero**; an agent key sees zero; `tools/call` E2E with chuck key.
+      zero**; an agent key sees zero; `tools/call` E2E with chuck key
+      (**OPEN 2026-12-15 — not verifiable from this host**: needs the
+      proxy API keys; the group itself is created, see below).
 - [ ] Security hygiene pass (house `security-review` checklist): secrets in
-      diff, compose interpolation, container perms; state dir 0700/0600.
-- [ ] Docs: README + requirements-doc status + proposal lifecycle per
-      docs-housekeeping (requirements archived to
-      `docs/office-admin-requirements.md` 2026-12-10 with mail-CLOSED
-      banner).
+      diff, compose interpolation, container perms; state dir 0700/0600
+      (**OPEN 2026-12-15** — state dir 0700 + 0600-class files re-confirmed
+      on triage, but `audit.jsonl` is 0664; full hygiene pass not done).
+- [x] Docs: README + requirements-doc status + proposal lifecycle per
+      docs-housekeeping — **DONE 2026-12-15** — server README exists;
+      requirements archived to `docs/office-admin-requirements.md` with
+      mail-CLOSED banner (commit 4df4722 2026-12-10).
 
 **Total: ≈6–8 h** (requirements estimate 5–7 h + integration/hardening
 buffer for the access-group gate).
 
 ## 4. Integration checklist (single page)
 
-- [ ] `mcp/servers/office_admin/` built + tests green
-- [ ] `compose/compose.mcp.yml` service up on `ai-net`, uid 1000, state vol
-- [ ] `.env`: GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET / YAHOO_APP_PASSWORD
-- [ ] Google OAuth first-run done (paste-the-code)
-- [ ] `litellm/config.yml` mcp_servers entry + apply script run (approved window)
-- [ ] New chuck-only access group; dylan + agent keys denied (verified)
-- [ ] Backup config updated
-- [ ] Security review + grep write-path gate clean
+- [x] `mcp/servers/office_admin/` built + tests green — **2026-12-15**
+      (10 tests in `tests/test_phase0.py`; container Up)
+- [x] `compose/compose.mcp.yml` service up on `ai-net`, uid 1000, state vol
+      — **2026-12-15** (`docker ps`: `mcp_office_admin Up`; compose entry
+      at line 471)
+- [x] `.env`: GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET / YAHOO_APP_PASSWORD
+      — **2026-12-15** (all four names incl. YAHOO_USERNAME present;
+      values not inspected)
+- [ ] Google OAuth first-run done (paste-the-code) — **BLOCKED 2026-12-15**
+      (Google consent Error 400; no token file in the state dir; §8A)
+- [x] `litellm/config.yml` mcp_servers entry + apply script run (approved
+      window) — **2026-12-15** (entry live at line 421; apply receipt
+      commit c9138d8 2026-12-13)
+- [ ] New chuck-only access group; dylan + agent keys denied (verified) —
+      group **created** 2026-12-06 (`chuck-personal`, `fc65ddd0-…`);
+      runtime denial **unverified** (needs proxy keys — 2026-12-15)
+- [x] Backup config updated — **2026-12-15** (`ai-admin` path present in
+      `scripts/backup-hosts/thor.json`)
+- [ ] Security review + grep write-path gate clean — grep gate **clean
+      2026-12-15**; full security review still open
 
 ## 5. Test plan (summary)
 
@@ -357,4 +412,31 @@ inside the container, chuck opens it, sends the code back. Debug next time
 with the EXACT address-bar URL + error text at the 400 (that pinpoints it:
 redirect_uri_mismatch vs invalid_scope vs consent-screen issue). Server
 code is done, deployed, tested (10/10); only the one-time browser consent
-is outstanding.
+is outstanding. *(re-confirmed 2026-12-15: still parked — no token file on
+the host.)*
+
+## Remaining work (2026-12-15 triage)
+
+Genuine open items after triaging every checkbox against shipped reality —
+phrased as kanban-idea candidates:
+
+1. **Debug + complete Google OAuth consent (Error 400)** — resume via the
+   §8A path (`docker exec mcp_office_admin python auth_google.py url`),
+   capture the exact address-bar URL + error text at the 400; unblocks all
+   calendar work.
+2. **Calendar manual fetch/search test** with real creds once consent
+   lands (Phase 1 exit test: windowed fetch + client-side filter, 200-cap).
+3. **Implement `summarize_day` digest composition** (Phase 3: requirements
+   output shape, 50-event/25-highlight caps, email block omitted when
+   `include_email=false` — calendar-only since mail is closed).
+4. **E2E `summarize_day`** → digest the LLM can present (after #3 + #1).
+5. **Wire the egress allowlist into the HTTP client** (Phase 4:
+   `config.egress_allowlist` is defined but not enforced anywhere).
+6. **Fail-closed tests**: missing env, expired/unrefreshable token (IMAP
+   disconnect cases moot — mail closed).
+7. **Runtime key-gate verification**: chuck key sees the 6 tools via the
+   proxy, dylan + agent keys see zero, `tools/call` E2E with chuck key
+   (needs the proxy API keys — not doable from this host).
+8. **Security hygiene pass** (house `security-review` checklist): secrets
+   in diff, compose interpolation, container perms; note `audit.jsonl` is
+   0664 on the 0700 state dir — tighten if desired.

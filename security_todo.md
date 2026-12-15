@@ -280,7 +280,7 @@ from the v1.92 the original plan was researched on):
         `assigned_key_ids` = hashed tokens (verified in source:
         `_sync_add_access_group_to_keys` matches `LiteLLM_VerificationToken.token`).
         DB check: both key rows carry `access_group_ids = {07c1acf8-…}`.
-  - [ ] (If Dylan gets a narrower set later: second group `dylan-mcp-scoped` with his subset + his key only; a key in two groups gets the union — so use exactly one group per key.)
+  - [ ] (If Dylan gets a narrower set later: second group `dylan-mcp-scoped` with his subset + his key only; a key in two groups gets the union — so use exactly one group per key.) — *conditional, not triggered (2026-12-15 triage: dylan still on `family-mcp-full`, §1 inventory)*
 - [x] `memory-service` key: leave with **no** MCP grant (models only) — default-deny covers it.
 - [x] `default_user_id` key: no grant (blocked in Phase 3 anyway).
 - [x] **Master key behavior (verified in v1.104.0 source, not just the old v1.92 note):** `mcp_server_manager.get_allowed_mcp_servers` → `admin_view_unscoped(user_api_key_auth)` = admin view + no explicit `object_permission.mcp_servers` → **whole registry**. Master key (proxy admin, no object_permission) still sees all 12 after the change → internal containers (skill-runner, mcp_*) that authenticate with it are unaffected. Documented in thor_public_access_model.md (Phase 7).
@@ -410,15 +410,15 @@ deny does **not** break it.)
 `.110`) ARP on the **same** `enp3s0` interface → no separate VLAN/gateway.
 One ufw rule covers the whole LAN.
 
-- [ ] SSH baseline (F9): `sshd -T | grep -iE '^(passwordauthentication|permitrootlogin|kbdinteractiveauthentication|pubkeyauthentication)'`
-  - [ ] **KEY FIRST pre-work (2026-11-28, `docs/thor_manual_tasks.md` Phase 16a):** `~/.ssh/authorized_keys` on thor is **empty (0 bytes)** — chuck logs in by password today. Generate dedicated keypairs on the **laptop** (`chuck-laptop`) and **Mac Studio** (`chuck-studio`), install both on thor + matrix (`192.168.4.55`), and verify key-only login from each machine BEFORE turning password auth off. Both servers are headless (no KVM/IPMI) — a lockout means re-cabling.
-  - [ ] ensure `passwordauthentication no`, `permitrootlogin no`, `pubkeyauthentication yes` (⚠️ `/etc/ssh/sshd_config.d/50-cloud-init.conf` exists — sshd is first-match-wins in lexical order, so edit it in place or name the new drop-in `10-*.conf`, not `99-*.conf`; `sshd -t` before `systemctl reload ssh`)
-  - [ ] ⚠️ **LAN session only — do at home, not via the router OpenVPN.**
+- [ ] SSH baseline (F9): `sshd -T | grep -iE '^(passwordauthentication|permitrootlogin|kbdinteractiveauthentication|pubkeyauthentication)'` — **unverifiable without root (2026-12-15 triage): `sshd -T` needs root; chuck's LAN session**
+  - [ ] **KEY FIRST pre-work (2026-11-28, `docs/thor_manual_tasks.md` Phase 16a):** `~/.ssh/authorized_keys` on thor is **empty (0 bytes)** — chuck logs in by password today. Generate dedicated keypairs on the **laptop** (`chuck-laptop`) and **Mac Studio** (`chuck-studio`), install both on thor + matrix (`192.168.4.55`), and verify key-only login from each machine BEFORE turning password auth off. Both servers are headless (no KVM/IPMI) — a lockout means re-cabling. *(re-confirmed 2026-12-15: `~/.ssh/authorized_keys` still **0 bytes** — pre-work not done.)*
+  - [ ] ensure `passwordauthentication no`, `permitrootlogin no`, `pubkeyauthentication yes` (⚠️ `/etc/ssh/sshd_config.d/50-cloud-init.conf` exists — sshd is first-match-wins in lexical order, so edit it in place or name the new drop-in `10-*.conf`, not `99-*.conf`; `sshd -t` before `systemctl reload ssh`) — **unverifiable without root (2026-12-15): pending chuck's LAN session**)
+  - [ ] ⚠️ **LAN session only — do at home, not via the router OpenVPN.** *(pending — chuck manual work, 2026-12-15)*
         Remote access currently rides the router's OpenVPN (Tailscale plan
         dropped 2026-11-06); a lockout mid-change would kill the only remote
         path. Tracked as a manual task in `docs/thor_manual_tasks.md`
         (Phase 16 — full copy-paste incl. headless safety nets).
-- [ ] ufw (rules settled 2026-11-28 — single /22 allow v4 + router-ULA allow v6; execute from a LAN session):
+- [ ] ufw (rules settled 2026-11-28 — single /22 allow v4 + router-ULA allow v6; execute from a LAN session) — **not executed (2026-12-15 triage): `ufw status` needs root; awaiting chuck's LAN session**:
   ```bash
   sudo ufw default deny incoming
   sudo ufw default allow outgoing
@@ -429,12 +429,12 @@ One ufw rule covers the whole LAN.
   ```
   (The explicit `port 22` rule is subsumed by the subnet allows; keep a narrower SSH-only rule only if we decide SSH should be tighter than the rest.)
   **Headless safety (2026-11-28 — no KVM/IPMI/BMC on thor):** laptop key verified in a fresh key-only session first (step 0, both servers); keep a live session open (established connections survive `ufw enable`); 10-min auto-rollback watchdog — `nohup sudo bash -c 'sleep 600 && ufw disable' >/dev/null 2>&1 & echo $! | sudo tee /tmp/ufw-watchdog.pid` — killed after verification. Full copy-paste: `docs/thor_manual_tasks.md` Phase 16.
-- [ ] Verify after enable (do NOT do this from a remote session that isn't on the LAN):
-  - [ ] LAN client (Mac Studio, `.4.x`) can reach Thor over **v4 and v6**: SSH, Grafana `:3001`, kanban board `:3000`, `llm.choukalos.com` / `siri.choukalos.com`
-  - [ ] `.5.x` device (e.g. `192.168.5.100`) reaches the same — proves the /22 covers the second DHCP range
-  - [ ] public routes (tunnel) still work from cellular
-  - [ ] `ss -tlnp` unchanged (ufw doesn't rebind anything) — expected set (2026-11-28): `0.0.0.0:{22,80,443}` + `192.168.4.54:{3000,3001,3306,4000,5000,6333,8081,8082,8091,8100,8101,9090,9091,9100}`
-  - [ ] Negative test (cellular): direct connect to `192.168.4.54:3001` fails (already NAT-blocked; ufw adds the host-level deny)
+- [ ] Verify after enable (do NOT do this from a remote session that isn't on the LAN): **(all blocked on ufw enable — 2026-12-15 triage)**
+  - [ ] LAN client (Mac Studio, `.4.x`) can reach Thor over **v4 and v6**: SSH, Grafana `:3001`, kanban board `:3000`, `llm.choukalos.com` / `siri.choukalos.com` — *(manual — chuck's LAN session, 2026-12-15)*
+  - [ ] `.5.x` device (e.g. `192.168.5.100`) reaches the same — proves the /22 covers the second DHCP range — *(manual — chuck, 2026-12-15)*
+  - [ ] public routes (tunnel) still work from cellular — *(manual — chuck; public routes continuously verified in real use through the 2026-11-30→12-04 trip, §7 — re-test after ufw enable)*
+  - [ ] `ss -tlnp` unchanged (ufw doesn't rebind anything) — expected set (2026-11-28): `0.0.0.0:{22,80,443}` + `192.168.4.54:{3000,3001,3306,4000,5000,6333,8081,8082,8091,8100,8101,9090,9091,9100}` — *(2026-12-15: current `ss -tln` matches this expected set exactly; formal re-check pending ufw enable)*
+  - [ ] Negative test (cellular): direct connect to `192.168.4.54:3001` fails (already NAT-blocked; ufw adds the host-level deny) — *(manual — chuck, 2026-12-15)*
 - [x] **Guest network (D4, closed 2026-11-28):** none (chuck). An **IoT SSID** exists but is granted the **same DHCP range** (`.4`–`.7`, inside the /22) → IoT devices are indistinguishable from regular devices by IP, so no IP-based carve-out is possible or needed. Their traffic targets **Homebridge on Lego (`192.168.5.100`**, backup Athena `192.168.5.110`) — L2 peers in the same segment, no path through Thor. Residual (accepted): IoT devices could technically reach Thor's LAN-bound services above — trusted home LAN, low-value services, and they're already bound to `192.168.4.54`, not `0.0.0.0`.
 
 Rollback: `sudo ufw disable`.
@@ -548,6 +548,11 @@ Rollback: repoint consumer env vars to `${LITELLM_MASTER_KEY}`, recreate, `./hom
 > **Phase 13** (key lifecycle tooling, `.env` dedupe, alias-based capability
 > map, agent key conventions) — the agent-driven subset of this agenda
 > (items 1/2-lite/4 for the LiteLLM class). The rest of this agenda stands.
+>
+> **2026-12-15 triage:** still a stub — genuinely pending. Phase 13 shipped
+> the LiteLLM slice (2026-11-26); the broader program (all-secrets inventory,
+> per-service delivery, SOPS/at-rest, rotation runbooks, breach table-top)
+> remains un-groomed.
 
 **Current state (facts, 2026-11-21):**
 - One massive `.env` at repo root — 97 vars, ~30 secrets (LiteLLM keys,
@@ -685,7 +690,7 @@ intentional change — silent drift is the signal.
 - [x] **Alert delivery (D7 — decide before wiring):** decided **(c) + (a) now, (b) later** — metrics wired via `node_exporter_textfile` (`security_scan_anomalies_total`, `security_scan_notes_total`, `security_scan_last_run_timestamp_seconds` → `metrics/security_scan.prom`, node-exporter textfile collector in compose.monitoring.yml); file-only `alerts.log` + `./homelab.sh security status` on demand; Siri/Shortcuts push remains net-new (later)
 - [x] **On-demand status:** `./homelab.sh security status` — latest report verdict, unread alert count, baseline age (stale baseline is itself a warning) — **built + verified 2026-11-27**
 - [x] **Retention:** prune daily reports > 90d, weekly digests > 52w (inside the scan) — **built + verified 2026-11-27** (synthetic aged-report test)
-- [ ] **False-positive tuning:** first 2 weeks = observation mode (report only, nothing escalated); then set thresholds from observed noise (apt upgrades, container recreates, Chuck's own LAN logins) — **`OBSERVATION_MODE=1` is the conf default; observation mode started 2026-11-27 (deployed); the 2-week tuning step is due ~2026-12-11** (runbook §6)
+- [ ] **False-positive tuning:** first 2 weeks = observation mode (report only, nothing escalated); then set thresholds from observed noise (apt upgrades, container recreates, Chuck's own LAN logins) — **`OBSERVATION_MODE=1` is the conf default; observation mode started 2026-11-27 (deployed); the 2-week tuning step is due ~2026-12-11** (runbook §6) — **OVERDUE 2026-12-15 triage: tuning has NOT run; `OBSERVATION_MODE=1` still set (`scripts/security-scan.conf:24`); observation data exists (dailies flowing — 2026-12-15 verdict: 0 anomalies / 1 benign note) — do the tune step**
 
 Rollback: `systemctl disable --now security-scan-daily.timer` (+ weekly); scripts are additive (new files only) — deletion is the full rollback. No service changes.
 
@@ -789,7 +794,7 @@ Rollback: `systemctl disable --now security-scan-daily.timer` (+ weekly); script
       prompt size (prefill is ~linear in tokens); (d) per-model 408-rate
       tracking in Grafana. Evidence: `docker logs litellm-proxy`
       2026-12-06 01:12–01:43Z (10× 408); vLLM healthy after (9k-token prefill
-      0.5 s — transient GPU contention, not standing). **Not urgent**
+      0.5 s — transient GPU contention, not standing). **Not urgent** *(2026-12-15 triage: no research artifact found in the repo — still open)*
 - [ ] **11.4 Hugo pin** — laptop `~/bin/hugo` 0.165.0 → ≥0.168.0 (chuck,
       laptop; kanban container already 0.170.1 — the gap is the build
       binary); then registry version refresh. **Strengthened 2026-12-06:**
@@ -798,6 +803,7 @@ Rollback: `systemctl disable --now security-scan-daily.timer` (+ weekly); script
       GHSA-r48v-r4vw-h9v8 build-host file disclosure, GHSA-r73q-gwx2-fpxm
       sandbox escape) — report:
       `/home/chuck/data/security-surface/reports/cve-refresh-2026-12.md`
+  *(2026-12-15 triage: laptop-side — cannot verify from thor; left to chuck)*
 - [x] **11.5 monthly §9 pass** — HELPER BUILT 2026-12-06:
       `scripts/security-cve-refresh.sh` reads the registry stack, queries
       OSV per component@version, diffs vs the seen-list (new-since-last-pass
@@ -820,7 +826,7 @@ Rollback: `systemctl disable --now security-scan-daily.timer` (+ weekly); script
       git-sync suspected); recurs in a later daily run = investigate. Also
       standing: cloudflared drift 2026.10.7 → 2026.12.0 (weekly cadence
       update). ~~CF_API_TOKEN unset~~ resolved 2026-12-06 (monitoring token
-      file wired — see 11.1 above)
+      file wired — see 11.1 above) *(2026-12-15 triage: worktree anomaly did **NOT** recur — zero mentions in daily reports 2026-12-07→15, closed as transient; the cloudflared drift sub-item stays open — running 2026.10.7 (verified 2026-12-15 via `docker exec cloudflared cloudflared --version`), target 2026.12.0)*
 - [x] **HSTS — RESOLVED 2026-12-06:** chuck set the CF edge max-age to
       15552000 (6 mo, CF's recommendation) with includeSubDomains; verified
       live on probed domains (plus forced HTTPS 301 + TLS 1.2+ floor from
@@ -1037,19 +1043,19 @@ rotation runbooks (MySQL, Qdrant, app keys).
 
 | # | Question | Notes |
 |---|---|---|
-| D7 | Alert delivery channel for Phase 10 anomalies | File + Grafana metric now, Siri/Shortcuts push later? See Phase 10 options (a/b/c) |
+| D7 | Alert delivery channel for Phase 10 anomalies | File + Grafana metric now, Siri/Shortcuts push later? See Phase 10 options (a/b/c). **2026-12-15 triage note: effectively decided 2026-11-27 (Phase 6 D7 row) — (c) alerts.log + (a) Grafana metrics wired; (b) Siri/Shortcuts push remains net-new "later"** |
 
 ---
 
 ## 7. End-to-end verification (after all phases)
 
-- [ ] **Mac Studio (LAN, Chuck's key):** chat via `llm.choukalos.com` ✅; MCP tool call (e.g. media image gen) ✅; `siri.choukalos.com` ask + skill launch ✅
+- [ ] **Mac Studio (LAN, Chuck's key):** chat via `llm.choukalos.com` ✅; MCP tool call (e.g. media image gen) ✅; `siri.choukalos.com` ask + skill launch ✅ — *(2026-12-15 triage: inline ✅ marks present but box never ticked; not independently verifiable from thor — chuck to confirm and close)*
 - [x] **Mac Studio (cellular, Chuck's key):** same three ✅ — verified by real use: chuck remote M–Th (2026-11-30 → 12-04), everything worked from off-LAN (the trip test, per chuck 2026-12-06)
-- [ ] **Dylan's device (his key):** chat + one MCP tool — Dylan not interested in running the test (2026-12-06, per chuck); alternate validation path TBD (e.g. a second family key exercised from an off-LAN device)
+- [ ] **Dylan's device (his key):** chat + one MCP tool — Dylan not interested in running the test (2026-12-06, per chuck); alternate validation path TBD (e.g. a second family key exercised from an off-LAN device) — **genuinely open; blocker unchanged as of 2026-12-15 triage (alternate path still TBD)**
 - [x] **Negative tests (outside LAN):** verified 2026-12-06 — no key → 401, wrong key → 401 (also held off-LAN: D8 probe canaries 28/28). Expected-value updates vs the original seed: `GET /` with a valid key → **200 Swagger UI** (LiteLLM 1.104 serves the API docs at `/`; key-gated, not an admin route — the old "404" expectation is superseded); `/ui/` with valid key → 200 (the documented registry deviation: admin UI behind the key gate, 401 without)
-- [ ] **memory-service key (LAN):** 0 MCP servers, models only
-- [ ] **internal-service key (LAN):** models work, 0 MCP servers; master key no longer present in the 6 internal container envs (Phase 8)
-- [ ] `ss -tlnp` matches Phase 4 expected survivors; `ufw status` active — `ss` side verified 2026-12-06 (only 22/80/443 on all interfaces; everything else LAN-bound `192.168.4.54:*` or loopback); **ufw pending Phase 5** (chuck manual work)
+- [x] **memory-service key (LAN):** 0 MCP servers, models only — **DONE 2026-12-15 triage** (evidence: verified 2026-11-15 Phase 2 — memory-service key → 0 MCP servers, default-deny proven live; §1 inventory refreshes through 2026-11-28 still record "MCP: none"; the 2026-11-30 group addition was internal-service only)
+- [x] **internal-service key (LAN):** models work, 0 MCP servers; master key no longer present in the 6 internal container envs (Phase 8) — **DONE 2026-12-15 triage** (evidence: models verified 2026-11-28 Phase 8 — matrix-coder completion OK; carrier purge verified — 7 containers recreated, `key-sync-check` ALL IN SYNC. Note: the "0 MCP servers" expectation is **superseded** — `family-mcp-full` (15 servers) added to this key 2026-11-30 to fix skill-runner MCP 403s, §1 inventory)
+- [ ] `ss -tlnp` matches Phase 4 expected survivors; `ufw status` active — `ss` side verified 2026-12-06 (only 22/80/443 on all interfaces; everything else LAN-bound `192.168.4.54:*` or loopback); **ufw pending Phase 5** (chuck manual work) — *(2026-12-15 triage: `ss -tln` re-verified — matches expected survivors exactly; ufw still pending, unverifiable without root)*
 - [x] Grafana: spend panels live (Phase 10 deploy verification); the "401" expectation is superseded — **anonymous viewer is deliberate** (`GF_AUTH_ANONYMOUS_ENABLED=true`, Org Role Viewer, `compose.monitoring.yml`; LAN-bound only); `/api/user` → 401 confirmed 2026-12-06
 - [x] Security scan (Phase 10): daily timer active, first daily report generated; test anomaly (temporary listener) detected in the next run and cleared — timers re-verified 2026-12-06 (all 4 security timers listed, dailies ran 00:30/01:18 UTC)
 - [x] Public surface (Phase 11): registry lint clean (8 Caddy hostnames = registry domains; CF side token-gated), external probes live from the D8 vantage point (`homelab_probe`, every 6h), InvestHub DB schema-diff baseline captured (26 tables / 244 columns / 18 privilege rows), blog content-hash check green, plausible admin-block probe green — verified 2026-12-06 (daily scan 17/17 OK; open follow-ups listed in the Phase 11 section)
@@ -1102,7 +1108,7 @@ rotation runbooks (MySQL, Qdrant, app keys).
 
 | # | Sev | Item | Where | Fix / action |
 |---|---|---|---|---|
-| 9.3-M1 | MED | **MySQL 8.4.11** hit by Oracle Oct CPU: CVE-2026-101679 (7.5, unauth, network → DoS/crash) + replication/optimizer CVEs (affected 8.4.0–8.4.12). **LAN-only** (0.0.0.0:3306, not tunnel-routed) → risk = bad LAN device, not internet. Ubuntu apt has **no 8.4.13 yet** (candidate still 8.4.11). | host `mysql-server` 8.4.11 | Wait for Ubuntu to ship 8.4.13+ (then `apt upgrade`), or add Oracle MySQL apt repo. Low urgency (LAN-only). |
+| 9.3-M1 | MED | **MySQL 8.4.11** hit by Oracle Oct CPU: CVE-2026-101679 (7.5, unauth, network → DoS/crash) + replication/optimizer CVEs (affected 8.4.0–8.4.12). **LAN-only** (0.0.0.0:3306, not tunnel-routed) → risk = bad LAN device, not internet. Ubuntu apt has **no 8.4.13 yet** (candidate still 8.4.11). | host `mysql-server` 8.4.11 | Wait for Ubuntu to ship 8.4.13+ (then `apt upgrade`), or add Oracle MySQL apt repo. Low urgency (LAN-only). **RESOLVED 2026-12-15 triage: Ubuntu shipped it — host now runs 8.4.13.1 (`apt-cache policy mysql-server`: Installed/Candidate 8.4.13.1-0ubuntu0.26.04.1), above the affected 8.4.0–8.4.12 range** |
 | 9.3-N1 | LOW | ✅ **RESOLVED 2026-10-21** — **nginx** (invest-hub client) bumped `1.27-alpine` → `1.31-alpine` in the invest-hub repo `client/Dockerfile`; CI rebuilt + redeployed (image 976a00c55f2c, 18:53Z); running `nginx/1.31.7` = at/above the "not vulnerable" floor (1.31.7+) for all 5 advisories. Note: mainline 1.31 chosen over stable 1.30 — fully patched either way. Config re-verified minimal (listen 80, try_files, proxy_pass only). | `choukalos/invest-hub` → `client/Dockerfile` | Done. (Future: consider pinning exact patch version, e.g. `nginx:1.31.7-alpine`, for reproducibility.) |
 | 9.3-H1 | LOW | ✅ **RESOLVED 2026-11-15 (verified)** — **Hugo 0.165.0** → ≥0.168.0. Recent advisories are build-time/theme + 2 stored-XSS in generated HTML; blog content is own git-synced repo → low runtime risk. Blog repo `main` pins **Hugo ≥ v0.168.0 (extended)** in README (commit `6797742a`, 2026-10-21 — fixes GHSA-r73q-gwx2-fpxm theme `module.replacements` mount-sandbox bypass; includes update procedure). Latest deploy `b9c02d9` (2026-11-03) built from main@c2e01e9 — after the pin. Build machine = laptop (`~/bin/hugo` per IMPLEMENTATION_NOTES) → check `hugo version` ≥ 0.168.0 there at the next build. | blog build (Hugo) | Done (pin + post-pin rebuild). |
 | 9.3-O1 | MED | ✅ **RESOLVED 2026-11-15 by removal** — **Open WebUI** (was 0.11.4, behind a 2026-10-18 advisory, running with placeholder `WEBUI_SECRET_KEY`) was **unused by the family** (owner decision) — container, compose service, and data dir removed (data tarball `/home/chuck/data/backups/open-webui-data-20261115.tar.gz`); `WEBUI_SECRET_KEY` + `HARNESS_API_KEY` removed from `.env`. The advisory question is moot. | `compose/compose.ai-core.yml`, `.env` | Done (removed, not bumped). |
@@ -1112,3 +1118,38 @@ rotation runbooks (MySQL, Qdrant, app keys).
 - Secret sprawl = **F6/F7** above (master key + 0.0.0.0 bindings). No new finding.
 - Caddy key-gate gap = **F1** — **CLOSED 2026-11-15** (Phase 1: Caddy key gate live on `llm.choukalos.com`, verified via the public path).
 - **Caveat:** only the 6 known tunnel domains were verified. If the Cloudflare Tunnel has extra public hostnames in the CF dashboard (pointing straight at other services, bypassing Caddy), review those separately.
+
+---
+
+## Remaining work (2026-12-15 triage)
+
+Genuine open items after triaging all 21 open checkboxes against shipped
+reality — one-liner kanban-idea candidates:
+
+1. **Phase 5 SSH hardening, key-first** — generate + install keypairs on
+   laptop/Mac Studio (thor `authorized_keys` still 0 bytes as of
+   2026-12-15), then `passwordauthentication no` / `permitrootlogin no`;
+   chuck's LAN session, headless-safe procedure per `docs/thor_manual_tasks.md` Phase 16.
+2. **Phase 5 ufw enable + post-enable verification battery** — rules settled
+   2026-11-28 (single /22 + router-ULA v6); LAN/.5.x/cellular/negative
+   checks after enable; chuck's LAN session.
+3. **Phase 10 false-positive tuning — OVERDUE** (due ~2026-12-11):
+   `OBSERVATION_MODE=1` still on; observation data exists (dailies clean);
+   set thresholds from observed noise, flip mode off (runbook §6).
+4. **11.3 RESEARCH: long-session fallback for `matrix-coder`** — >30k-token
+   prompts have no working fallback (408 burst 2026-12-06); evaluate options
+   (a)–(d); not urgent.
+5. **11.4 Hugo pin on the laptop** — `~/bin/hugo` 0.165.0 → ≥0.168.0
+   (3 MODERATE advisories); chuck, laptop-side; then registry version refresh.
+6. **cloudflared drift update** — 2026.10.7 → 2026.12.0 (weekly-cadence
+   standing item from the 2026-12-06 watch; still 2026.10.7 as of
+   2026-12-15).
+7. **Dylan-key E2E validation** — Dylan not participating; decide the
+   alternate path (e.g. a second family key exercised off-LAN).
+8. **Mac Studio LAN E2E confirmation** — inline ✅ marks present; chuck to
+   confirm and tick (§7).
+9. **Phase 9 secrets-program grooming** — inventory, per-service delivery,
+   SOPS/at-rest, rotation runbooks, breach table-top (LiteLLM slice already
+   shipped as Phase 13).
+10. *(Conditional)* **`dylan-mcp-scoped` group** — only if Dylan's MCP scope
+    ever narrows; not triggered.
