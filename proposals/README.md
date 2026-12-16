@@ -129,8 +129,11 @@ the gateway extraction callback.
     now also measures against the deterministic statement form (the
     boilerplate diluted raw-text containment below 0.6 → the pass re-wrote
     identical pattern facts nightly, all stuck at initial confidence
-    0.4). Regression test added; suite 79/79. **Deploy pending chuck's
-    recreate approval** (next dreamer synthesis 10:00 UTC 12-17).
+    0.4). Regression test added; suite 79/79. **Deployed 2026-12-16**
+    (chuck-approved recreate; `/health` ok, `synthesis.py` md5 host==
+    container `0551d9dd…`; in-container prompt loading verified via
+    `MEMORY_DREAMER_PROMPTS_DIR`; first run under the fix: dreamer
+    synthesis 10:00 UTC 12-17).
   - Stale-twin backlog cleaned: 26 pre-fix duplicates deleted via the
     admin API (chuck 16, dylan 10; keep-latest-per-cluster; audit in
     `workspace/dedupe-analysis-20261216/`). Post-clean duplication pass:
