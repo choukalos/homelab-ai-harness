@@ -783,8 +783,14 @@ Rollback: `systemctl disable --now security-scan-daily.timer` (+ weekly); script
       and server/client). Baseline captured 2026-12-06: server 21 high +
       2 critical (npm audit), 112 unique high/critical advisory ids across
       both projects — the backlog is real; burn-down is a separate effort
-- [ ] **11.3 RESEARCH: long-session fallback for `matrix-coder`** (added
-      2026-12-06 after the 01:12–01:43Z 408 burst): prompts >30k tokens
+- [x] **11.3 RESEARCH: long-session fallback for `matrix-coder`** — **DROPPED
+      2026-12-16 (chuck)**: a real backup model needs another machine;
+      chuck is weighing the AI-hardware spend — (A) a cheap slow backup box
+      running a ~30B MoE vs (B) ~$10k beefier main hardware replacing the
+      backup idea with a bigger MoE planning model alongside matrix-coder
+      (his current lean: B, "makes more sense but it's $$$"). Re-open only
+      after that hardware decision — software-side fallback research (a)–(d)
+      below is moot until then. Original scope kept for the record:
       (31k/41k/82k observed) have **no working fallback** — matrix-coder
       (Qwen3.6-27B via vLLM, `matrix:8000`) blew the 110 s CF-524 budget
       under GPU load and `studio-inkling-mini` rejects >30k context → clean
@@ -795,9 +801,12 @@ Rollback: `systemctl disable --now security-scan-daily.timer` (+ weekly); script
       tracking in Grafana. Evidence: `docker logs litellm-proxy`
       2026-12-06 01:12–01:43Z (10× 408); vLLM healthy after (9k-token prefill
       0.5 s — transient GPU contention, not standing). **Not urgent** *(2026-12-15 triage: no research artifact found in the repo — still open)*
-- [ ] **11.4 Hugo pin** — laptop `~/bin/hugo` 0.165.0 → ≥0.168.0 (chuck,
-      laptop; kanban container already 0.170.1 — the gap is the build
-      binary); then registry version refresh. **Strengthened 2026-12-06:**
+- [x] **11.4 Hugo pin** — DONE 2026-12-16 (chuck): laptop `~/bin/hugo`
+      updated + pushed (laptop-side; not independently verifiable from
+      thor). Original item: laptop `~/bin/hugo` 0.165.0 → ≥0.168.0
+      (chuck, laptop; kanban container already 0.170.1 — the gap is the
+      build binary); then registry version refresh (**done same day —
+      §9 registry row updated**). **Strengthened 2026-12-06:**
       the CVE-refresh helper found 3 MODERATE advisories against hugo
       0.165.0 published 2026-11-30/12-01 (GHSA-4whp-jx7j-xvrm stored XSS,
       GHSA-r48v-r4vw-h9v8 build-host file disclosure, GHSA-r73q-gwx2-fpxm
@@ -1098,7 +1107,7 @@ rotation runbooks (MySQL, Qdrant, app keys).
 | (tunnel) | cloudflared **2026.9.3** | none recent | ✅ OK — 2026.10.3 out (9.3-V1) |
 | `invest`/`api.choukalos.com` | investhub API (Express 5.2.1, Prisma 7.8, mysql2) | npm deps clean (OSV); JWT on protected routes | ✅ OK |
 | `invest.choukalos.com` | nginx **1.31.7** (client, was 1.27.5) | 5 advisories affect ≤1.31.6 (CVE-2026-42533 "major" map+regex; -97629 TLS tickets; -97205 AIO; -95101 HTTP/3; -15176 alias+rewrite) | ✅ **Resolved 2026-10-21** — bumped to `nginx:1.31-alpine` (1.31.7 ≥ "not vulnerable" floor for all 5); config still minimal (no map/regex, alias/rewrite, TLS, HTTP/3, AIO) — 9.3-N1 |
-| `choukalos.com` (blog) | Hugo **0.165.0** static + portal (Py stdlib, read-only) | several medium (build-time/theme + 2 stored-XSS) | ⚠️ 3 releases behind (0.168.0) — 9.3-H1 |
+| `choukalos.com` (blog) | Hugo **≥0.168.0** static + portal (Py stdlib, read-only) — laptop `~/bin/hugo` updated 2026-12-16 (chuck; per his report, not thor-verifiable) | several medium (build-time/theme + 2 stored-XSS) | ✅ pinned (9.3-H1 closed 2026-12-16) |
 | `siri.choukalos.com` | skill-runner (FastAPI 0.156.8) | none recent; uploads auth-gated (X-Api-Key) | ✅ OK |
 | `plausible.choukalos.com` | Plausible CE **3.2.0** | none recent; admin UI blocked from internet (only `/js`, `/api/event`) | ✅ OK |
 
@@ -1137,11 +1146,13 @@ reality — one-liner kanban-idea candidates:
    **DONE 2026-12-16**: observation window reviewed, sensitive-files churn
    suppressors added, `OBSERVATION_MODE=0` flipped (runbook §6; see the
    checked §Phase 10 item above for the per-class dispositions).
-4. **11.3 RESEARCH: long-session fallback for `matrix-coder`** — >30k-token
-   prompts have no working fallback (408 burst 2026-12-06); evaluate options
-   (a)–(d); not urgent.
-5. **11.4 Hugo pin on the laptop** — `~/bin/hugo` 0.165.0 → ≥0.168.0
-   (3 MODERATE advisories); chuck, laptop-side; then registry version refresh.
+4. ~~**11.3 RESEARCH: long-session fallback for `matrix-coder`**~~ —
+   **DROPPED 2026-12-16 (chuck)**: needs another machine for a real backup
+   model; pending his AI-hardware spend decision (cheap ~30B MoE backup
+   box vs ~$10k beefier main hardware + bigger MoE planning model — current
+   lean: the latter). Re-open only after that decision.
+5. ~~**11.4 Hugo pin on the laptop**~~ — **DONE 2026-12-16 (chuck)**:
+   laptop `~/bin/hugo` updated + pushed; §9 registry row refreshed.
 6. **cloudflared drift update** — 2026.10.7 → 2026.12.0 (weekly-cadence
    standing item from the 2026-12-06 watch; still 2026.10.7 as of
    2026-12-15).
