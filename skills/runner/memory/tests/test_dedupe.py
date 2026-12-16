@@ -452,10 +452,132 @@ def test_dedupe_write_path():
         _env_restore(saved)
 
 
+def test_wording_arm_floor():
+    """Proposal tier2-dedupe-wording-arm-floor-chuck-20261213: the
+    explicit-supersede-wording arm requires token overlap (Jaccard) >=
+    the floor at the write-time call site; the lesson-stem arm is
+    topical by construction and stays ungated."""
+    print("wording-arm topicality floor (MEMORY_DEDUPE_WORDING_FLOOR):")
+
+    # ── unit level: _supersede_topical ──
+    topical_new = (
+        "User's home lab migrated to Thor (supersedes the earlier "
+        "migration plan notes)"
+    )
+    topical_old = (
+        "User's home lab migrated to Thor — the earlier migration plan "
+        "notes are archived"
+    )
+    unrelated_new = (
+        "User prefers dark roast coffee (supersedes the earlier preference)"
+    )
+    unrelated_old = "chuck likes oat milk for breakfast"
+
+    check("floor: default 0.5", interface._supersede_wording_floor() == 0.5)
+    saved_floor = os.environ.get(interface.SUPERSEDE_WORDING_FLOOR_ENV)
+    try:
+        check("wording arm + high overlap -> topical",
+              interface._supersede_topical(topical_new, topical_old))
+        check("wording arm + no overlap -> NOT topical",
+              not interface._supersede_topical(unrelated_new, unrelated_old))
+        check("wording arm + empty token set -> NOT topical",
+              not interface._supersede_topical("supersedes the earlier", "ab"))
+        stem_new = "Lesson (2026-11-22): qdrant cold start is slow -> warm up at boot"
+        stem_old = "Lesson (2026-11-15): qdrant cold start is slow -> warm up at boot"
+        os.environ[interface.SUPERSEDE_WORDING_FLOOR_ENV] = "1.1"
+        check("stem arm ungated even above any floor",
+              interface._supersede_topical(stem_new, stem_old))
+        os.environ[interface.SUPERSEDE_WORDING_FLOOR_ENV] = "0.0"
+        check("floor 0.0 -> wording arm always passes",
+              interface._supersede_topical(unrelated_new, unrelated_old))
+        os.environ[interface.SUPERSEDE_WORDING_FLOOR_ENV] = "abc"
+        check("invalid env -> default 0.5",
+              interface._supersede_wording_floor() == 0.5)
+    finally:
+        if saved_floor is None:
+            os.environ.pop(interface.SUPERSEDE_WORDING_FLOOR_ENV, None)
+        else:
+            os.environ[interface.SUPERSEDE_WORDING_FLOOR_ENV] = saved_floor
+
+    # ── write-path level: learn_from_turn supersede branch ──
+    print("write path: wording-arm supersede gated by the floor:")
+    saved = _env_guard()
+    old_ts = datetime.now(timezone.utc).isoformat()
+    try:
+        os.environ["MEMORY_ENABLED"] = "true"
+        os.environ["MEMORY_SCORE_THRESHOLD"] = "0.5"
+        os.environ["MEMORY_DEDUPE_THRESHOLD"] = "0.85"
+        os.environ["MEMORY_HOUSEHOLD_ENABLED"] = "false"
+        os.environ.pop(interface.SUPERSEDE_WORDING_FLOOR_ENV, None)
+        interface._reset_singleton()
+
+        # (f) wording arm WITH overlap (score between floor and strict
+        # threshold) -> refresh happens.
+        fake = _FakeClient({
+            "chuck": [
+                {"id": "topical", "memory": topical_old, "score": 0.6,
+                 "created_at": old_ts, "updated_at": old_ts,
+                 "metadata": {"source": "harness_reflection"}},
+            ],
+        })
+        interface._client = fake
+        ids = interface.learn_from_turn(
+            "chuck", [{"role": "user", "content": topical_new}],
+            source="harness_reflection", agent_id="harness_reflection",
+            infer=False,
+        )
+        check("(f) topical wording supersede -> refresh",
+              ids == ["topical"] and fake._mem.updated == [("topical", topical_new)]
+              and fake._mem.added == [],
+              f"ids={ids} updated={fake._mem.updated} added={fake._mem.added}")
+
+        # (g) wording arm WITHOUT overlap -> suppressed, plain insert.
+        fake2 = _FakeClient({
+            "chuck": [
+                {"id": "unrelated", "memory": unrelated_old, "score": 0.6,
+                 "created_at": old_ts, "updated_at": old_ts,
+                 "metadata": {"source": "harness_reflection"}},
+            ],
+        })
+        interface._client = fake2
+        ids2 = interface.learn_from_turn(
+            "chuck", [{"role": "user", "content": unrelated_new}],
+            source="harness_reflection", agent_id="harness_reflection",
+            infer=False,
+        )
+        check("(g) untopical wording supersede -> plain insert",
+              ids2 == ["new1"] and fake2._mem.updated == []
+              and len(fake2._mem.added) == 1,
+              f"ids={ids2} updated={fake2._mem.updated} added={fake2._mem.added}")
+
+        # (h) env-tunable: a high floor suppresses the topical pair too.
+        os.environ[interface.SUPERSEDE_WORDING_FLOOR_ENV] = "0.99"
+        interface._reset_singleton()
+        fake3 = _FakeClient({
+            "chuck": [
+                {"id": "topical", "memory": topical_old, "score": 0.6,
+                 "created_at": old_ts, "updated_at": old_ts,
+                 "metadata": {"source": "harness_reflection"}},
+            ],
+        })
+        interface._client = fake3
+        ids3 = interface.learn_from_turn(
+            "chuck", [{"role": "user", "content": topical_new}],
+            source="harness_reflection", agent_id="harness_reflection",
+            infer=False,
+        )
+        check("(h) floor 0.99 suppresses the wording refresh",
+              ids3 == ["new1"] and fake3._mem.updated == [],
+              f"ids={ids3} updated={fake3._mem.updated}")
+    finally:
+        _env_restore(saved)
+
+
 def main():
     test_policy_lesson_helpers()
     test_config_dedupe_threshold()
     test_dedupe_write_path()
+    test_wording_arm_floor()
     print()
     if FAILURES:
         print(f"RESULT: FAIL ({FAIL} failed: {FAILURES})")

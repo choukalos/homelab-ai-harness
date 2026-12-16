@@ -25,6 +25,7 @@ Phase 3 spaces), ``score`` is the raw cosine similarity, and
 from __future__ import annotations
 
 import logging
+import os
 import re
 import threading
 import time
@@ -443,6 +444,70 @@ def _scored_hit(sp: Any) -> Dict[str, Any]:
     }
 
 
+# ── Wording-arm topicality floor (write-time supersede) ─────────────
+# Proposal tier2-dedupe-wording-arm-floor-chuck-20261213 (accepted
+# 2026-12-15, implement SECOND after the recent_activity fact lifecycle):
+# the explicit-supersede-wording arm of policy.is_supersede fires on ONE
+# phrase ("...supersedes the earlier...") with no object requirement —
+# unbounded, a supersede-worded write could refresh a topically UNRELATED
+# fact (the same root cause as the 2,038-finding detector artifact, fixed
+# detector-side in 4065937 with stem_similarity_floor=0.5). Mirror that
+# floor HERE at the call site: a WORDING-arm supersede requires token
+# overlap (Jaccard) between the new text and the hit >= the floor. The
+# lesson-stem arm (textually identical stems) is topical by construction
+# and stays ungated. The gate can only SUPPRESS a refresh (the write
+# falls back to a plain insert — the pre-floor behavior for unrelated
+# pairs); policy.is_supersede itself stays pure (the dreamer detector
+# applies its own floor externally).
+SUPERSEDE_WORDING_FLOOR_ENV = "MEMORY_DEDUPE_WORDING_FLOOR"
+SUPERSEDE_WORDING_FLOOR_DEFAULT = 0.5
+
+
+def _token_set(text: str) -> set:
+    """Content token set for the wording-arm overlap check — mirrors
+    ``dreaming._token_set`` (same normalization, same floor semantics)."""
+    return {t for t in re.split(r"[^a-z0-9]+", (text or "").lower()) if len(t) > 2}
+
+
+def _supersede_wording_floor() -> float:
+    """MEMORY_DEDUPE_WORDING_FLOOR (default 0.5; invalid -> default)."""
+    try:
+        return float(os.environ.get(SUPERSEDE_WORDING_FLOOR_ENV, ""))
+    except (TypeError, ValueError):
+        return SUPERSEDE_WORDING_FLOOR_DEFAULT
+
+
+def _lesson_stem_arm(new_text: str, existing_text: str) -> bool:
+    """True when the SAME-LESSON-STEM arm of policy.is_supersede matches
+    (both texts carry a ``Lesson (date):`` prefix and the date-stripped
+    stems are textually the same, case/whitespace normalized)."""
+    if not (_policy.lesson_date(new_text) and _policy.lesson_date(existing_text)):
+        return False
+
+    def _norm(stem: str) -> str:
+        return re.sub(r"\s+", " ", _policy.lesson_stem(stem).lower()).strip()
+
+    return _norm(new_text) == _norm(existing_text)
+
+
+def _supersede_topical(new_text: str, existing_text: str) -> bool:
+    """Topicality gate for a write-time supersede refresh.
+
+    Stem-arm matches pass unconditionally (identical stems ARE the topic).
+    Wording-arm matches require Jaccard token overlap between the new text
+    and the existing text >= the floor (default 0.5, env-tunable via
+    MEMORY_DEDUPE_WORDING_FLOOR). Empty token sets score 0.0 (suppress —
+    a false-negative supersede falls back to a plain insert, which the
+    dreamer dedupe pass still detects/flags).
+    """
+    if _lesson_stem_arm(new_text, existing_text):
+        return True
+    a, b = _token_set(new_text), _token_set(existing_text)
+    if not a or not b:
+        return False
+    return (len(a & b) / float(len(a | b))) >= _supersede_wording_floor()
+
+
 def _dedupe_find(
     client: MemoryClient,
     cfg: MemoryConfig,
@@ -464,7 +529,9 @@ def _dedupe_find(
     ``"near-duplicate"`` (raw cosine >= ``cfg.dedupe_threshold`` — the
     strict gate) or ``"supersede"`` (policy.is_supersede: same lesson
     stem / explicit supersede wording, clearing the relevance floor
-    ``cfg.score_threshold``). ``(None, None)`` when nothing qualifies —
+    ``cfg.score_threshold`` — with the wording arm additionally gated on
+    token overlap >= MEMORY_DEDUPE_WORDING_FLOOR, default 0.5; see
+    SUPERSEDE_WORDING_FLOOR_ENV). ``(None, None)`` when nothing qualifies —
     or on ANY error (the caller then degrades to a plain insert; memory
     must never take the writer down).
     """
@@ -497,6 +564,19 @@ def _dedupe_find(
         if nh["score"] >= cfg.dedupe_threshold:
             kind = "near-duplicate"
         elif _policy.is_supersede(new_text, nh["text"]):
+            if not _supersede_topical(new_text, nh["text"]):
+                # Wording arm WITHOUT topical overlap — the artifact class
+                # the detector floor (4065937) killed. At write time the
+                # refresh is SUPPRESSED (plain insert); a genuine
+                # low-overlap supersede is still detected/flagged by the
+                # dreamer dedupe pass.
+                if cfg.debug_logging:
+                    logger.debug(
+                        "dedupe supersede suppressed for %s: wording arm "
+                        "without token overlap >= %.2f (hit %s)",
+                        user_id, _supersede_wording_floor(), nh["id"],
+                    )
+                continue
             kind = "supersede"
         else:
             continue
