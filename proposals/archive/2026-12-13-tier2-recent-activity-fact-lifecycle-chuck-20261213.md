@@ -3,7 +3,7 @@
 - slug: tier2-recent-activity-fact-lifecycle-chuck-20261213
 - date: 2026-12-13
 - tier: 2
-- status: accepted
+- status: applied
 - type: harness-behavior
 - source: dreamer-dedupe review (tier2-dreamer-dedupe-detection-chuck-20261212, review 2026-12-13, recommendation 4b)
 - target user: chuck
@@ -77,6 +77,25 @@ approach: skill-side lifecycle (update-in-place / replace-previous-run),
 which does not depend on the wording-arm floor. The write-path alternative
 (b) stays gated on `tier2-dedupe-wording-arm-floor-chuck-20261213` landing
 first.
+
+---
+
+## Applied (2026-12-16)
+
+Implemented skill-side replace semantics in `skills/recent_activity/skill.py`
+(recommended approach — no write-path change): every mem0 write tagged
+`agent_id=recent_activity` (free-form `metadata.agent` survives mem0);
+after a SUCCESSFUL write (>= 1 id) the previous runs' tagged facts are
+deleted (new ids kept; untagged and other agents' facts never touched);
+failed/empty writes delete nothing; lookup/delete failures degrade
+per-fact. The stale-twin backlog cleanup (4a) stays separate.
+
+**Verified:** `skills/recent_activity/test_skill.py` 19/19 (host
+standalone — tagging, replace, untouched-facts, failed/empty-write
+safety, degradation, tag filter); live `scripts/memory-regression.sh`
+71/71 + Qdrant net-neutral; skill-runner rebuilt + recreated (chuck ask
+2026-12-16), container code verified live. Commit `c21d15b`. By pi
+session under chuck's explicit ask ("lets do 1 then 2", 2026-12-16).
 
 ---
 _Propose-only — behavior change; applying is a human decision (`cli/proposals.sh`)._

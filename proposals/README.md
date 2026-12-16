@@ -114,6 +114,34 @@ one-command revert path. The log is flag-only: never auto-deleted.
 (personal keys auto-sync, household opt-in); decided BEFORE P2-3 builds
 the gateway extraction callback.
 
+## Current state (2026-12-16)
+
+- **Dedupe follow-up pair — BOTH APPLIED 2026-12-16** (chuck: "lets do 1
+  then 2"), implemented + tested + deployed (skill-runner rebuild,
+  container code md5-verified; live memory-regression 71/71 +
+  Qdrant net-neutral) in the same change as their archive:
+  - `tier2-recent-activity-fact-lifecycle-chuck-20261213` (4b root cause,
+    FIRST) — skill-side replace semantics in `recent_activity/skill.py`
+    (tagged writes + replace-previous-run); `test_skill.py` 19/19.
+    Commit `c21d15b`.
+  - `tier2-dedupe-wording-arm-floor-chuck-20261213` (4c guard, SECOND) —
+    write-time wording-arm Jaccard floor in `interface._dedupe_find`
+    (`MEMORY_DEDUPE_WORDING_FLOOR`, default 0.5); `test_dedupe.py` 50/50.
+    Commit `15501ff`.
+  - File↔DB state agrees (both `applied`, both files in `archive/`).
+- **Drift flagged for chuck (NOT transitioned here):**
+  `tier1-litellm-context-sync` — DB/file say `accepted`, but the work
+  appears shipped (commit `e566531` "context-sync at apply"; 2026-12-15
+  memory: "context-sync now applied, supersedes the morning's
+  not-applied note"). Left `accepted` pending chuck's lifecycle decision.
+- **open (2):** `tier2-context-diet-mcp-scoping` (deferred, data gate
+  ~2027-01-12) + `tier2-p2-2-skill-gate-adoption` (deferred, baseline
+  prerequisite) — the 2026-12-13 "open (4)" list is superseded
+  (context-sync + dreamer-dedupe-detection-20261212 no longer open).
+- Also landed 2026-12-16 (todo, not proposal): **Phase 10 security
+  false-positive tuning** — observation window closed, suppressors added,
+  `OBSERVATION_MODE=0` (commit `52b8ce5`; `security_todo.md` §Phase 10).
+
 ## Current state (2026-12-13)
 
 - **2026-12-13 harness-plan batch (3 tier2 proposals, all decided by chuck

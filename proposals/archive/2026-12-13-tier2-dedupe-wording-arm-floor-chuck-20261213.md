@@ -3,7 +3,7 @@
 - slug: tier2-dedupe-wording-arm-floor-chuck-20261213
 - date: 2026-12-13
 - tier: 2
-- status: accepted
+- status: applied
 - type: harness-behavior
 - source: dreamer-dedupe review (tier2-dreamer-dedupe-detection-chuck-20261212, review 2026-12-13, recommendation 4c)
 - target user: chuck
@@ -67,6 +67,27 @@ ACCEPTED — implement SECOND, after
 guard hardening second). Ordering nuance from the evidence: this floor must
 land before any EXTENSION of write-path source coverage (e.g. alternative
 (b) of the lifecycle proposal), not before the skill-side lifecycle itself.
+
+---
+
+## Applied (2026-12-16)
+
+Implemented the call-site floor in `interface._dedupe_find`: a
+wording-arm supersede now requires Jaccard token overlap between the new
+text and the hit >= the floor (default 0.5, `MEMORY_DEDUPE_WORDING_FLOOR`
+env-tunable, mirrors `dreaming._token_set`); the lesson-stem arm is
+topical by construction and stays ungated; `policy.is_supersede` stays
+pure; a suppressed refresh falls back to a plain insert (the dreamer
+dedupe pass still detects/flags any resulting pair).
+
+**Verified:** `test_dedupe.py` 50/50 (41 pre-existing unchanged + 9 new —
+unit-level floor/arms/env parsing + write-path cases f/g/h); throwaway
+container suites green (test_unit 194, test_truncation_snapshot_key 33,
+test_dreaming 57); deployed with the skill-runner rebuild (2026-12-16,
+chuck ask) — container `interface.py` md5 == host; live in-container
+smoke: topical pair True / unrelated pair False / floor 0.5. Commit
+`15501ff`. By pi session under chuck's explicit ask ("lets do 1 then
+2", 2026-12-16).
 
 ---
 _Propose-only — behavior change; applying is a human decision (`cli/proposals.sh`)._
