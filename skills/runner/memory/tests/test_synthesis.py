@@ -387,6 +387,61 @@ def test_synthesis_write_and_lifecycle():
             _restore_db()
 
 
+def test_reconfirmation_statement_form():
+    """Regression (proposal tier2-dreamer-synthesis-reconfirmation-fix-
+    chuck-20261216): a stored fact in the DETERMINISTIC STATEMENT form
+    ("User shows a recurring pattern around: ... (observed Nx)") must
+    re-confirm against the same cluster. Pre-fix, containment was
+    measured against the raw cluster texts only — the statement
+    boilerplate diluted it below 0.6 and the pass re-wrote an identical
+    copy every night (live 2026-12-16: four copies, all at initial 0.4
+    confidence)."""
+    print("synthesis: re-confirmation matches the statement form:")
+    env = dict(_consent_env())
+    with _env_patch(env):
+        log = _patch_db(FakeConn)
+        try:
+            writes, writer = _capturing_writer()
+            cfg = synthesis.SynthConfig()
+            mems = _rec_pattern_mems()
+            # First run: writes the fact (statement form, no namer).
+            res1 = synthesis.run_synthesis(
+                "chuck", mems, namer=None, writer=writer,
+                cfg=cfg, now=_NOW)
+            check("first run writes one fact", len(res1["written"]) == 1,
+                  str(res1))
+            statement = res1["written"][0]["statement"]
+            check("statement is the deterministic form",
+                  statement.startswith("User shows a recurring pattern"),
+                  statement)
+            # Second run: the corpus now holds the synthesized fact —
+            # the SAME cluster must re-confirm, NOT write a duplicate.
+            stored = _mem("m9", statement, metadata={
+                "source": "dreamer_synthesis", "confidence": 0.4,
+                "dreamer": True})
+            res2 = synthesis.run_synthesis(
+                "chuck", mems + [stored], namer=None, writer=writer,
+                cfg=cfg, now=_NOW)
+            check("statement-form fact re-confirms (no new write)",
+                  not res2["written"] and len(res2["reconfirmed"]) == 1,
+                  str(res2))
+            conf = res2["reconfirmed"][0]["confidence"]
+            check("confidence bumped above the 0.4 initial",
+                  conf > 0.4, str(conf))
+            # And a THIRD run still re-confirms (no drift into duplicates).
+            stored2 = _mem("m9", statement, metadata={
+                "source": "dreamer_synthesis", "confidence": conf,
+                "dreamer": True})
+            res3 = synthesis.run_synthesis(
+                "chuck", mems + [stored2], namer=None, writer=writer,
+                cfg=cfg, now=_NOW)
+            check("third run re-confirms again",
+                  not res3["written"] and len(res3["reconfirmed"]) == 1,
+                  str(res3))
+        finally:
+            _restore_db()
+
+
 def test_decay_boundaries():
     print("synthesis: Q7 decay boundaries (59/61/121 days):")
     env = dict(_consent_env())
@@ -772,6 +827,7 @@ def test_digest_rendering():
 def main():
     test_candidate_generation()
     test_synthesis_write_and_lifecycle()
+    test_reconfirmation_statement_form()
     test_decay_boundaries()
     test_merge_execution()
     test_merge_harness_gate()

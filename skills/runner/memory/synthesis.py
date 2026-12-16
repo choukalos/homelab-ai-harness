@@ -479,12 +479,27 @@ def run_synthesis(user_id: str, memories: List[dict],
         # candidate cluster — a symmetric jaccard would under-match a
         # short stored fact against a longer multi-observation cluster.
         cand_toks = _token_set(" ".join(cand["texts"]))
+        # Re-confirmation must ALSO match the deterministic statement
+        # form: a stored fact carries the statement boilerplate ("User
+        # shows a recurring pattern around: ... (observed Nx)"), which
+        # never appears in the raw cluster texts — measuring containment
+        # against raw texts alone diluted it below the 0.6 floor and the
+        # pass re-wrote the SAME pattern fact every night (observed live
+        # 2026-12-16: four identical copies, all at the initial 0.4
+        # confidence — re-confirmation had never fired; proposal
+        # tier2-dreamer-synthesis-reconfirmation-fix-chuck-20261216).
+        # build_candidate_statement is computed from the same cluster, so
+        # the boilerplate cancels and the comparison is apples-to-apples.
+        det_toks = _token_set(build_candidate_statement(cand["texts"]))
         matched = None
         for rec in existing:
             rtoks = _token_set(str(rec.get("text") or ""))
             if not rtoks:
                 continue
             containment = len(rtoks & cand_toks) / float(len(rtoks))
+            if containment < 0.6 and det_toks:
+                containment = max(
+                    containment, len(rtoks & det_toks) / float(len(rtoks)))
             if containment >= 0.6:
                 matched = rec
                 break

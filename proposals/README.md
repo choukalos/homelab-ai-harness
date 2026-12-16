@@ -114,6 +114,28 @@ one-command revert path. The log is flag-only: never auto-deleted.
 (personal keys auto-sync, household opt-in); decided BEFORE P2-3 builds
 the gateway extraction callback.
 
+## Current state (2026-12-16, evening)
+
+- **Dreamer dedupe-detection series CLOSED** (chuck: "review the dedup
+  logic … clean up the stale-twin backlog … remove stale memories the
+  changes wouldn't catch"):
+  - `tier2-dreamer-dedupe-detection-chuck-20261216` (the dreamer's own
+    review request, 4th in the series) — **applied**: review found all 9
+    evidence refs are pre-fix `scheduled` accumulation (the lifecycle
+    deploy stops regrowth) and NO `policy.py` change was needed; the real
+    gap was on the dreamer's own synthesis path. Archived, file↔DB agree.
+  - `tier2-dreamer-synthesis-reconfirmation-fix-chuck-20261216` — NEW,
+    **applied same session**: `synthesis.py` re-confirmation containment
+    now also measures against the deterministic statement form (the
+    boilerplate diluted raw-text containment below 0.6 → the pass re-wrote
+    identical pattern facts nightly, all stuck at initial confidence
+    0.4). Regression test added; suite 79/79. **Deploy pending chuck's
+    recreate approval** (next dreamer synthesis 10:00 UTC 12-17).
+  - Stale-twin backlog cleaned: 26 pre-fix duplicates deleted via the
+    admin API (chuck 16, dylan 10; keep-latest-per-cluster; audit in
+    `workspace/dedupe-analysis-20261216/`). Post-clean duplication pass:
+    32 findings → 0.
+
 ## Current state (2026-12-16)
 
 - **Dedupe follow-up pair — BOTH APPLIED 2026-12-16** (chuck: "lets do 1
