@@ -690,7 +690,7 @@ intentional change — silent drift is the signal.
 - [x] **Alert delivery (D7 — decide before wiring):** decided **(c) + (a) now, (b) later** — metrics wired via `node_exporter_textfile` (`security_scan_anomalies_total`, `security_scan_notes_total`, `security_scan_last_run_timestamp_seconds` → `metrics/security_scan.prom`, node-exporter textfile collector in compose.monitoring.yml); file-only `alerts.log` + `./homelab.sh security status` on demand; Siri/Shortcuts push remains net-new (later)
 - [x] **On-demand status:** `./homelab.sh security status` — latest report verdict, unread alert count, baseline age (stale baseline is itself a warning) — **built + verified 2026-11-27**
 - [x] **Retention:** prune daily reports > 90d, weekly digests > 52w (inside the scan) — **built + verified 2026-11-27** (synthetic aged-report test)
-- [ ] **False-positive tuning:** first 2 weeks = observation mode (report only, nothing escalated); then set thresholds from observed noise (apt upgrades, container recreates, Chuck's own LAN logins) — **`OBSERVATION_MODE=1` is the conf default; observation mode started 2026-11-27 (deployed); the 2-week tuning step is due ~2026-12-11** (runbook §6) — **OVERDUE 2026-12-15 triage: tuning has NOT run; `OBSERVATION_MODE=1` still set (`scripts/security-scan.conf:24`); observation data exists (dailies flowing — 2026-12-15 verdict: 0 anomalies / 1 benign note) — do the tune step**
+- [x] **False-positive tuning:** first 2 weeks = observation mode (report only, nothing escalated); then set thresholds from observed noise (apt upgrades, container recreates, Chuck's own LAN logins) — **observation mode started 2026-11-27 (deployed); tuning DUE ~2026-12-11, was OVERDUE at 2026-12-15 triage — DONE 2026-12-16** (runbook §6): observation window 2026-11-27→2026-12-16 reviewed; container/timer-drift anomaly class resolved by the 2026-12-14 root baseline refresh (not suppressed); guest-allowlist note self-resolved (guest keys provisioned ~12-12); cron-spool note deliberately kept (real coverage gap); only stable recurring noise = sensitive-files churn (`/etc/ld.so.cache` + dpkg context) → 2 NOISE_PATTERNS suppressors added (exact-line anchored; genuine /etc/container/auth findings verified NOT suppressed); **`OBSERVATION_MODE=0` flipped** with the dated decision recorded in the conf
 
 Rollback: `systemctl disable --now security-scan-daily.timer` (+ weekly); scripts are additive (new files only) — deletion is the full rollback. No service changes.
 
@@ -1133,9 +1133,10 @@ reality — one-liner kanban-idea candidates:
 2. **Phase 5 ufw enable + post-enable verification battery** — rules settled
    2026-11-28 (single /22 + router-ULA v6); LAN/.5.x/cellular/negative
    checks after enable; chuck's LAN session.
-3. **Phase 10 false-positive tuning — OVERDUE** (due ~2026-12-11):
-   `OBSERVATION_MODE=1` still on; observation data exists (dailies clean);
-   set thresholds from observed noise, flip mode off (runbook §6).
+3. ~~**Phase 10 false-positive tuning — OVERDUE** (due ~2026-12-11)~~ —
+   **DONE 2026-12-16**: observation window reviewed, sensitive-files churn
+   suppressors added, `OBSERVATION_MODE=0` flipped (runbook §6; see the
+   checked §Phase 10 item above for the per-class dispositions).
 4. **11.3 RESEARCH: long-session fallback for `matrix-coder`** — >30k-token
    prompts have no working fallback (408 burst 2026-12-06); evaluate options
    (a)–(d); not urgent.
