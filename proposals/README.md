@@ -129,15 +129,17 @@ the gateway extraction callback.
     (`MEMORY_DEDUPE_WORDING_FLOOR`, default 0.5); `test_dedupe.py` 50/50.
     Commit `15501ff`.
   - File↔DB state agrees (both `applied`, both files in `archive/`).
-- **Drift flagged for chuck (NOT transitioned here):**
-  `tier1-litellm-context-sync` — DB/file say `accepted`, but the work
-  appears shipped (commit `e566531` "context-sync at apply"; 2026-12-15
-  memory: "context-sync now applied, supersedes the morning's
-  not-applied note"). Left `accepted` pending chuck's lifecycle decision.
+- ~~**Drift flagged for chuck (NOT transitioned here):**~~ **RESOLVED
+  2026-12-16** (chuck: "make sure it is both accepted and deployed and
+  archive it"): `tier1-litellm-context-sync` verified deployed — step 3b
+  in the apply runbook, live `/model/info` serving synced values (229376 /
+  229376 / 105616 — inkling-mini auto-tracked its upstream retune at the
+  12-15 apply), `--check` drifted=0, config md5 host==container — then
+  `mark-applied` + archived (applied note in the file; the deploy itself
+  was 2026-12-15, commit `e566531`).
 - **open (2):** `tier2-context-diet-mcp-scoping` (deferred, data gate
   ~2027-01-12) + `tier2-p2-2-skill-gate-adoption` (deferred, baseline
-  prerequisite) — the 2026-12-13 "open (4)" list is superseded
-  (context-sync + dreamer-dedupe-detection-20261212 no longer open).
+  prerequisite) — the 2026-12-13 "open (4)" list is superseded.
 - Also landed 2026-12-16 (todo, not proposal): **Phase 10 security
   false-positive tuning** — observation window closed, suppressors added,
   `OBSERVATION_MODE=0` (commit `52b8ce5`; `security_todo.md` §Phase 10).

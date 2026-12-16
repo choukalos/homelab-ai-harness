@@ -3,7 +3,7 @@
 - slug: tier1-litellm-context-sync
 - date: 2026-12-12
 - tier: 1
-- status: accepted
+- status: applied
 
 ## What
 
@@ -120,4 +120,26 @@ the running backends):
 
 ## Applied
 
-_(to be filled at apply time: what was verified, how, when, by whom)_
+**Applied 2026-12-15** (config apply via `scripts/litellm-config-apply.sh`,
+step 3b — commit `e566531` "context-sync at apply — studio-inkling-mini
+13616->105616 (upstream reachable, real window)"; the tool re-synced
+inkling-mini to the upstream's RETUNED window at apply time — 105616, not
+the proposal-time 13616 — which is exactly the auto-tracking behavior the
+proposal asked for). Lifecycle closed 2026-12-16 at chuck's ask
+("make sure it is both accepted and deployed and archive it").
+
+**Verified 2026-12-16** (pi session, all read-only):
+- step 3b present in `scripts/litellm-config-apply.sh` (sync --fix runs
+  pre-swap; errors WARN, never kill the apply)
+- live proxy `/model/info`: matrix-coder 229376, matrix-coder-fast 229376,
+  studio-inkling-mini 105616 (synced values)
+- `litellm-context-sync.py --check`: **drifted=0** on both reachable
+  upstreams (matrix: 262144 declared 229376 ok); macstudio OMLX currently
+  unreachable — tool correctly REFUSED to rewrite inkling-mini (the
+  outage-safety design working as specified)
+- `litellm/config.yml` md5 host == litellm-proxy container
+  (`1198efffc57f1006e2151c8da28b2502`)
+
+Follow-ups remain deliberately out of scope (scheduled drift check,
+kanban `sessions.ts` contextWindow read, Ollama backends) — see the
+proposal's Follow-ups section.
