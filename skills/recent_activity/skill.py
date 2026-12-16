@@ -23,6 +23,11 @@ Workflow (per user):
   2. Skip users with no inputs (no LLM call, no writes).
   3. Distill via LLM into 5-10 grouped bullets.
   4. Write the dated summary to kb_user + Mem0 (both best-effort, non-fatal).
+     Mem0 writes carry the skill's fact-lifecycle tag (agent_id marker);
+     after a successful write, the PREVIOUS runs' tagged facts are deleted
+     (replace semantics — the daily re-summarization of the lookback
+     window otherwise accumulates near-duplicate facts; proposal
+     tier2-recent-activity-fact-lifecycle-chuck-20261213).
   5. Save the full per-user report as an artifact.
 
 Constraints:
@@ -71,6 +76,26 @@ ARTIFACT_DIR = Path(
 )
 
 MODEL_ALIAS = os.environ.get("RECENT_ACTIVITY_MODEL_ALIAS", "matrix-coder")
+
+# ---------------------------------------------------------------------------
+# Mem0 fact lifecycle (replace semantics)
+# ---------------------------------------------------------------------------
+# Proposal tier2-recent-activity-fact-lifecycle-chuck-20261213 (accepted
+# 2026-12-15): the daily run re-summarizes the lookback window, so events
+# inside it get re-stated as new fact variants EVERY run (2026-12-13
+# dreamer-dedupe review: 43/48 genuine duplicate pairs were
+# scheduled/pi_chat facts accumulating post-guard). The write-time dedupe
+# gate covers harness_reflection only, and mem0's own LLM dedupe does not
+# consolidate self-contained dated sentences. The skill therefore owns the
+# lifecycle of its OWN facts: every mem0 write is tagged (agent_id ->
+# metadata.agent, a free-form key that survives mem0), and each run
+# REPLACES the previous runs' tagged facts — write-new-FIRST, then delete
+# the old tagged ids except the new ones, so a failed or empty write never
+# leaves the user with zero activity facts. Untagged facts and other
+# agents' facts are never touched (the stale-twin backlog cleanup is
+# tracked separately, recommendation 4a).
+ACTIVITY_TAG = "recent_activity"
+TAGGED_LIST_LIMIT = 100
 
 # ---------------------------------------------------------------------------
 # Summary cache (TTL) — back-to-back runs are near-instant
@@ -378,6 +403,53 @@ def _write_kb(client: Any, user: str, date_str: str, summary: str) -> bool:
         return False
 
 
+def _tagged_fact_ids(user: str) -> list:
+    """(id, text) pairs of the user's mem0 facts tagged by previous
+    recent_activity runs (metadata agent + source markers).
+
+    Best-effort: [] on any error — the run then appends WITHOUT replacing
+    (the dreamer dedupe pass still detects/flags the resulting pair).
+    """
+    try:
+        from memory import interface
+
+        hits = interface.list_memories(user, limit=TAGGED_LIST_LIMIT)
+        out = []
+        for h in hits:
+            meta = h.get("metadata") or {}
+            if (meta.get("agent") == ACTIVITY_TAG
+                    and meta.get("source") == "scheduled"):
+                hid = str(h.get("id") or "")
+                if hid:
+                    out.append((hid, str(h.get("text") or "")))
+        return out
+    except Exception as exc:  # noqa: BLE001 - degrade, never fail the write
+        logger.warning(
+            "recent_activity: prior-fact lookup failed for %s: %s", user, exc)
+        return []
+
+
+def _replace_prior_facts(user: str, new_ids: Any) -> int:
+    """Delete the previous runs' tagged facts, keeping the ids just
+    written. Call AFTER a successful write (see ACTIVITY_TAG above).
+    Best-effort per fact; returns the number deleted.
+    """
+    keep = {str(i) for i in (new_ids or []) if str(i)}
+    removed = 0
+    for fid, ftext in _tagged_fact_ids(user):
+        if fid in keep:
+            continue
+        try:
+            from memory import interface
+
+            if interface.delete_memory(fid, ftext):
+                removed += 1
+        except Exception as exc:  # noqa: BLE001 - degrade per fact
+            logger.warning(
+                "recent_activity: delete of prior fact %s failed: %s", fid, exc)
+    return removed
+
+
 def _write_memory(user: str, date_str: str, summary: str) -> bool:
     """Mem0 write for the user (source=scheduled; LLM-extracted facts).
 
@@ -385,6 +457,11 @@ def _write_memory(user: str, date_str: str, summary: str) -> bool:
     dense, dated activity summary as "no personal facts" and stores 0
     (observed live 2026-10-21), while the work-log prompt reliably extracts
     durable project facts (shipped features, infra changes).
+
+    Fact lifecycle (ACTIVITY_TAG): the write is tagged, and on success
+    (>= 1 stored fact) the previous runs' tagged facts are replaced —
+    replace semantics stop the daily re-summarization from accumulating
+    near-duplicates. A failed/empty write deletes nothing.
     """
     try:
         from memory import interface
@@ -399,6 +476,7 @@ def _write_memory(user: str, date_str: str, summary: str) -> bool:
             ],
             source="scheduled",
             importance="normal",
+            agent_id=ACTIVITY_TAG,
             prompt=(
                 "The user message is a weekly work-activity summary of the user's own "
                 "project work. Extract durable facts about the user's ongoing projects "
@@ -407,7 +485,12 @@ def _write_memory(user: str, date_str: str, summary: str) -> bool:
                 "into concise facts. Keep meaningful dates. Do not invent details."
             ),
         )
-        logger.info("recent_activity: mem0 stored %d fact(s) for %s", len(ids), user)
+        replaced = _replace_prior_facts(user, ids) if ids else 0
+        logger.info(
+            "recent_activity: mem0 stored %d fact(s) for %s "
+            "(replaced %d prior tagged fact(s))",
+            len(ids), user, replaced,
+        )
         return True
     except Exception as exc:  # noqa: BLE001
         logger.warning("recent_activity: mem0 write failed for %s: %s", user, exc)
