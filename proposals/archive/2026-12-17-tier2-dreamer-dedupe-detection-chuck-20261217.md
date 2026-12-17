@@ -47,8 +47,18 @@ state, commit a22a33f) — i.e. live BEFORE this proposal's 10:00 UTC dream run
 The 12-16 review already established `snapshot_is_restatement` behaved
 correctly on its evidence (pre-fix accumulation, not a write-time miss).
 
-Verification caveat (recorded honestly): today's four evidence refs were NOT
-re-fetched from the live memory API — the admin key in the working-tree .env
-was rejected (403) from this session, so ref-level confirmation is pending.
+Verification (completed 2026-12-17, admin API): today's four evidence refs
+were re-fetched and CONFIRMED — all four are chuck private facts created
+2026-12-17 by the chat-capture path during the blog-editing session
+(CLA copy-edit constraints: CTA live link, preserved lines, final line).
+Refs 42250bdf + 887a772d are a genuine PARAPHRASE-class duplicate pair
+("must remain exactly" vs "must stay verbatim" — same requirement, different
+words). This is NOT a regression of the deployed lifecycle/synthesis fixes:
+the write-time guard is lexical by design (event-key snapshot + supersede
+wording) and cannot catch semantic restatements — the residual gap the
+dreamer's periodic dedupe pass exists to sweep. The earlier 403 during the
+first check was a wrong header name (X-Admin-Key vs X-API-Key), not key
+drift. Stale-twin sweep of the pair: pending chuck's call (keep-latest).
 WATCH ITEM: if the dreamer files this same proposal again after clean dream
-nights, treat it as a regression signal and re-open the policy review.
+nights AND the refs are no longer capture-path paraphrases, treat it as a
+regression signal and re-open the policy review.
