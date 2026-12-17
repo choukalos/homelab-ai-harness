@@ -3,6 +3,7 @@
 - slug: tier2-dreamer-synthesis-reconfirmation-fix-chuck-20261216
 - date: 2026-12-16
 - status: applied
+- applied: 2026-12-16 (chuck-directed) — synthesis.py statement-form containment arm; regression test test_reconfirmation_statement_form (suite 79/79); deployed 2026-12-16 21:23 UTC, chuck-approved recreate, md5 host==container 0551d9dd…; stale-twin backlog cleaned same session (26 deletes, 32→0)
 - type: harness-behavior
 - tier: 2
 - source: chuck (direct ask 2026-12-16: "review the dedup logic and see if

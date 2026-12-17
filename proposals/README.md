@@ -114,7 +114,19 @@ one-command revert path. The log is flag-only: never auto-deleted.
 (personal keys auto-sync, household opt-in); decided BEFORE P2-3 builds
 the gateway extraction callback.
 
-## Current state (2026-12-16, evening)
+## Current state (2026-12-17, afternoon)
+
+- **Dreamer dedupe-detection recurrence #5 closed** —
+  `tier2-dreamer-dedupe-detection-chuck-20261217` (filed by the FIRST dream
+  run under the synthesis re-confirmation fix, 10:00 UTC) — **accepted +
+  applied** per chuck. Improvement built + deployed (c21d15b lifecycle,
+  15501ff topicality floor, c65e547 synthesis fix; live since 2026-12-16
+  21:23 UTC). Caveat recorded in the proposal: today's 4 evidence refs were
+  not re-fetched (admin key 403 from session) — **watch item: a 6th
+  recurrence after clean dream nights = regression signal, re-open the
+  policy review.** Archived, file↔DB agree.
+
+## Previous current state (2026-12-16, evening)
 
 - **Dreamer dedupe-detection series CLOSED** (chuck: "review the dedup
   logic … clean up the stale-twin backlog … remove stale memories the
