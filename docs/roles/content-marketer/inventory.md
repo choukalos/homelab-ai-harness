@@ -40,6 +40,8 @@
 | https://choukalos.com/thoughts/hello-from-the-new-portal/ | 2026-08-24 | build-learnings lab | thoughts post (Hugo) | Portal migration announcement; first post on the new static portal | |
 | https://choukalos.com/lab/one-page-arcade/ | 2026-08-24 | build-learnings lab (arcade cross) | lab post (Hugo) | Document the one-page arcade rebuild process (arcade & media pipeline first) | |
 | https://choukalos.com/lab/kalen-the-ranger-vs-the-orcs-v2-new-media-pipeline/ | 2026-11-03 | build-learnings lab (RPGs & war games cross) | lab post (Hugo, media post-mortem) | Show the new media pipeline's QC discipline via a GURPS ranger scene rebuild | |
+| https://choukalos.com/thoughts/you-built-an-ai-agent/ | 2026-12-17 | build-learnings lab (AI-agents career cross) | thoughts post (Hugo) + starter-kit drop | "Anatomy of a work agent" vocabulary post for non-technical builders; CTA to /files/ai/agent-anatomy-starter-kit.zip (diagram: /files/images/agent-anatomy.png) | |
+| https://choukalos.com/thoughts/running-your-own-ai-local-llms/ | 2026-12-17 | build-learnings lab (local-AI) | thoughts post (Hugo) + 2 cheat-sheet drops | Local-LLM guide (hardware/harness/client, 3-machine build); cheatsheets at /files/ai/local-llm-cheatsheet-{serious,spare}.html | |
 | https://choukalos.com/arcade/asteroids.html | unknown | arcade | one-page HTML game | Playable arcade pillar content (Asteroids, 1979 rebuild) | |
 | https://choukalos.com/arcade/battlezone.html | unknown | arcade | one-page HTML game (Three.js 3D) | Playable arcade pillar content (Battlezone, 1990 rebuild) | |
 | https://choukalos.com/arcade/depth-charge.html | unknown | arcade | one-page HTML game | Playable arcade pillar content (Depth Charge, 1977 rebuild) | |
