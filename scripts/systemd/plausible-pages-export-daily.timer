@@ -1,0 +1,14 @@
+[Unit]
+Description=Daily Plausible per-page detail export to data-hub (06:10 America/Chicago)
+
+[Timer]
+# Staggered 10 min after the site-level aggregate export so the two don't hit
+# ClickHouse at the same instant. Excludes the current (incomplete) day —
+# see plausible-pages-export.sh. Persistent=true catches up a missed run.
+OnCalendar=*-*-* 06:10:00 America/Chicago
+Persistent=true
+RandomizedDelaySec=300
+Unit=plausible-pages-export-daily.service
+
+[Install]
+WantedBy=timers.target

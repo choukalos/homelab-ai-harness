@@ -1,0 +1,17 @@
+[Unit]
+Description=Daily Plausible per-page detail export to data-hub (06:10 America/Chicago)
+After=network-online.target docker.service plausible-export-daily.service
+Wants=network-online.target docker.service
+
+[Service]
+Type=oneshot
+User=chuck
+# Lookback window: 90 days keeps the per-page detail fresh and bounded
+# (top-N paths per site/day + __other__ rollup — see plausible-pages-export.sh).
+Environment=INBOX_DIR=/home/chuck/data/finance/inbox
+Environment=DAYS=90
+Environment=PAGES_TOP_N=300
+ExecStart=/home/chuck/homelab/scripts/plausible-pages-export.sh
+# A failed export must not be silent: log to journal, don't mask the timer.
+StandardOutput=journal
+StandardError=journal
