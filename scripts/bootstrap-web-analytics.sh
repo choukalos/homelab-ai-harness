@@ -40,9 +40,16 @@ sudo systemctl enable --now plausible-pages-export-daily.timer
 systemctl list-timers plausible-pages-export-daily.timer --no-pager || true
 
 echo "== 4/7 first per-page export + wait for ingest"
-bash "$HOMELAB/scripts/plausible-pages-export.sh"
-echo "waiting 20s for the data-hub watcher to ingest..."
-sleep 20
+# Guarded: a failed export must NOT block the dashboard seed (step 5) — the
+# KPI cards work off hub.ds_plausible regardless, and the pages cards fill in
+# on the next successful export/timer run. (2026-12-16: an unguarded export
+# failure aborted the whole bootstrap before the seed — dashboard 404.)
+if bash "$HOMELAB/scripts/plausible-pages-export.sh"; then
+  echo "waiting 20s for the data-hub watcher to ingest..."
+  sleep 20
+else
+  echo "WARN: per-page export FAILED (see errors above) — continuing so the dashboard seed still applies; pages cards will populate on the next successful export" >&2
+fi
 preview=$(curl -sf "${DATAHUB_URL}/api/datasets/plausible-pages/preview?limit=3" 2>/dev/null || echo '{}')
 rows=$(echo "$preview" | python3 -c "import json,sys
 try:

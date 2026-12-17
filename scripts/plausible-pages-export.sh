@@ -45,12 +45,20 @@ domains=$(docker exec "$PG_CONTAINER" psql -U "$PG_USER" -d "$PG_DB" \
 
 # --- per-path daily detail (Plausible ClickHouse), TSV -------------------------
 # pageview events only (name = 'pageview'); visitors = distinct sessions on
-# that path that day. Two parts UNIONed:
+# that path that day. The path column is `pathname` (verified against the
+# working plausible_kpi_report.py — events_v2 has NO `location` column).
+# Two parts UNIONed:
 #   (a) top PAGES_TOP_N paths per (date, site_id) by pageviews
-#   (b) "__other__" rollup = everything outside the top N
+#   (b) "__other__" rollup = everything outside the top N. NOTE: the rollup's
+#       `visitors` is a SUM of per-path uniques (approximate — sessions on
+#       multiple non-top paths count more than once); pageviews are exact.
+#       The dashboards exclude __other__ from ranking tables anyway.
+# stderr is NOT suppressed: a failed query must be visible (journal/console),
+# not silently produce an empty CSV (2026-12-16 incident: suppressed error
+# aborted the bootstrap before the dashboard seed ran).
 detail=$(docker exec "$CH_CONTAINER" clickhouse client --query "
   WITH per_path AS (
-    SELECT toDate(timestamp) AS date, site_id, location AS path,
+    SELECT toDate(timestamp) AS date, site_id, pathname AS path,
       count() AS pageviews, uniq(session_id) AS visitors
     FROM ${CH_DB}.events_v2
     WHERE name = 'pageview'
@@ -68,7 +76,7 @@ detail=$(docker exec "$CH_CONTAINER" clickhouse client --query "
     sum(pageviews) AS pageviews, sum(visitors) AS visitors
   FROM ranked WHERE rn > ${PAGES_TOP_N}
   GROUP BY date, site_id
-  ORDER BY date, site_id, pageviews DESC" 2>/dev/null)
+  ORDER BY date, site_id, pageviews DESC")
 
 if [ -z "$detail" ]; then
   echo "WARNING: no pageview events in the last ${DAYS} complete days — writing a header-only CSV" >&2

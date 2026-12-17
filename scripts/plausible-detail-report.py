@@ -20,7 +20,6 @@ Usage:
 import argparse
 import json
 import os
-import re
 import subprocess
 import sys
 from collections import defaultdict
@@ -131,8 +130,14 @@ def main():
               f"plausible.events_v2 (ClickHouse). Window excludes the current (incomplete) day._", ""]
 
         totals = {"sites": len(sites), "pageviews": 0, "visitors": 0}
+        # Column names verified against the working plausible_kpi_report.py:
+        # path = `pathname`, country = `country_code` (events_v2 has NO
+        # `location`/`country` columns). referrer/device are probed via
+        # DESCRIBE and skipped gracefully when absent.
+        PATH_COL = "pathname"
+        COUNTRY_COL = "country_code"
         discovered = {"referrer": "referrer" in cols, "device": "device" in cols,
-                      "country": "country" in cols}
+                      "country": COUNTRY_COL in cols}
 
         for sid, dom in sites:
             md.append(f"\n## {dom}\n")
@@ -149,7 +154,7 @@ def main():
 
             # --- top paths (all kinds) ----------------------------------
             paths = ch_query(
-                f"SELECT location AS path, count() AS pageviews, uniq(session_id) AS visitors "
+                f"SELECT {PATH_COL} AS path, count() AS pageviews, uniq(session_id) AS visitors "
                 f"FROM {CH_DB}.events_v2 WHERE site_id={sid} AND name='pageview' AND {where} "
                 f"GROUP BY path ORDER BY pageviews DESC LIMIT {args.top}")
             md.append(f"### Top {args.top} paths\n")
@@ -159,17 +164,17 @@ def main():
 
             # --- files & posts focus ------------------------------------
             files = ch_query(
-                f"SELECT location AS path, count() AS pageviews, uniq(session_id) AS visitors "
+                f"SELECT {PATH_COL} AS path, count() AS pageviews, uniq(session_id) AS visitors "
                 f"FROM {CH_DB}.events_v2 WHERE site_id={sid} AND name='pageview' AND {where} "
-                f"AND lower(location) LIKE '/files/%' "
+                f"AND lower({PATH_COL}) LIKE '/files/%' "
                 f"GROUP BY path ORDER BY pageviews DESC LIMIT {args.top}")
             md.append(f"### Top files (/files/...)\n")
             md.append(md_table(["file", "pageviews", "visitors"],
                                [(r["path"], r["pageviews"], r["visitors"]) for r in files]))
 
-            post_where = " OR ".join([f"lower(location) LIKE '{p}%'" for p in POST_PREFIXES])
+            post_where = " OR ".join([f"lower({PATH_COL}) LIKE '{p}%'" for p in POST_PREFIXES])
             posts = ch_query(
-                f"SELECT location AS path, count() AS pageviews, uniq(session_id) AS visitors "
+                f"SELECT {PATH_COL} AS path, count() AS pageviews, uniq(session_id) AS visitors "
                 f"FROM {CH_DB}.events_v2 WHERE site_id={sid} AND name='pageview' AND {where} "
                 f"AND ({post_where}) "
                 f"GROUP BY path ORDER BY pageviews DESC LIMIT {args.top}")
@@ -188,7 +193,7 @@ def main():
                                    [(fmt_day(r["date"]), r["pageviews"], r["visitors"]) for r in trend]))
 
             # --- referrers / devices / countries (when columns exist) ----
-            if discovered["referrer"] and "referrer" in cols:
+            if discovered["referrer"]:
                 refs = ch_query(
                     f"SELECT referrer AS ref, count() AS n FROM {CH_DB}.events_v2 "
                     f"WHERE site_id={sid} AND name='pageview' AND {where} "
@@ -196,7 +201,7 @@ def main():
                 md.append("### Top referrers\n")
                 md.append(md_table(["referrer", "pageviews"],
                                    [(r["ref"] or "(direct/none)", r["n"]) for r in refs]))
-            if discovered["device"] and "device" in cols:
+            if discovered["device"]:
                 dev = ch_query(
                     f"SELECT device AS device, countIf(name='pageview') AS pageviews, "
                     f"uniq(session_id) AS visitors FROM {CH_DB}.events_v2 "
@@ -204,20 +209,22 @@ def main():
                 md.append("### Devices\n")
                 md.append(md_table(["device", "pageviews", "visitors"],
                                    [(r["device"], r["pageviews"], r["visitors"]) for r in dev]))
-            if discovered["country"] and "country" in cols:
+            if discovered["country"]:
                 cty = ch_query(
-                    f"SELECT country AS country, countIf(name='pageview') AS pageviews, "
+                    f"SELECT {COUNTRY_COL} AS country, countIf(name='pageview') AS pageviews, "
                     f"uniq(session_id) AS visitors FROM {CH_DB}.events_v2 "
-                    f"WHERE site_id={sid} AND {where} AND country != '' "
+                    f"WHERE site_id={sid} AND {where} AND {COUNTRY_COL} != '' "
                     f"GROUP BY country ORDER BY pageviews DESC LIMIT 10")
                 md.append("### Top countries\n")
                 md.append(md_table(["country", "pageviews", "visitors"],
                                    [(r["country"], r["pageviews"], r["visitors"]) for r in cty]))
 
-        md.append(f"\n---\n_Columns discovered in events_v2: "
-                  f"{', '.join(sorted(c for c in cols if c))[:400]}..._\n" if cols else
-                  "\n---\n_WARNING: could not DESCRIBE events_v2 — referrer/device/country "
-                  "sections skipped._\n")
+        if cols:
+            md.append(f"\n---\n_Columns discovered in events_v2: "
+                      f"{', '.join(sorted(c for c in cols if c))[:400]}..._\n")
+        else:
+            md.append("\n---\n_WARNING: could not DESCRIBE events_v2 — referrer/device/"
+                      "country sections skipped.\n")
 
         os.makedirs(os.path.dirname(out_path), exist_ok=True)
         with open(out_path, "w") as f:
