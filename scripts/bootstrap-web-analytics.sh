@@ -39,11 +39,19 @@ sudo systemctl daemon-reload
 sudo systemctl enable --now plausible-pages-export-daily.timer
 systemctl list-timers plausible-pages-export-daily.timer --no-pager || true
 
-echo "== 4/7 first per-page export + wait for ingest"
-# Guarded: a failed export must NOT block the dashboard seed (step 5) — the
-# KPI cards work off hub.ds_plausible regardless, and the pages cards fill in
-# on the next successful export/timer run. (2026-12-16: an unguarded export
-# failure aborted the whole bootstrap before the seed — dashboard 404.)
+echo "== 4/7 exports + ingest (daily repair + per-page detail)"
+# The daily export runs FIRST as a self-heal: it re-upserts all 90 days of
+# correct site-level aggregates into hub.ds_plausible (idempotent). This
+# repairs the 2026-12-17 corruption where the pages file was mis-ingested
+# into the site-level dataset (151 rows) before the glob collision was fixed.
+if bash "$HOMELAB/scripts/plausible-export.sh"; then
+  echo "daily export ok (ds_plausible refreshed/repaired)"
+else
+  echo "WARN: daily export failed — see errors above (ds_plausible not refreshed)" >&2
+fi
+# Guarded: a failed pages export must NOT block the dashboard seed (step 5) —
+# the KPI cards work off hub.ds_plausible regardless, and the pages cards fill
+# in on the next successful export/timer run.
 if bash "$HOMELAB/scripts/plausible-pages-export.sh"; then
   echo "waiting 20s for the data-hub watcher to ingest..."
   sleep 20
@@ -60,19 +68,30 @@ except Exception:
 echo "preview rows visible: ${rows} (0 is OK if ingest is still running — check ${DATAHUB_URL}/api/loads?db=hub)"
 
 echo "== 5/7 applying web-analytics dashboard seed"
-# Source the dh_reports password from the running report-hub container env
-# (falls back to an interactive prompt if the container isn't running).
-DH_PW=$(docker exec report-hub printenv MYSQL_PASSWORD 2>/dev/null || true)
-if [ -z "${DH_PW:-}" ]; then
-  read -rsp "dh_reports password (enter, or Ctrl-C to skip seed): " DH_PW; echo
+# Seed source order: the HARNESS copy first (Thor's report-hub git clone has
+# broken GitHub HTTPS auth — the harness repo pulls fine), falling back to
+# the report-hub repo's canonical copy.
+SEED_SRC="$HOMELAB/seed/v4_web_analytics.sql"
+if [ ! -f "$SEED_SRC" ]; then
+  SEED_SRC="$REPORTHUB_REPO/seed/v4_web_analytics.sql"
 fi
-if [ -n "${DH_PW:-}" ]; then
-  MYSQL_PWD="$DH_PW" mysql -h thor.local -u dh_reports reports \
-    < "$REPORTHUB_REPO/seed/v4_web_analytics.sql" \
-    && echo "seed applied — dashboard at ${REPORTHUB_URL}/d/web-analytics" \
-    || echo "WARN: seed apply failed (dashboard cards error until hub.ds_plausible_pages exists + seed re-run)"
+if [ ! -f "$SEED_SRC" ]; then
+  echo "WARN: seed file not found in harness or report-hub repo — skipped" >&2
 else
-  echo "WARN: no password — skipped seed; apply later: mysql -h thor.local -u dh_reports -p reports < ${REPORTHUB_REPO}/seed/v4_web_analytics.sql"
+  # Source the dh_reports password from the running report-hub container env
+  # (falls back to an interactive prompt if the container isn't running).
+  DH_PW=$(docker exec report-hub printenv MYSQL_PASSWORD 2>/dev/null || true)
+  if [ -z "${DH_PW:-}" ]; then
+    read -rsp "dh_reports password (enter, or Ctrl-C to skip seed): " DH_PW; echo
+  fi
+  if [ -n "${DH_PW:-}" ]; then
+    MYSQL_PWD="$DH_PW" mysql -h thor.local -u dh_reports reports \
+      < "$SEED_SRC" \
+      && echo "seed applied — dashboard at ${REPORTHUB_URL}/d/web-analytics" \
+      || echo "WARN: seed apply failed (see errors above)" >&2
+  else
+    echo "WARN: no password — skipped seed; apply later: mysql -h thor.local -u dh_reports -p reports < $SEED_SRC" >&2
+  fi
 fi
 
 echo "== 6/7 first site-detail report"

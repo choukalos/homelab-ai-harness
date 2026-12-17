@@ -22,16 +22,25 @@
 #   INBOX_DIR     data-hub generic inbox (default /home/chuck/data/finance/inbox)
 #   DAYS          lookback window for the detail rows (default 90)
 #   PAGES_TOP_N   top paths per (date, site) before rollup (default 300)
-#   OUT_NAME      output CSV basename (default plausible-pages-YYYY-MM-DD.csv)
+#   OUT_NAME      output CSV basename (default plausiblepages-YYYY-MM-DD.csv)
 #   CH_CONTAINER  Plausible ClickHouse container (default plausible-events-db)
 #   PG_CONTAINER  Plausible Postgres container (default plausible-db)
 #   PG_USER/PG_DB Plausible Postgres user/db (default plausible/plausible)
+#
+# NOTE ON THE FILENAME (2026-12-17 incident): the output prefix is
+# `plausiblepages-` (no hyphen) DELIBERATELY. An earlier `plausible-pages-`
+# prefix collided with the site-level dataset's glob `plausible-*.csv`,
+# which sorts first (ORDER BY name) and claimed the files — they were
+# ingested into hub.ds_plausible with the wrong schema, corrupting 151 rows
+# (repaired by re-running plausible-export.sh) and never populating
+# hub.ds_plausible_pages. `plausible-*.csv` does NOT match
+# `plausiblepages-*.csv`, so the two feeds can never cross again.
 set -euo pipefail
 
 INBOX_DIR="${INBOX_DIR:-/home/chuck/data/finance/inbox}"
 DAYS="${DAYS:-90}"
 PAGES_TOP_N="${PAGES_TOP_N:-300}"
-OUT_NAME="${OUT_NAME:-plausible-pages-$(date -u +%Y-%m-%d).csv}"
+OUT_NAME="${OUT_NAME:-plausiblepages-$(date -u +%Y-%m-%d).csv}"
 CH_CONTAINER="${CH_CONTAINER:-plausible-events-db}"
 PG_CONTAINER="${PG_CONTAINER:-plausible-db}"
 PG_USER="${PG_USER:-plausible}"
