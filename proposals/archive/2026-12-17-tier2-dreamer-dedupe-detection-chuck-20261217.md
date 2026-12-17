@@ -58,7 +58,9 @@ the write-time guard is lexical by design (event-key snapshot + supersede
 wording) and cannot catch semantic restatements — the residual gap the
 dreamer's periodic dedupe pass exists to sweep. The earlier 403 during the
 first check was a wrong header name (X-Admin-Key vs X-API-Key), not key
-drift. Stale-twin sweep of the pair: pending chuck's call (keep-latest).
+drift. Stale-twin sweep of the pair: DONE 2026-12-17 (chuck-approved) — deleted
+887a772d (02:51 UTC, older twin), kept 42250bdf (03:19 UTC, same verbatim
+requirement); verified via admin list post-delete.
 WATCH ITEM: if the dreamer files this same proposal again after clean dream
 nights AND the refs are no longer capture-path paraphrases, treat it as a
 regression signal and re-open the policy review.
