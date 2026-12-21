@@ -88,7 +88,7 @@ if [[ $PREWARM -eq 1 ]]; then
       --extraction-model=*) PREWARM_MODEL="${EVAL_ARGS[$i]#*=}" ;;
     esac
   done
-  PREWARM_MODEL="${PREWARM_MODEL:-${MEMORY_EXTRACTION_MODEL:-matrix-coder}}"
+  PREWARM_MODEL="${PREWARM_MODEL:-${MEMORY_EXTRACTION_MODEL:-${HARNESS_DEFAULT_MODEL:-matrix-coder}}}"
   # Host-side URL: the proxy publishes on ${THOR_IP}:4000 (NOT loopback,
   # NOT the container-internal litellm-proxy DNS name).
   PREWARM_URL="${MEMORY_EVAL_PREWARM_URL:-http://${THOR_IP:-192.168.4.54}:4000/v1/chat/completions}"

@@ -54,8 +54,7 @@ MAX_RUNTIME_SECS = int(os.environ.get("DEEP_RESEARCH_MAX_RUNTIME", "900"))
 # LiteLLM endpoint (set by skill runner or environment)
 LITELLM_BASE_URL = os.environ.get("LITELLM_BASE_URL", "http://localhost:4000")
 LITELLM_API_KEY = os.environ.get("LITELLM_API_KEY", "")
-MODEL_ALIAS = os.environ.get("DEEP_RESEARCH_MODEL_ALIAS", "matrix-coder")
-
+MODEL_ALIAS = os.environ.get("DEEP_RESEARCH_MODEL_ALIAS") or os.environ.get("HARNESS_DEFAULT_MODEL") or "matrix-coder"
 logger = logging.getLogger("skill.deep_research")
 
 # ---------------------------------------------------------------------------

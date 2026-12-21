@@ -39,8 +39,7 @@ MAX_RUNTIME_SECS = int(os.environ.get("SIRI_ASK_MAX_RUNTIME", "30"))
 # internal reasoning and returns content=null, which crashed the skill at
 # len(response). Siri asks are short; 2048 leaves headroom for reasoning.
 MAX_OUTPUT_TOKENS = int(os.environ.get("SIRI_ASK_MAX_TOKENS", "2048"))
-MODEL_ALIAS = os.environ.get("SIRI_ASK_MODEL_ALIAS", "matrix-coder")
-
+MODEL_ALIAS = os.environ.get("SIRI_ASK_MODEL_ALIAS") or os.environ.get("HARNESS_DEFAULT_MODEL") or "matrix-coder"
 # LiteLLM endpoint (set by skill runner or environment)
 LITELLM_BASE_URL = os.environ.get("LITELLM_BASE_URL", "http://localhost:4000")
 LITELLM_API_KEY = os.environ.get("LITELLM_API_KEY", "")

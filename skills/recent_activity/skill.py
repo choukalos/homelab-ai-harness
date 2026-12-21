@@ -75,8 +75,7 @@ ARTIFACT_DIR = Path(
     )
 )
 
-MODEL_ALIAS = os.environ.get("RECENT_ACTIVITY_MODEL_ALIAS", "matrix-coder")
-
+MODEL_ALIAS = os.environ.get("RECENT_ACTIVITY_MODEL_ALIAS") or os.environ.get("HARNESS_DEFAULT_MODEL") or "matrix-coder"
 # ---------------------------------------------------------------------------
 # Mem0 fact lifecycle (replace semantics)
 # ---------------------------------------------------------------------------

@@ -113,7 +113,7 @@ logger = logging.getLogger("skill.monthly_org_review")
 # ---------------------------------------------------------------------------
 
 REPO_ROOT = Path(os.environ.get("MONTHLY_ORG_REVIEW_REPO_ROOT", "/home/chuck/homelab"))
-MODEL_ALIAS = os.environ.get("MONTHLY_ORG_REVIEW_MODEL_ALIAS", "matrix-coder")
+MODEL_ALIAS = os.environ.get("MONTHLY_ORG_REVIEW_MODEL_ALIAS") or os.environ.get("HARNESS_DEFAULT_MODEL") or "matrix-coder"
 LITELLM_BASE_URL = os.environ.get("LITELLM_BASE_URL", "http://litellm-proxy:4000").rstrip("/")
 # 300s default (not 120s like the weekly skill): the monthly synthesis is
 # materially heavier — 12+ KRs scored with evidence, a FULL goals.md

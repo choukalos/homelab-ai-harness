@@ -470,10 +470,15 @@ _SKILL_TIMEOUTS = {
 _DEFAULT_TIMEOUT = 120  # fallback
 
 # Default chat model for /api/chat when the request omits `model`.
-# Env-configurable so model renames in litellm/config.yml don't break the
-# Siri path (was hardcoded to matrix-gemma4-moe, which was replaced by
-# matrix-coder in the 2026-08-30 config update).
-DEFAULT_CHAT_MODEL = os.environ.get("SKILL_RUNNER_DEFAULT_MODEL", "matrix-coder")
+# Single-knob resolution (tier2-harness-default-model-consolidation):
+# surface override -> HARNESS_DEFAULT_MODEL -> last-resort literal.
+# (Was hardcoded to matrix-gemma4-moe, replaced by matrix-coder in the
+# 2026-08-30 config update; env-configurable so renames don't break Siri.)
+DEFAULT_CHAT_MODEL = (
+    os.environ.get("SKILL_RUNNER_DEFAULT_MODEL")
+    or os.environ.get("HARNESS_DEFAULT_MODEL")
+    or "matrix-coder"
+)
 
 
 def dispatch_job(

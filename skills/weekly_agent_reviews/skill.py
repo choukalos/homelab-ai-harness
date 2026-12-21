@@ -103,7 +103,7 @@ logger = logging.getLogger("skill.weekly_agent_reviews")
 # ---------------------------------------------------------------------------
 
 REPO_ROOT = Path(os.environ.get("WEEKLY_AGENT_REVIEWS_REPO_ROOT", "/home/chuck/homelab"))
-MODEL_ALIAS = os.environ.get("WEEKLY_AGENT_REVIEWS_MODEL_ALIAS", "matrix-coder")
+MODEL_ALIAS = os.environ.get("WEEKLY_AGENT_REVIEWS_MODEL_ALIAS") or os.environ.get("HARNESS_DEFAULT_MODEL") or "matrix-coder"
 LITELLM_BASE_URL = os.environ.get("LITELLM_BASE_URL", "http://litellm-proxy:4000").rstrip("/")
 LLM_TIMEOUT = int(os.environ.get("WEEKLY_AGENT_REVIEWS_LLM_TIMEOUT", "120"))
 SPEND_TIMEOUT = int(os.environ.get("WEEKLY_AGENT_REVIEWS_SPEND_TIMEOUT", "15"))

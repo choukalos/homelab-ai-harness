@@ -50,8 +50,7 @@ ARTIFACT_DIR = Path(
 )
 MAX_RUNTIME_SECS = int(os.environ.get("SIRI_CHAT_MAX_RUNTIME", "120"))
 MAX_TOOL_ROUNDS = int(os.environ.get("SIRI_CHAT_MAX_TOOL_ROUNDS", "3"))
-MODEL_ALIAS = os.environ.get("SIRI_CHAT_MODEL_ALIAS", "matrix-coder")
-
+MODEL_ALIAS = os.environ.get("SIRI_CHAT_MODEL_ALIAS") or os.environ.get("HARNESS_DEFAULT_MODEL") or "matrix-coder"
 logger = logging.getLogger("skill.siri_chat")
 
 # ---------------------------------------------------------------------------

@@ -233,7 +233,13 @@ def load_config() -> MemoryConfig:
             "MEMORY_LITELLM_BASE_URL", "http://litellm-proxy:4000/v1"
         ),
         litellm_api_key=os.environ.get("MEMORY_LITELLM_KEY", ""),
-        extraction_model=os.environ.get("MEMORY_EXTRACTION_MODEL", "matrix-coder"),
+        # Single-knob default (tier2-harness-default-model-consolidation):
+        # override -> HARNESS_DEFAULT_MODEL -> last-resort literal.
+        extraction_model=(
+            os.environ.get("MEMORY_EXTRACTION_MODEL")
+            or os.environ.get("HARNESS_DEFAULT_MODEL")
+            or "matrix-coder"
+        ),
         extraction_max_tokens=_env_int("MEMORY_EXTRACTION_MAX_TOKENS", 4000),
         qdrant_url=os.environ.get("MEMORY_QDRANT_URL", "http://qdrant:6333"),
         qdrant_api_key=os.environ.get("MEMORY_QDRANT_API_KEY", ""),

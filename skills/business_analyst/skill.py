@@ -54,8 +54,7 @@ MAX_RUNTIME_SECS = int(os.environ.get("BUSINESS_ANALYST_MAX_RUNTIME", "300"))
 
 LITELLM_BASE_URL = os.environ.get("LITELLM_BASE_URL", "http://localhost:4000")
 LITELLM_API_KEY = os.environ.get("LITELLM_API_KEY", "")
-MODEL_ALIAS = os.environ.get("BUSINESS_ANALYST_MODEL_ALIAS", "matrix-coder")
-
+MODEL_ALIAS = os.environ.get("BUSINESS_ANALYST_MODEL_ALIAS") or os.environ.get("HARNESS_DEFAULT_MODEL") or "matrix-coder"
 KNOWN_DATABASES = ["homelab", "investorhub"]
 MAX_ROWS_FOR_LLM = 50
 MAX_SCHEMA_CHARS = 6000

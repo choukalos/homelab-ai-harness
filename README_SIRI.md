@@ -73,7 +73,7 @@ POST /api/chat         (public: /siri/api/chat)
 |---|---|---|---|---|
 | `text` | `string` | ✅ | — | The voice prompt / question |
 | `intent` | `string` | ❌ | auto-detected | Force an intent override (see table below) |
-| `model` | `string` | ❌ | `$SKILL_RUNNER_DEFAULT_MODEL` (currently `matrix-coder`) | LiteLLM model alias override |
+| `model` | `string` | ❌ | `$HARNESS_DEFAULT_MODEL` (currently `matrix-coder`; override point `SKILL_RUNNER_DEFAULT_MODEL`) | LiteLLM model alias override |
 | `memory` | `dict` | ❌ | `null` | `{"enabled": false}` disables memory retrieval/writeback for this request |
 
 **Response body** (JSON):
@@ -232,7 +232,9 @@ curl -s -X POST https://siri.choukalos.com/siri/api/chat \
 
 - **Models:** `matrix-coder` (vLLM on matrix, default), `studio-inkling-mini`
   (OMLX on Mac Studio, key-gated since 2026-11-26), `embeddings` / `homelab-embedding-v1` (nomic).
-  Default chat model: `SKILL_RUNNER_DEFAULT_MODEL` env var (`.env`).
+  Default chat model: single knob `HARNESS_DEFAULT_MODEL` (`.env`,
+  tier2-harness-default-model-consolidation 2026-12-21); override points
+  `SKILL_RUNNER_DEFAULT_MODEL` / per-request `model` field.
 - **Memory:** in-process mem0 in skill-runner, Qdrant collection
   `mem0_memories`, per-user identities from `MEMORY_USER_KEYS`.
 - **Spend tracking:** every key's spend is recorded in LiteLLM (local models

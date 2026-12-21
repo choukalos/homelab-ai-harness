@@ -60,8 +60,7 @@ MAX_RUNTIME_SECS = int(os.environ.get("CONTENT_WRITER_MAX_RUNTIME", "480"))
 
 LITELLM_BASE_URL = os.environ.get("LITELLM_BASE_URL", "http://localhost:4000")
 LITELLM_API_KEY = os.environ.get("LITELLM_API_KEY", "")
-MODEL_ALIAS = os.environ.get("CONTENT_WRITER_MODEL_ALIAS", "matrix-coder")
-
+MODEL_ALIAS = os.environ.get("CONTENT_WRITER_MODEL_ALIAS") or os.environ.get("HARNESS_DEFAULT_MODEL") or "matrix-coder"
 VALID_FORMATS = {"social", "blog", "video", "all"}
 DEFAULT_PLATFORMS = {
     "social": ["Twitter/X", "LinkedIn"],

@@ -26,8 +26,9 @@ services:
       - SKILL_RUNNER_PORT=8091
       - SKILL_RUNNER_HOST=0.0.0.0
       # Default chat model for /api/chat (see DEFAULT_CHAT_MODEL in main.py).
-      # Keep in sync with model names in litellm/config.yml.
-      - SKILL_RUNNER_DEFAULT_MODEL=${SKILL_RUNNER_DEFAULT_MODEL:-matrix-coder}
+      # Single-knob: falls back to HARNESS_DEFAULT_MODEL (tier2-harness-
+      # default-model-consolidation). Keep in sync with litellm/config.yml.
+      - SKILL_RUNNER_DEFAULT_MODEL=${SKILL_RUNNER_DEFAULT_MODEL:-${HARNESS_DEFAULT_MODEL:-matrix-coder}}
       - MCP_SERVER_SEARCH_URL=http://mcp_search:8000
       - MCP_SERVER_KNOWLEDGE_URL=http://mcp_knowledge:8000
       - MCP_SERVER_CRAWL_URL=http://mcp_crawl:8000
@@ -119,7 +120,9 @@ services:
       - MEMORY_WRITEBACK_TIMEOUT_MS=${MEMORY_WRITEBACK_TIMEOUT_MS}
       - MEMORY_ADMIN_TIMEOUT_MS=${MEMORY_ADMIN_TIMEOUT_MS}
       - MEMORY_MAX_CONTEXT_TOKENS=${MEMORY_MAX_CONTEXT_TOKENS}
-      - MEMORY_EXTRACTION_MODEL=${MEMORY_EXTRACTION_MODEL}
+      # (MEMORY_EXTRACTION_MODEL pass-through removed 2026-12-21 — the
+      # override flows via env_file when set; the code default falls back
+      # to HARNESS_DEFAULT_MODEL, tier2-harness-default-model-consolidation.)
       - MEMORY_EXTRACTION_INSTRUCTIONS=${MEMORY_EXTRACTION_INSTRUCTIONS}
       # Phase 5: extraction instructions (empty = built-in default)
       - MEMORY_EXTRACTION_INSTRUCTIONS=${MEMORY_EXTRACTION_INSTRUCTIONS}

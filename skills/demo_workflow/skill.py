@@ -46,8 +46,7 @@ MAX_RUNTIME_SECS = int(os.environ.get("DEMO_WORKFLOW_MAX_RUNTIME", "600"))
 # LiteLLM endpoint (set by skill runner or environment)
 LITELLM_BASE_URL = os.environ.get("LITELLM_BASE_URL", "http://litellm-proxy:4000")
 LITELLM_API_KEY = os.environ.get("LITELLM_API_KEY", "")
-MODEL_ALIAS = os.environ.get("DEMO_WORKFLOW_MODEL_ALIAS", "matrix-coder")
-
+MODEL_ALIAS = os.environ.get("DEMO_WORKFLOW_MODEL_ALIAS") or os.environ.get("HARNESS_DEFAULT_MODEL") or "matrix-coder"
 logger = logging.getLogger("skill.demo_workflow")
 
 # ---------------------------------------------------------------------------

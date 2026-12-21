@@ -78,8 +78,7 @@ INVESTOR_HUB_URL = os.environ.get("INVESTMENT_BRIEF_HUB_URL", "https://invest.ch
 # LiteLLM endpoint (set by skill runner or environment)
 LITELLM_BASE_URL = os.environ.get("LITELLM_BASE_URL", "http://localhost:4000")
 LITELLM_API_KEY = os.environ.get("LITELLM_API_KEY", "")
-MODEL_ALIAS = os.environ.get("INVESTMENT_BRIEF_MODEL_ALIAS", "matrix-coder")
-
+MODEL_ALIAS = os.environ.get("INVESTMENT_BRIEF_MODEL_ALIAS") or os.environ.get("HARNESS_DEFAULT_MODEL") or "matrix-coder"
 # InvestorHub database name
 DATABASE = os.environ.get("INVESTORHUB_DATABASE", "investorhub")
 
