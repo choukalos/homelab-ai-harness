@@ -284,6 +284,11 @@ Set `dry_run: true` in the request body or set `SKILL_RUNNER_DRY_RUN=true` globa
 | `SKILL_RUNNER_PORT` | `8091` | Listen port |
 | `SKILL_RUNNER_HOST` | `0.0.0.0` | Bind address |
 | `ARTIFACT_ROOT` | `/home/chuck/data/media` | Base directory for artifacts |
+| `KANBAN_DB_HOST` / `KANBAN_DB_PORT` | `192.168.4.54` / `3306` | Read-only Kanban MySQL endpoint used by execution metrics |
+| `KANBAN_DB_USER` / `KANBAN_DB_PASS` | `.env` only | Dedicated read-only Kanban credentials; never commit values |
+| `KANBAN_DB_NAME` | `ai_kanban` | Database containing the `tasks` and `usage` metrics tables |
+| `MYSQL_DB_HOST` / `MYSQL_DB_PORT` | `thor.local` / `3306` | Shared MySQL endpoint for the durable job index |
+| `AI_DB_NAME` / `AI_DB_USER` / `AI_DB_PASS` | `.env` only | Separate `homelab` database credentials for job/proposal storage |
 | `SKILL_RUNNER_LOG_DIR` | `/home/chuck/homelab/logs/skill_runner` | Log file directory |
 | `SKILL_RUNNER_DRY_RUN` | `""` | Global dry-run toggle (`true`/`1`/`yes`) |
 | `SCHEDULER_CONFIG_PATH` | `~/.thor/schedules.json` | Schedule definitions file (git-tracked, read-only mount in container) |
@@ -293,6 +298,11 @@ Set `dry_run: true` in the request body or set `SKILL_RUNNER_DRY_RUN=true` globa
 | `MCP_SERVER_KNOWLEDGE_URL` | `http://mcp_knowledge:8000` | (retired 2026-09-20 — see above) |
 | `MCP_SERVER_CRAWL_URL` | `http://mcp_crawl:8000` | (retired 2026-09-20 — see above) |
 | `MCP_SERVER_FILESYSTEM_READONLY_URL` | `http://mcp_filesystem_readonly:8000` | (retired 2026-09-20 — see above) |
+
+Execution metrics use the dedicated `KANBAN_DB_*` configuration, not the
+separate `AI_DB_*` homelab credentials. The metrics queries use the MySQL
+snake_case schema columns and degrade to `# execution metrics unavailable`
+without affecting the runner if the database is unreachable.
 
 ## Rules
 

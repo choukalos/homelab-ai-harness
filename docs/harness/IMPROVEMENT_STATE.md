@@ -1667,3 +1667,22 @@ not runtime file reads — verified by grep).
    self-heal gate wiring; autonomy-tier reconciliation review
    (`skills/memory_dreamer/skill.yml`); arcade 2d↔3d description merge
    (chuck's discretion); weekly `python3 skills/runner/context_diet.py report`.
+
+---
+
+## Addendum 2026-12-21 — skill-runner execution metrics MySQL fix
+
+- `skills/runner/execution_metrics.py` now uses the dedicated read-only
+  `KANBAN_DB_*` connection (`ai_kanban`) instead of obsolete `MYSQL_AI_*`
+  variables and the separate `AI_DB_*` homelab credentials.
+- MySQL queries now use the live snake_case columns with aliases preserving
+  the module's result contract, and backtick-quote the reserved `usage` table.
+- Added regression coverage for both the environment mapping and schema query;
+  standalone and throwaway-container runs: **12/12 passed**.
+- Targeted production rebuild/recreate completed with Chuck's approval.
+  `/health` returned 200; `/metrics` returned real outcome/token aggregates;
+  post-deploy logs had no MySQL/metrics errors; Kanban remained on
+  `matrix-main`; `scripts/key-sync-check.sh` reported **ALL IN SYNC**.
+- Documentation updated in `skills/runner/README.md` and
+  `docs/operations/kanban-capture-env.md`. The key-sync checker also now
+  verifies repo `.env` bind-mount hashes to catch stale inode mounts.

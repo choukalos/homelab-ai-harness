@@ -5,8 +5,11 @@ logic, histogram building, and exposition format.
 """
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 # Add the parent directory to the path so we can import execution_metrics
 sys.path.insert(0, str(Path(__file__).parent.parent))
@@ -119,6 +122,99 @@ def test_exposition_format():
         execution_metrics._cache_timestamp = original_timestamp
 
 
+def test_mysql_connection_uses_kanban_env():
+    """Metrics use the dedicated read-only Kanban DB, not AI_DB_* vars."""
+    captured = {}
+
+    class FakeConnection:
+        def close(self):
+            pass
+
+    def connect(**kwargs):
+        captured.update(kwargs)
+        return FakeConnection()
+
+    fake_pymysql = SimpleNamespace(
+        connect=connect,
+        cursors=SimpleNamespace(DictCursor=object()),
+    )
+    env = {
+        "KANBAN_DB_HOST": "db.test",
+        "KANBAN_DB_PORT": "3307",
+        "KANBAN_DB_USER": "metrics-readonly",
+        "KANBAN_DB_PASS": "test-password",
+        "KANBAN_DB_NAME": "metrics_test",
+        # Conflicting legacy/homelab values must not leak into this connection.
+        "MYSQL_HOST": "wrong-host",
+        "MYSQL_AI_USER": "wrong-user",
+        "MYSQL_AI_PASSWORD": "wrong-password",
+        "MYSQL_KANBAN_DB": "wrong-database",
+        "AI_DB_USER": "wrong-ai-user",
+        "AI_DB_PASS": "wrong-ai-password",
+        "AI_DB_NAME": "wrong-ai-database",
+    }
+    with patch.dict(os.environ, env, clear=True), patch.dict(
+        sys.modules, {"pymysql": fake_pymysql}
+    ):
+        conn = execution_metrics._get_mysql_connection()
+
+    assert conn is not None
+    assert captured["host"] == "db.test"
+    assert captured["port"] == 3307
+    assert captured["user"] == "metrics-readonly"
+    assert captured["password"] == "test-password"
+    assert captured["database"] == "metrics_test"
+    assert captured["charset"] == "utf8mb4"
+    assert captured["connect_timeout"] == 5
+    assert captured["read_timeout"] == 10
+    conn.close()
+
+
+def test_compute_metrics_quotes_usage_table():
+    """The usage table name is quoted for MySQL's reserved-word parser."""
+    queries = []
+
+    class FakeCursor:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def execute(self, query):
+            queries.append(" ".join(query.split()))
+
+        def fetchall(self):
+            return []
+
+    class FakeConnection:
+        def cursor(self):
+            return FakeCursor()
+
+        def close(self):
+            pass
+
+    with patch.object(
+        execution_metrics, "_get_mysql_connection", return_value=FakeConnection()
+    ):
+        metrics = execution_metrics._compute_metrics()
+
+    assert any("FROM `usage`" in query for query in queries)
+    task_query = next(query for query in queries if "FROM tasks" in query)
+    assert "qa_rounds AS qaRounds" in task_query
+    assert "created_at AS createdAt" in task_query
+    assert "state_changed_at AS stateChangedAt" in task_query
+    usage_query = next(query for query in queries if "FROM `usage`" in query)
+    assert "SUM(tokens_in)" in usage_query
+    assert "SUM(tokens_out)" in usage_query
+    assert metrics["outcome_counts"] == {
+        "accepted": 0,
+        "corrected": 0,
+        "rejected": 0,
+        "unknown": 0,
+    }
+
+
 def test_reset_for_tests():
     """reset_for_tests clears the cache."""
     execution_metrics._cache = {"test": "data"}
@@ -141,6 +237,8 @@ if __name__ == "__main__":
         test_build_histogram_empty,
         test_build_histogram_single_value,
         test_build_histogram_multiple_values,
+        test_mysql_connection_uses_kanban_env,
+        test_compute_metrics_quotes_usage_table,
         test_exposition_format,
         test_reset_for_tests,
     ]

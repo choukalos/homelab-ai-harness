@@ -58,18 +58,23 @@ def _get_mysql_connection():
         import os
         import pymysql
 
-        # Kanban uses the same MySQL as the rest of the homelab
-        host = os.getenv("MYSQL_HOST", "192.168.4.54")
-        user = os.getenv("MYSQL_AI_USER", "ai")
-        password = os.getenv("MYSQL_AI_PASSWORD", "")
-        database = os.getenv("MYSQL_KANBAN_DB", "homelab")
+        # The tasks/usage tables live in the dedicated read-only ai_kanban
+        # database. Use the same KANBAN_DB_* contract as harness_reflection;
+        # AI_DB_* credentials target the separate homelab database.
+        host = os.getenv("KANBAN_DB_HOST", "192.168.4.54")
+        port = int(os.getenv("KANBAN_DB_PORT", "3306"))
+        user = os.getenv("KANBAN_DB_USER", "ai-kanban")
+        password = os.getenv("KANBAN_DB_PASS", "")
+        database = os.getenv("KANBAN_DB_NAME", "ai_kanban")
 
         conn = pymysql.connect(
             host=host,
+            port=port,
             user=user,
             password=password,
             database=database,
             cursorclass=pymysql.cursors.DictCursor,
+            charset="utf8mb4",
             connect_timeout=5,
             read_timeout=10,
         )
@@ -127,10 +132,10 @@ def _compute_metrics() -> Dict[str, Any]:
             cursor.execute("""
                 SELECT 
                     state,
-                    qaRounds,
+                    qa_rounds AS qaRounds,
                     resolution,
-                    createdAt,
-                    stateChangedAt
+                    created_at AS createdAt,
+                    state_changed_at AS stateChangedAt
                 FROM tasks
             """)
             tasks = cursor.fetchall()
@@ -159,9 +164,9 @@ def _compute_metrics() -> Dict[str, Any]:
             cursor.execute("""
                 SELECT 
                     role,
-                    SUM(tokensIn) as total_in,
-                    SUM(tokensOut) as total_out
-                FROM usage
+                    SUM(tokens_in) as total_in,
+                    SUM(tokens_out) as total_out
+                FROM `usage`
                 GROUP BY role
             """)
             usage_rows = cursor.fetchall()
