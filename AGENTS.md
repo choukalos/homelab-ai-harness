@@ -82,6 +82,9 @@
 
 - `scripts/litellm-config-apply.sh` — the ONLY sanctioned path to apply
   `config.proposed.yml` (never hand-edit the live config).
+- `docs/basalt_daily_swap_runbook.md` — the Basalt daily swap (NemoChonk
+  95B → `matrix-main`): staged state, the 9-step window, rollback order,
+  post-soak. (2026-12-21)
 - `scripts/memory-regression.sh` — memory regression runner (throwaway
   container pattern).
 - `cli/memory-profile.sh` / `cli/memory-lessons.sh` / `cli/memory-admin.sh`
