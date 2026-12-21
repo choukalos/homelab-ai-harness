@@ -25,8 +25,12 @@
 #                  cleanly against the DB — a force recreate (fresh
 #                  container) is required.
 #   6. Wait+verify — health endpoint (up to 150 s), /v1/models carries the
-#                  config models, a text-only matrix-coder completion 200s,
-#                  and a 6-image request is rejected with a 400 (guardrail
+#                  config models (expected set DERIVED from the config —
+#                  2026-12-21: the hardcoded model list died with the
+#                  matrix-coder retirement), a text-only completion 200s on
+#                  the probe model (APPLY_PROBE_MODEL > the
+#                  HARNESS_DEFAULT_MODEL knob > first chat-mode model), and
+#                  a 6-image request is rejected with a 400 (guardrail
 #                  live).
 #   7. Verdict   — on ANY failure: print the exact rollback command and
 #                  exit non-zero. NO auto-rollback — chuck runs the
@@ -35,6 +39,13 @@
 # Usage:
 #   scripts/litellm-config-apply.sh                # litellm/config.proposed.yml
 #   scripts/litellm-config-apply.sh /path/to/cfg   # explicit proposed config
+#   APPLY_PROBE_MODEL=<alias> scripts/litellm-config-apply.sh
+#       probe <alias> (if it's in the config) in the post-apply completion
+#       test instead of the knob model. Needed when the apply RETIRES the
+#       current knob model — 2026-12-21: APPLY_PROBE_MODEL=matrix-main
+#       (the knob still points at the retired matrix-coder at apply time,
+#       so without this the probe would fall back to the backup model and
+#       the new main path — Basalt key auth, model id — would go untested).
 #
 # Run only when no long in-flight job depends on the proxy (media jobs,
 # kanban workers) — the restart severs active sessions.
@@ -86,6 +97,12 @@ cfg = yaml.safe_load(open(sys.argv[1]))
 assert isinstance(cfg.get("model_list"), list) and cfg["model_list"], "model_list missing/empty"
 print(f"  ok: {len(cfg['model_list'])} models, {len(cfg.get('mcp_servers', {}))} mcp servers")
 EOF
+# The verify step (6) parses /app/config.yaml in-container — PyYAML must be
+# importable there (it is: litellm depends on it). Check now, not after the
+# swap (a verify-stage failure means ROLLBACK NOW; a pre-stage failure is
+# free).
+docker exec "$CONTAINER" python3 -c "import yaml" 2>/dev/null \
+  || die "PyYAML is not importable in the container — the verify step needs it (should not happen: litellm depends on it)"
 
 if grep -q 'homelab_guardrails' "$PROPOSED"; then
   log "validate: guardrail module import in container (the 2026-12-04 failure mode)..."
@@ -196,7 +213,9 @@ CONT_MD5="$(docker exec "$CONTAINER" md5sum /app/config.yaml | cut -d' ' -f1)"
 log "md5: host == container ($HOST_MD5)"
 
 log "verify: /v1/models + text completion + 6-image guardrail rejection..."
-docker exec -e LITELLM_KEY_INTERNAL="$LITELLM_KEY_INTERNAL" "$CONTAINER" python3 - <<'EOF'
+docker exec -e LITELLM_KEY_INTERNAL="$LITELLM_KEY_INTERNAL" \
+  -e HARNESS_DEFAULT_MODEL="${HARNESS_DEFAULT_MODEL:-}" \
+  -e APPLY_PROBE_MODEL="${APPLY_PROBE_MODEL:-}" "$CONTAINER" python3 - <<'EOF'
 import json, os, urllib.request, urllib.error
 
 key = os.environ["LITELLM_KEY_INTERNAL"]
@@ -213,30 +232,42 @@ def post(path, body):
     except urllib.error.HTTPError as e:
         return e.code, e.read().decode()
 
-# (a) all config models present in /v1/models
+# (a) all config models present in /v1/models — expected set DERIVED from
+# the config (2026-12-21: the hardcoded list died with the matrix-coder
+# retirement; a future model switch must not require editing this script).
+import yaml
+cfg = yaml.safe_load(open("/app/config.yaml"))
+expected = {m["model_name"] for m in cfg["model_list"]}
 req = urllib.request.Request(base + "/v1/models",
                              headers={"Authorization": f"Bearer {key}"})
 with urllib.request.urlopen(req, timeout=30) as r:
     models = {m["id"] for m in json.load(r)["data"]}
-expected = {"studio-inkling-mini", "matrix-coder", "matrix-coder-fast",
-            "matrix-copywriter", "embeddings", "homelab-embedding-v1"}
 missing = expected - models
 assert not missing, f"models missing from /v1/models: {missing}"
 print(f"  ok: all {len(expected)} config models present")
 
-# (b) text-only completion succeeds (proxy -> vLLM path intact)
+# (b) text-only completion succeeds (proxy -> upstream path intact) —
+# probe model: APPLY_PROBE_MODEL (if in the config) > the knob
+# (HARNESS_DEFAULT_MODEL, if in the config) > first chat-mode model.
+chat_models = [m["model_name"] for m in cfg["model_list"]
+               if (m.get("model_info") or {}).get("mode", "chat") == "chat"]
+probe = os.environ.get("APPLY_PROBE_MODEL", "")
+if probe not in expected:
+    probe = os.environ.get("HARNESS_DEFAULT_MODEL", "")
+if probe not in expected:
+    probe = chat_models[0] if chat_models else sorted(expected)[0]
 status, body = post("/chat/completions", {
-    "model": "matrix-coder", "max_tokens": 5,
+    "model": probe, "max_tokens": 5,
     "messages": [{"role": "user", "content": "ping"}]})
-assert status == 200, f"text completion failed: {status} {body[:200]}"
-print("  ok: matrix-coder text completion 200")
+assert status == 200, f"text completion failed on {probe}: {status} {body[:200]}"
+print(f"  ok: {probe} text completion 200")
 
 # (c) 6-image request rejected by the guardrail (400 + actionable message)
 png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
 parts = [{"type": "image_url", "image_url": {"url": f"data:image/png;base64,{png}"}}
          for _ in range(6)]
 status, body = post("/chat/completions", {
-    "model": "matrix-coder", "max_tokens": 5,
+    "model": probe, "max_tokens": 5,
     "messages": [{"role": "user",
                   "content": [{"type": "text", "text": "describe"}, *parts]}]})
 assert status == 400 and "homelab guardrail" in body, \

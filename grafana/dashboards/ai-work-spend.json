@@ -2580,7 +2580,7 @@
     "groupWidth": 0.7,
     "barRadius": 0
    },
-   "description": "Input/output tokens per model in the range (paired bars). matrix-coder dominates output tokens."
+   "description": "Input/output tokens per model in the range (paired bars)."
   }
  ],
  "refresh": "30s",

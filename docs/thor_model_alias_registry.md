@@ -17,11 +17,85 @@
 | `embeddings` | `ollama/nomic-embed-text` (`matrix:11434`) | KB path (legacy name) | 768-dim; `mode: embedding` (misclassification fixed 2026-11-19) |
 | `homelab-embedding-v1` | same nomic backend | **Memory path** (versioned alias) | Added 2026-08-26 (memory Phase 1); migration runbook in `docs/memory/embedding-migration.md` — never silently repoint v1 |
 
+## Default model — single knob (2026-12-21)
+
+The harness's **default model** (the daily model every surface uses when no
+override is given) is pinned by ONE env var: `HARNESS_DEFAULT_MODEL` in the
+repo `.env` (currently `matrix-coder`). Every production default-model
+surface resolves:
+
+```
+surface-override → HARNESS_DEFAULT_MODEL → "matrix-coder" (last resort)
+```
+
+Switching the daily model = change that one line + the litellm alias entry,
+via `scripts/switch-default-model.sh <alias>` (validates the alias is live
+on the proxy AND in the live config, rewrites the knob, updates the
+skill.yml catalog fields, runs the drift test, prints the manual steps:
+batched recreate window, key scopes, pi `defaultModel`). The drift guard
+`tests/test_default_model_drift.py` fails loudly if any pin falls out of the
+chain (repo convention: `python3 tests/test_default_model_drift.py`).
+Proposal: `proposals/2026-12-21-tier2-harness-default-model-consolidation.md`.
+
+Surface → override var (escape hatches — set only to intentionally diverge):
+
+| Surface | Override var |
+|---|---|
+| skill-runner `/api/chat` (Siri path) | `SKILL_RUNNER_DEFAULT_MODEL` |
+| kanban pipeline | `KANBAN_MODEL` (per-owner: `KANBAN_OWNER_MODELS`) |
+| presenton | — (follows the knob) |
+| per-skill LLM calls | `<SKILL>_MODEL_ALIAS` (e.g. `SIRI_CHAT_MODEL_ALIAS`) |
+| memory extraction | `MEMORY_EXTRACTION_MODEL` |
+| mcp vision / knowledge / mysql | `VISION_MODEL` / `LITELLM_MODEL` |
+
+Deliberate exceptions (not "the default"): `MEMORY_INJECT_MODELS`
+(consent/enrollment allowlist — coding surfaces stay lean by design),
+`HOMELAB_QWEN_VLLM_MODELS` / `HOMELAB_QWEN_THINKING_OFF_MODELS` (the
+reasoning-guard's upstream scope — which models need effort
+normalization, not a default), creative-stack writer/critic pins
+(story-studio / story-doctor), `GOLDEN_EVAL_MODEL` (eval protocol fixes
+the model by design), the fast aliases (`matrix-coder-fast`,
+`matrix-main-fast` — fast path, never the default), key-minting defaults
+(`lib/litellm-keys.sh` — the work-type default follows the knob), and the
+MCP server code defaults (compose always sets the env var in production).
+
+**Standard switch checklist** (every default-model switch — the
+`switch-default-model.sh` runbook prints these; the 2026-12-21
+matrix-main switch is the first use, staged in
+`proposals/2026-12-21-tier1-litellm-matrix-main-alias.md`):
+
+1. litellm: the new alias's entry (costs + router fallback) is LIVE on
+   the proxy (`scripts/litellm-config-apply.sh` — idle window, explicit
+   ask); the old model's entry is DEPRECATED (kept for light rollback —
+   knob revert without a config rollback) or retired, and its entry is
+   archived in `litellm/model-cost-archive.md` (durable cost record).
+2. `scripts/switch-default-model.sh <alias>` — knob + skill.yml catalog +
+   drift test + live completion test (the new main path must 200 NOW).
+3. Batched recreate window (skill-runner rebuild + mcp/presenton
+   recreates; litellm only if the entry landed in this window).
+4. Key scopes: memory service key (currently
+   `[matrix-coder, homelab-embedding-v1]`) moves with the default;
+   any per-key allowlists scoping the old model.
+5. `.env`: `GOLDEN_EVAL_MODEL=<new>` (the eval pin moves with the
+   default); `HOMELAB_QWEN_VLLM_MODELS` if the new upstream rejects
+   effort values.
+6. **Creative-regression challenge set version bump** (the frozen
+   measurement baseline — `agents-skills/creative-regression/references/
+   challenges.json`): the critic challenges pinned to the old default
+   point at a deprecated alias after the switch; bump v1→v2 (critic
+   model → new model) + the SKILL.md stack references, then run the set
+   to land the new baseline. PART OF EVERY switch, not an afterthought.
+7. pi `defaultModel` + docs (this registry, README_SIRI) + commit.
+
 No longer live: `hf-sd3` (removed 2026-11-19 — no
 consumer), `matrix-gemma4-moe` and `studio-gemma4-4b` (superseded by the
 `studio-gemma4-26b` OMLX upstream), `studio-gemma4-26b` (superseded by
 `studio-inkling-mini` 2026-11-26 — the gemma model is still loaded on the
-OMLX server but no longer referenced by the proxy).
+OMLX server but no longer referenced by the proxy). Deprecated (2026-12-21,
+kept for rollback, cleanup pass pending): `matrix-coder` / `matrix-coder-
+fast` (superseded by `matrix-main` / `matrix-main-fast` — nemo chonk 95B
+mxfp4 on Basalt, matrix:8000; entries still in the config, marked
+DEPRECATED; costs + windows in `litellm/model-cost-archive.md`).
 
 **Per-key reality (2026-08-28):** the July per-key allowlist table below was
 never implemented. Keys in LiteLLM: master (OPS), public (`llm.choukalos.com`),

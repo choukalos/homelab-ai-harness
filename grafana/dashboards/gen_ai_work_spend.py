@@ -390,7 +390,7 @@ panels.append(bar(74, "Tokens by model (range, in/out)",
                    tgt(TOK_OUT_BY_MODEL, "{{requested_model}} / out", "B")],
                   unit="short", w=12, x=12, y=87, decimals=0,
                   desc="Input/output tokens per model in the range (paired "
-                       "bars). matrix-coder dominates output tokens."))
+                       "bars)."))
 
 # ---------------------------------------------------------------- dashboard
 dash = {

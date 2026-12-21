@@ -30,6 +30,10 @@ services:
       - LITELLM_MASTER_KEY=${LITELLM_MASTER_KEY}
       - LITELLM_API_KEY=${LITELLM_MASTER_KEY}
       - OMLX_API_KEY=${OMLX_API_KEY}
+      # Basalt (matrix:8000) serving key for matrix-main (nemo chonk; the
+      # 2026-12-21 switch). Empty until Basalt is deployed — the matrix-main
+      # route 401s if left empty; the other models are unaffected.
+      - BASALT_API_KEY=${BASALT_API_KEY}
       - DATABASE_URL=${LITELLM_DATABASE_URL}
       - MAC_STUDIO_IP=192.168.4.56
       - MATRIX_IP=192.168.4.55
@@ -246,7 +250,7 @@ services:
       - CUSTOM_LLM_URL=http://litellm-proxy:4000/v1
       # Phase 8: internal-service key (not the master — master is admin-only).
       - CUSTOM_LLM_API_KEY=${LITELLM_KEY_INTERNAL}
-      - CUSTOM_MODEL=${HARNESS_MODEL}
+      - CUSTOM_MODEL=${HARNESS_DEFAULT_MODEL:-matrix-coder}
       - IMAGE_PROVIDER=pexels
       - SEARXNG_BASE_URL=http://searxng:8080
       - WEB_SEARCH_PROVIDER=searxng

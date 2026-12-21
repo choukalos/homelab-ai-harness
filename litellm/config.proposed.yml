@@ -1,3 +1,57 @@
+# PROPOSED 2026-12-21 — matrix-main (nemo chonk 95B mxfp4 on Basalt, matrix:8000)
+# (proposals/2026-12-21-tier1-litellm-matrix-main-alias.md).
+# REGENERATED from live config.yml (2026-12-15 state) + the switch diff:
+#   * ADD matrix-main — nemo chonk 95B mxfp4 (openai/nemochonk-95b-mxfp4)
+#     served by Basalt on matrix:8000 (replaces vLLM qwen38-27b on that
+#     port). Basalt requires an API key: os.environ/BASALT_API_KEY (entry
+#     in .env — chuck populates the value — passed by compose.ai-core.yml).
+#   * ADD matrix-main-fast — same backend, supports_reasoning: false (the
+#     fast convention: matrix-coder-fast was the 27B with thinking off).
+#     NO fallback (convention: fast aliases hard-fail, main falls back).
+#   * DEPRECATE (kept, marked) matrix-coder + matrix-coder-fast —
+#     superseded by matrix-main/-fast. KEPT in the config per chuck
+#     2026-12-21 ("keep the old names but mark deprecated; clean up
+#     later"). Nothing routes to them (knob, skill defaults, and fallbacks
+#     all moved); their api_base is Basalt after the switch, so they 404
+#     upstream (qwen38-27b not found) until vLLM is re-homed — inert, not
+#     broken-in-use. Costs + windows archived in
+#     litellm/model-cost-archive.md. Cleanup pass: remove both entries +
+#     the HOMELAB_QWEN_VLLM_MODELS scope note + the creative-regression
+#     challenge-set version bump.
+#   * FALLBACKS — matrix-main -> studio-inkling-mini (as normal); the old
+#     matrix-copywriter -> matrix-coder leg moves to matrix-copywriter ->
+#     matrix-main (matrix-coder is deprecated and no longer a fallback
+#     target). matrix-copywriter itself is UNCHANGED (Ollama 11434 — not
+#     affected by the port-8000 swap).
+#   * GUARDRAIL SCOPE — .env gains HOMELAB_QWEN_VLLM_MODELS=
+#     matrix-main,matrix-main-fast (the reasoning_effort normalization
+#     scope; the code default matrix-coder,matrix-coder-fast no longer
+#     matches the live models — matrix asked for the new aliases in it).
+#   * UNCHANGED — studio-inkling-mini, matrix-copywriter, embeddings,
+#     homelab-embedding-v1, mcp_servers, general_settings, callbacks.
+# COST: matrix-main/-fast at $3/M input, $15/M output — the public Sonnet-4
+# frontier anchor (4x the 27B's $0.75/$4.50). Cache convention kept:
+# write = 10% of input, read = 1% of input.
+# REMAINING VERIFICATION — before apply (the proposal's checklist + the
+# staged matrix-side runbook, docs/basalt_daily_swap_runbook.md):
+#   * max_input_tokens: 229376 — grounded in the staged runbook (Basalt
+#     serves nemochonk-95b at 256K ctx); the apply script's context-sync
+#     step (3b) verifies/adjusts from Basalt's live max_model_len (never
+#     let the declared window exceed upstream — the 2026-12-12 incident
+#     class)
+#   * capability flags — probe at apply: tool calling (harness + pi agent
+#     depend on it), vision (runbook: on, tower verified), response
+#     schema (skills rely on it)
+#   * BASALT_API_KEY in .env — POPULATED (chuck carried the value from
+#     Matrix 2026-12-21; never via chat/git)
+# Apply: APPLY_PROBE_MODEL=matrix-main scripts/litellm-config-apply.sh —
+# snapshot + pre-validate + atomic swap + force recreate + verify (the
+# script's verify step derives the expected model set from the config and
+# probes the probe model, so it passes for any future switch). NO
+# auto-rollback.
+# After the apply lands, the default-model switch is a SEPARATE step:
+#   scripts/switch-default-model.sh matrix-main
+#
 # PROPOSED 2026-12-12 — long-term memory capture callback (memory_todo
 # §4 Phase M6 / G13). REGENERATED from live config.yml 2026-12-12 (post
 # recreate #2 — live already carries the inject callback below). Delta
@@ -127,11 +181,107 @@ model_list:
       # 110 s with a clean proxy error instead of Cloudflare 524-ing at 120 s.
       timeout: 110
 
-  # ── Qwen3.6-27B via vLLM (port 8000) ─────────────────────────────
+  # ── Nemo Chonk 95B mxfp4 — main (Basalt, matrix:8000) ───────────────────
+  # New main/daily model (2026-12-21 switch). Supersedes matrix-coder /
+  # matrix-coder-fast (qwen38-27b vLLM) — deprecated entries kept below,
+  # archived in litellm/model-cost-archive.md. Basalt requires an API key
+  # (unlike vLLM): os.environ/BASALT_API_KEY, passed to the container by
+  # compose/compose.ai-core.yml (entry in .env).
+  # COST: $3/M in, $15/M out — public Sonnet-4 frontier anchor (4x the
+  # 27B's $0.75/$4.50). Cache convention: write 10% / read 1% of input.
+  # Cost is informational (local model, no budget cap) — it drives spend
+  # tracking / Grafana / kanban estimates / creative-regression.
+  # PLACEHOLDERS: max_input_tokens + capability flags — verify against
+  # Basalt before apply (header + the 2026-12-21 proposal).
+  - model_name: matrix-main
+    model_info:
+      mode: chat
+      # 229376 = 256K ctx (docs/basalt_daily_swap_runbook.md: Basalt serves
+      # nemochonk-95b at 256K) − 32768 output. The apply's context-sync
+      # step (3b) verifies/adjusts from Basalt's live max_model_len
+      # (never let declared > upstream — the 2026-12-12 incident class).
+      # Bare line: the sync tool's line-scan regex does not tolerate
+      # inline comments.
+      max_input_tokens: 229376
+      max_output_tokens: 32768
+      supports_function_calling: true      # VERIFY — harness + pi agent depend on tool calling
+      supports_parallel_function_calling: true  # VERIFY
+      supports_vision: true                # on (runbook: 3.11 GiB vision tower in pack, verified) — probe at apply
+      supports_reasoning: true             # in HOMELAB_QWEN_VLLM_MODELS (effort remap)
+      supports_response_schema: true       # VERIFY
+      supports_prompt_caching: true        # VERIFY
+      input_cost_per_token: 0.000003       # $3/M input (Sonnet-4 frontier anchor)
+      output_cost_per_token: 0.000015      # $15/M output
+      cache_creation_input_token_cost: 0.0000003   # $0.30/M (10% of input, repo convention)
+      cache_read_input_token_cost: 0.00000003      # $0.03/M (1% of input)
+    litellm_params:
+      # the id Basalt serves (matrix, 2026-12-21)
+      model: openai/nemochonk-95b-mxfp4
+      # Basalt on matrix port 8000 (replaces vLLM qwen38-27b)
+      api_base: http://matrix:8000/v1
+      api_key: "os.environ/BASALT_API_KEY"
+      num_retries: 0                     # let the client retry (homelab convention)
+      # CF-524 budget (2026-12-05): 110 s deadline — clean proxy error before
+      # CF's 120 s 524. num_retries 0: a timed-out attempt must not stretch the
+      # deadline; the router-level fallback below still fires on first failure.
+      timeout: 110
+
+  # ── Nemo Chonk 95B mxfp4, thinking OFF — fast mode (Basalt, matrix:8000)
+  # Same backend as matrix-main (the fast convention: matrix-coder-fast was
+  # the 27B with thinking off). supports_reasoning: false — clients (pi,
+  # agents) won't send reasoning_effort to this alias. If Basalt exposes a
+  # thinking toggle (the vLLM convention was extra_body.chat_template_
+  # kwargs.enable_thinking=false), add it here AND register the alias in
+  # HOMELAB_QWEN_THINKING_OFF_MODELS (any effort -> none). NO fallback
+  # (convention: fast aliases hard-fail, the main falls back).
+  # Same cost as matrix-main ($3/M in, $15/M out).
+  - model_name: matrix-main-fast
+    model_info:
+      mode: chat
+      # Shared upstream with matrix-main: 256K ctx per the staged runbook
+      # (docs/basalt_daily_swap_runbook.md); context-sync (apply step 3b)
+      # verifies from Basalt's live max_model_len.
+      max_input_tokens: 229376
+      max_output_tokens: 32768
+      supports_function_calling: true      # VERIFY — same probe as matrix-main
+      supports_parallel_function_calling: true  # VERIFY
+      supports_vision: true                # on (runbook: vision tower verified) — probe at apply
+      supports_reasoning: false           # the fast convention
+      supports_response_schema: true       # VERIFY
+      supports_prompt_caching: true        # VERIFY
+      input_cost_per_token: 0.000003       # $3/M input (same as matrix-main)
+      output_cost_per_token: 0.000015      # $15/M output
+      cache_creation_input_token_cost: 0.0000003   # $0.30/M
+      cache_read_input_token_cost: 0.00000003      # $0.03/M
+    litellm_params:
+      model: openai/nemochonk-95b-mxfp4
+      api_base: http://matrix:8000/v1
+      api_key: "os.environ/BASALT_API_KEY"
+      num_retries: 0
+      timeout: 110
+
+  # ── DEPRECATED (2026-12-21) — qwen38-27b via vLLM (port 8000) ──────────
+  # matrix-coder + matrix-coder-fast are superseded by matrix-main /
+  # matrix-main-fast. KEPT in the config, marked deprecated (chuck
+  # 2026-12-21: "keep the old names but mark deprecated; clean up later";
+  # matrix: keeping them makes ROLLBACK easier). Nothing routes to them:
+  # the knob default, the skill defaults, and the router fallbacks all
+  # moved to matrix-main. ROLLBACK VALUE: if the new model misbehaves
+  # after the switch, the knob can go back to matrix-coder (one .env line
+  # + recreate window) WITHOUT a litellm config rollback — these entries
+  # are already live in the config. Precondition for that light rollback:
+  # vLLM must be serving qwen38-27b on matrix:8000 (if Basalt owns 8000
+  # and vLLM is re-homed elsewhere, re-point these two api_base lines —
+  # one line each — so the light rollback works while Basalt stays up).
+  # Their api_base is Basalt after the switch, so as written they 404
+  # upstream (model qwen38-27b not found) — inert, not broken-in-use.
+  # Costs + windows: litellm/model-cost-archive.md. CLEANUP PASS (only
+  # once the new model has proven itself): remove both entries, the
+  # HOMELAB_QWEN_VLLM_MODELS scope note, and this banner.
   - model_name: matrix-coder
     model_info:
       mode: chat
-      max_input_tokens: 229376
+      max_input_tokens: 163840
       max_output_tokens: 32768
       supports_function_calling: true
       supports_parallel_function_calling: true
@@ -153,11 +303,11 @@ model_list:
       # deadline; the router-level fallback below still fires on first failure.
       timeout: 110
 
-  # ── Qwen3.6-27B, thinking OFF — fast mode for straightforward tasks ──
+  # ── DEPRECATED (2026-12-21) — see the banner above ────────────────────
   - model_name: matrix-coder-fast
     model_info:
       mode: chat
-      max_input_tokens: 229376
+      max_input_tokens: 163840
       max_output_tokens: 32768
       supports_function_calling: true
       supports_parallel_function_calling: true
@@ -300,10 +450,12 @@ litellm_settings:
 router_settings:
   enable_pre_call_checks: true
   num_retries: 0
+  # 2026-12-21: matrix-coder retired — matrix-copywriter now falls back to
+  # matrix-main; matrix-main -> studio-inkling-mini (as normal).
   fallbacks:
     - matrix-copywriter:
-        - matrix-coder
-    - matrix-coder:
+        - matrix-main
+    - matrix-main:
         - studio-inkling-mini
 
 mcp_servers:

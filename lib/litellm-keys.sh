@@ -23,8 +23,11 @@ LiteLLM Key Management
 
       Options:
         --models m1,m2      Comma-separated model names (default: all models)
-                            Available: matrix-coder, matrix-gemma4-moe,
-                                       studio-gemma4-4b, embeddings
+                            Available: matrix-main, matrix-main-fast,
+                                       matrix-copywriter, studio-inkling-mini,
+                                       embeddings (matrix-coder/-fast
+                                       deprecated 2026-12-21 — see
+                                       litellm/model-cost-archive.md)
         --budget N           Max budget in USD (default: unlimited)
         --rpm N              Max requests per minute (default: unlimited)
         --tpm N              Max tokens per minute (default: unlimited)
@@ -78,8 +81,8 @@ LiteLLM Key Management
       skill-runner + mcp_kanban, run scripts/key-sync-check.sh.
 
       Options:
-        --work-type T      coding (default: matrix-coder) or writing
-                           (matrix-copywriter)
+        --work-type T      coding (default: $HARNESS_DEFAULT_MODEL) or
+                           writing (matrix-copywriter)
         --capability C     kanban capability set: read|control (default)
                            |admin
 
@@ -534,7 +537,7 @@ print(json.dumps(d))
   echo "  │  Settings → AI → Custom API:"
   echo "  │    URL:    ${LAN_BASE}"
   echo "  │    Key:    ${key}"
-  echo "  │    Model:  matrix-coder"
+  echo "  │    Model:  ${HARNESS_DEFAULT_MODEL:-matrix-coder}"
   echo "  └─────────────────────────────────────────────────────┘"
   echo ""
   echo "  ┌─ Open WebUI (LAN) ─────────────────────────────────┐"
@@ -542,7 +545,7 @@ print(json.dumps(d))
   echo "  │  (Create a user account on first visit)"
   echo "  └─────────────────────────────────────────────────────┘"
   echo ""
-  echo "  Models:    ${models:-all (matrix-coder, matrix-gemma4-moe, studio-gemma4-4b, embeddings)}"
+  echo "  Models:    ${models:-all (matrix-main, matrix-main-fast, matrix-copywriter, studio-inkling-mini, embeddings)}"
   if [[ -n "${budget}" ]]; then
     echo "  Budget:    \$${budget}"
   else
@@ -1381,15 +1384,21 @@ _key_add_agent() {
   [[ "${slug}" =~ ^[a-z][a-z0-9_-]*$ ]] || { echo "❌ slug must be lowercase (letters/digits/-/_), e.g. 'strategist'." >&2; exit 1; }
   case "${capability}" in read|control|admin) ;; *) echo "❌ --capability must be read|control|admin." >&2; exit 1 ;; esac
   local models pipeline_model
+  # The work-type model follows the default-model knob (2026-12-21
+  # consolidation): coding keys are scoped to the CURRENT default, so a
+  # future switch doesn't mint keys scoped to a retired model. The
+  # literal is the last-resort fallback only.
   case "${work_type}" in
-    coding)  models="matrix-coder" ;;
+    coding)  models="${HARNESS_DEFAULT_MODEL:-matrix-coder}" ;;
     writing) models="matrix-copywriter" ;;
     *) echo "❌ --work-type must be coding|writing." >&2; exit 1 ;;
   esac
-  # The kanban pipeline model (KANBAN_MODEL env, default matrix-coder) must
-  # be accessible from every agent key — the pipeline runs all sessions on
-  # it. Dedupe when the work-type model IS the pipeline model.
-  pipeline_model="${KANBAN_MODEL:-matrix-coder}"
+  # The kanban pipeline model (KANBAN_MODEL env, default: the knob —
+  # KANBAN_MODEL was removed from .env in the 2026-12-21 consolidation;
+  # the nested fallback resolves knob -> literal) must be accessible from
+  # every agent key — the pipeline runs all sessions on it. Dedupe when
+  # the work-type model IS the pipeline model.
+  pipeline_model="${KANBAN_MODEL:-${HARNESS_DEFAULT_MODEL:-matrix-coder}}"
   if [[ "${models}" != "${pipeline_model}" ]]; then
     models="${models},${pipeline_model}"
   fi
