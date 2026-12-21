@@ -12,8 +12,8 @@ Status: **PENDING — manual swap window, driven by chuck, idle window only.**
   `openai/nemochonk-95b-mxfp4` @ `http://matrix:8000/v1` with
   `api_key: os.environ/BASALT_API_KEY`; `matrix-coder` / `matrix-coder-fast` kept
   as **deprecated aliases on the same backend** (transition; removed after the
-  reference migration). Costs on all four entries: $0.15/M input, $0.15/M cached
-  (read + write), $0.50/M output.
+  reference migration). Costs on all four entries: $3/M input, $15/M output
+  (frontier anchor); cached: $0.30/M write, $0.03/M read (10%/1% convention).
 - **Vision**: on (`vision: dynamic`; the 3.11 GiB tower is in the pack — verified).
 - **Boot persistence**: `basalt-daily` user unit + linger replaces qwen38's
   `unless-stopped` as the boot path; qwen38 becomes a manual rollback target.
@@ -27,7 +27,7 @@ Status: **PENDING — manual swap window, driven by chuck, idle window only.**
 - `models/profiles/matrix-main.yaml` + model-manager mode `main` (synced into `preflight.sh` + `matrix_health.sh`); `preflight main` → PASS=24 WARN=1 (pre-existing) FAIL=0
 - `scripts/basalt-daily-rollback.sh` — tested (no-op path, exit 0)
 - `.env` — `BASALT_API_KEY` (prefix `601cae76`) + commented `# SWAP-WINDOW` media block
-- pi `models.json` — `matrix-main` entry (costs 0.15/0.50 per M, ctx 229376, text+image)
+- pi `models.json` — `matrix-main` (+ `-fast`) entries (costs 3/15 per M, cache 0.03/0.30, ctx 229376, text+image)
 - `state/current_mode` — `daily` (was stale `experiment`)
 
 **Thor (192.168.4.54)**
@@ -48,11 +48,13 @@ Preflights:
 | 2 | Matrix | `systemctl --user enable basalt-daily.service` | symlink in `default.target.wants` |
 | 3 | Matrix | `docker update --restart no qwen38` | 27B no longer auto-starts at boot |
 | 4 | Matrix | `model-manager mode switch --yes main` | `docker stop qwen38` (container kept) → port guard → `systemctl --user start basalt-daily` → polls :8000 for `nemochonk-95b-mxfp4` (≤300 s) → `state/current_mode=main`. The engine itself refuses to start if :8000 is still held. |
-| 5 | Matrix | uncomment the `# SWAP-WINDOW` block in `.env` **and** comment out the old active `MEDIA_MATRIX_CODER_IN_USD/OUT_USD` lines | media metering at the new rates; transcribe calls the new model name |
+| 5 | Matrix | uncomment the `# SWAP-WINDOW` block in `.env` **and** comment out the old active `MEDIA_MATRIX_CODER_IN_USD/OUT_USD` lines | media metering at the frontier rates ($3/$15); transcribe calls the new model name. Note: the media pipeline container needs a recreate to pick up the env — batched post-swap |
 | 6 | Thor | `scripts/litellm-config-apply.sh` | snapshot → pre-validate → context-sync (needs Basalt up — it is) → atomic swap → force-recreate → ≤150 s health wait → md5 → `/v1/models` + live completion + guardrail 400. **Severs active proxy sessions** (pi sessions on both boxes may drop a turn; the script only returns after the proxy is verified healthy, or prints the exact rollback command). |
 | 7 | Thor | flip the centralized default-model env var to `matrix-main` + recreate the container consumers that read it at startup (per thor's consumer list) | harness defaults now `matrix-main` |
 | 8 | Matrix | edit `~/.pi/agent/settings.json` → `defaultModel: matrix-main` | pi sessions on Matrix use the new name |
 | 9 | both | verify | Matrix: `curl -s localhost:8000/v1/models` → `nemochonk-95b-mxfp4`; `journalctl --user -u basalt-daily` shows `images=on`. Thor: `/v1/models` carries `matrix-main`. End-to-end: one pi turn on Matrix through the proxy (the Matrix session is the canary — if it answers, the whole path works). |
+
+**If a pi session drops after step 6 (expected):** sessions pinned to `matrix-coder` 404 after the apply — the deprecated names 404 by design. In pi: `/model matrix-main` (or start a new session). The apply+switch chain logs to `/tmp/basalt-swap-apply.log` — read it first, then resume from step 7.
 
 ## Rollback (apply failure, or soak failure)
 
