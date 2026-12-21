@@ -34,7 +34,7 @@ config:
   # Inputs (all best-effort; the run works with any subset present).
   repo_root: /home/chuck/homelab        # rw for docs/org/reviews/ + the goals sidecar only
   window: previous calendar month (UTC)  # first-Friday-of-M run reviews month M-1 (just-ended cycle) and proposes the rewrite for cycle M
-  model_alias: matrix-coder             # the ONE synthesis call
+  model_alias: matrix-main             # the ONE synthesis call
   # Board (MySQL ai_kanban — KANBAN_DB_* env; timestamps are bigint ms).
   kanban_db_host: thor.local
   kanban_db_port: 3306
@@ -47,7 +47,7 @@ config:
   max_kb_candidates: 10
 tools:
   - mcp_knowledge
-model_alias: matrix-coder
+model_alias: matrix-main
 approval_gates: []
 channels: [cli, pi, n8n]
 max_runtime: 300  # seconds (gate, collection, one LLM call, doc + sidecar write, optional applies)

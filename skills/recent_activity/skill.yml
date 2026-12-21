@@ -23,7 +23,7 @@ config:
   max_github_events: 30
 tools:
   - mcp_knowledge
-model_alias: matrix-coder
+model_alias: matrix-main
 artifact_path: /home/chuck/data/media/homelab_reports/
 approval_gates: []
 channels: [cli, pi, n8n, scheduler]

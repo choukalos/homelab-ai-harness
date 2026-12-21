@@ -36,7 +36,7 @@ config:
   golden_results: /home/chuck/homelab/evals/results/latest.json  # preserve list source (absent = degraded to empty)
   grep_focus_sessions: true            # rank transcript turns by friction/correction signal instead of head-truncation
 tools: []
-model_alias: matrix-coder
+model_alias: matrix-main
 # P1-4 autonomy ladder (harness_todo): autonomy per OPERATION, not per
 # topic. This job's writes are Tier A (memory maintenance: supersedes,
 # correction preferences, friction lessons — logged with evidence refs in

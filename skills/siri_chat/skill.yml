@@ -20,7 +20,7 @@ tools:
   - mcp_knowledge
   - mcp_homelab_status
   - model_chat
-model_alias: matrix-coder
+model_alias: matrix-main
 artifact_path: /home/chuck/data/media/siri_outputs/
 approval_gates: []
 channels: [siri, cli, api]

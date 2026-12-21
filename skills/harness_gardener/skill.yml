@@ -24,7 +24,7 @@ config:
   min_tool_calls: 10            # telemetry ratio needs a minimum sample
   tool_fail_ratio: 0.5          # tool-failure ratio threshold
 tools: []
-model_alias: matrix-coder
+model_alias: matrix-main
 # P1-4 autonomy ladder: this job writes NOTHING automatically — every
 # output is a Tier-C propose-only artifact (proposal file + best-effort
 # index row, tier-logged with revert). A=[] and B=[] is the point:

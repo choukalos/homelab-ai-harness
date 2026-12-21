@@ -49,7 +49,7 @@ config:
 tools:
   - mcp_search   # search_news with days=freshness window
   - mcp_crawl    # crawl_page for per-story article content (best-effort)
-model_alias: matrix-coder
+model_alias: matrix-main
 artifact_path: /home/chuck/data/media/homelab_reports/
 approval_gates: []
 channels: [cli, pi, n8n]

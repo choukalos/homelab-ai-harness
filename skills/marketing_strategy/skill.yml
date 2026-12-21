@@ -21,7 +21,7 @@ inputs:
     description: "Maximum number of market-research web searches to run (1-8)."
 tools:
   - mcp_search
-model_alias: matrix-coder
+model_alias: matrix-main
 artifact_path: /home/chuck/data/media/gtm_strategies/
 approval_gates: []
 channels: [cli, pi, n8n, siri]

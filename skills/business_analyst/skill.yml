@@ -12,7 +12,7 @@ inputs:
     description: "Target MySQL database (e.g. 'investorhub', 'homelab'). Auto-detected if omitted."
 tools:
   - mcp_mysql
-model_alias: matrix-coder
+model_alias: matrix-main
 artifact_path: /home/chuck/data/media/analyses/
 approval_gates: []
 channels: [cli, pi, n8n, siri]

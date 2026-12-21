@@ -79,7 +79,7 @@ log "md5: host == container ($HOST_MD5)"
 
 # --- Verify models ------------------------------------------------------------------
 log "verify: /v1/models..."
-docker exec -e LITELLM_KEY_INTERNAL="$LITELLM_KEY_INTERNAL" "$CONTAINER" python3 - <<'EOF'
+docker exec -i -e LITELLM_KEY_INTERNAL="$LITELLM_KEY_INTERNAL" "$CONTAINER" python3 - <<'EOF'
 import json, os, urllib.request
 
 key = os.environ["LITELLM_KEY_INTERNAL"]

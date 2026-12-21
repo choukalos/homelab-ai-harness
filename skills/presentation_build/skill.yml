@@ -24,7 +24,7 @@ tools:
   - presenton_api
   - model_chat
   - mcp_knowledge
-model_alias: matrix-coder
+model_alias: matrix-main
 artifact_path: /home/chuck/data/media/presentations/
 approval_gates: []
 channels: [cli, siri, n8n]

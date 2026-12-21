@@ -213,7 +213,7 @@ CONT_MD5="$(docker exec "$CONTAINER" md5sum /app/config.yaml | cut -d' ' -f1)"
 log "md5: host == container ($HOST_MD5)"
 
 log "verify: /v1/models + text completion + 6-image guardrail rejection..."
-docker exec -e LITELLM_KEY_INTERNAL="$LITELLM_KEY_INTERNAL" \
+docker exec -i -e LITELLM_KEY_INTERNAL="$LITELLM_KEY_INTERNAL" \
   -e HARNESS_DEFAULT_MODEL="${HARNESS_DEFAULT_MODEL:-}" \
   -e APPLY_PROBE_MODEL="${APPLY_PROBE_MODEL:-}" "$CONTAINER" python3 - <<'EOF'
 import json, os, urllib.request, urllib.error
