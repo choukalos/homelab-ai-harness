@@ -20,6 +20,9 @@
 #        equal LITELLM_KEY_CHUCK (single-key presenter rule)
 #   4. MEMORY_USER_KEYS (identity map): the container's resolved
 #      user=KEY pairs must match the referenced .env key values.
+#   5. .env bind mounts: a container mounting this repo's .env must see
+#      the same file contents (atomic .env replacement can otherwise leave
+#      an existing bind mount on the old inode).
 #
 # Excluded (intentional per-container differences / name collisions):
 #   TZ, DATABASE_URL, and any .env var whose value is a ${...} template
@@ -67,6 +70,8 @@ nvars=${#CHECKVARS[@]}
 drift=0
 checked=0
 containers=0
+host_env_hash=$(sha256sum "$ENV_FILE" | awk '{print $1}')
+env_source=$(readlink -f "$ENV_FILE")
 per_container=()
 drift_lines=()
 declare -A ctr_drift
@@ -77,7 +82,7 @@ compose_of() {
   [ -n "$f" ] && echo "$f" || echo "<compose file>"
 }
 
-# ── Per-container scan (docker inspect — read-only, no exec) ─────────
+# ── Per-container scan (read-only inspect + mounted-file hash) ───────
 for ctr in $(docker ps --format '{{.Names}}'); do
   containers=$((containers + 1))
   cenv=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$ctr" 2>/dev/null || true)
@@ -153,10 +158,29 @@ for ctr in $(docker ps --format '{{.Names}}'); do
     drift=$((drift + 1)); ctr_drift[$ctr]=$((ctr_drift[$ctr] + 1))
     drift_lines+=("DRIFT ${ctr}: ${k} container=$(mask "$cv") .env=$(mask "$ev") — fix: docker compose --env-file .env -f $(compose_of "$ctr") up -d ${ctr}")
   done
+  # An atomic .env replacement changes the inode. Existing bind mounts
+  # keep the old inode, so env-only inspection cannot detect them.
+  env_mounts=$(docker inspect --format '{{range .Mounts}}{{printf "%s|%s\n" .Source .Destination}}{{end}}' "$ctr" 2>/dev/null || true)
+  while IFS='|' read -r mount_src mount_dst; do
+    [ "$mount_src" = "$env_source" ] || continue
+    [ -n "$mount_dst" ] || continue
+    checked=$((checked + 1))
+    ctr_checked=$((ctr_checked + 1))
+    mounted_hash=$(docker exec "$ctr" sha256sum "$mount_dst" 2>/dev/null | awk '{print $1}') || mounted_hash=
+    if [ -z "$mounted_hash" ]; then
+      drift=$((drift + 1))
+      ctr_drift[$ctr]=$((ctr_drift[$ctr] + 1))
+      drift_lines+=("DRIFT ${ctr}: could not verify .env bind mount ${mount_dst} — recreate to refresh the mount")
+    elif [ "$mounted_hash" != "$host_env_hash" ]; then
+      drift=$((drift + 1))
+      ctr_drift[$ctr]=$((ctr_drift[$ctr] + 1))
+      drift_lines+=("DRIFT ${ctr}: .env bind mount ${mount_dst} has stale contents — recreate to refresh the mount")
+    fi
+  done <<< "$env_mounts"
   if [ "${ctr_drift[$ctr]}" -eq 0 ]; then
-    per_container+=("  OK   ${ctr} (${ctr_checked} key vars compared)")
+    per_container+=("  OK   ${ctr} (${ctr_checked} checks compared)")
   else
-    per_container+=("  FAIL ${ctr} (${ctr_drift[$ctr]}/${ctr_checked} key vars drifted)")
+    per_container+=("  FAIL ${ctr} (${ctr_drift[$ctr]}/${ctr_checked} checks drifted)")
   fi
 done
 
