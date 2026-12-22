@@ -1897,62 +1897,7 @@
   },
   {
    "id": 206,
-   "title": "vLLM KV Cache & Queue (local)",
-   "type": "timeseries",
-   "datasource": {
-    "type": "prometheus",
-    "uid": "${DS_PROMETHEUS}"
-   },
-   "fieldConfig": {
-    "defaults": {
-     "unit": "percentunit",
-     "custom": {
-      "drawStyle": "line",
-      "lineWidth": 2,
-      "fillOpacity": 10
-     }
-    },
-    "overrides": []
-   },
-   "options": {
-    "tooltip": {
-     "mode": "multi"
-    },
-    "legend": {
-     "displayMode": "list",
-     "placement": "bottom"
-    }
-   },
-   "targets": [
-    {
-     "datasource": {
-      "type": "prometheus",
-      "uid": "${DS_PROMETHEUS}"
-     },
-     "expr": "vllm:kv_cache_usage_perc{instance=~\"$GPU_HOST\"}",
-     "legendFormat": "kv cache {{model_name}}",
-     "refId": "A"
-    },
-    {
-     "datasource": {
-      "type": "prometheus",
-      "uid": "${DS_PROMETHEUS}"
-     },
-     "expr": "vllm:num_requests_waiting{instance=~\"$GPU_HOST\"}",
-     "legendFormat": "waiting {{model_name}}",
-     "refId": "B"
-    }
-   ],
-   "gridPos": {
-    "h": 8,
-    "w": 12,
-    "x": 12,
-    "y": 38
-   }
-  },
-  {
-   "id": 207,
-   "title": "Generation Speed by Model \u2014 median & p90 tok/s",
+   "title": "Proxy Requests by Model (1h)",
    "type": "timeseries",
    "datasource": {
     "type": "prometheus",
@@ -1984,30 +1929,21 @@
       "type": "prometheus",
       "uid": "${DS_PROMETHEUS}"
      },
-     "expr": "1 / histogram_quantile(0.5, sum by (le, model_name) (rate(vllm:request_time_per_output_token_seconds_bucket[1h])))",
-     "legendFormat": "median tok/s {{model_name}}",
+     "expr": "sum by (requested_model) (increase(litellm_proxy_total_requests_metric_total{status_code=\"200\",requested_model!=\"\"}[1h]))",
+     "legendFormat": "{{requested_model}} requests",
      "refId": "A"
-    },
-    {
-     "datasource": {
-      "type": "prometheus",
-      "uid": "${DS_PROMETHEUS}"
-     },
-     "expr": "1 / histogram_quantile(0.9, sum by (le, model_name) (rate(vllm:request_time_per_output_token_seconds_bucket[1h])))",
-     "legendFormat": "p90 tpot -> tok/s {{model_name}}",
-     "refId": "B"
     }
    ],
    "gridPos": {
     "h": 8,
     "w": 12,
-    "x": 0,
-    "y": 46
+    "x": 12,
+    "y": 38
    }
   },
   {
-   "id": 208,
-   "title": "Prompt Processing (prefill) \u2014 median & p90 (s)",
+   "id": 207,
+   "title": "Time to First Token by Model \u2014 median & p90 (s)",
    "type": "timeseries",
    "datasource": {
     "type": "prometheus",
@@ -2039,8 +1975,8 @@
       "type": "prometheus",
       "uid": "${DS_PROMETHEUS}"
      },
-     "expr": "histogram_quantile(0.5, sum by (le, model_name) (rate(vllm:request_prefill_time_seconds_bucket[1h])))",
-     "legendFormat": "median {{model_name}}",
+     "expr": "histogram_quantile(0.5, sum by (le, requested_model) (rate(litellm_llm_api_time_to_first_token_metric_bucket{requested_model!=\"\"}[1h])))",
+     "legendFormat": "median {{requested_model}}",
      "refId": "A"
     },
     {
@@ -2048,8 +1984,63 @@
       "type": "prometheus",
       "uid": "${DS_PROMETHEUS}"
      },
-     "expr": "histogram_quantile(0.9, sum by (le, model_name) (rate(vllm:request_prefill_time_seconds_bucket[1h])))",
-     "legendFormat": "p90 {{model_name}}",
+     "expr": "histogram_quantile(0.9, sum by (le, requested_model) (rate(litellm_llm_api_time_to_first_token_metric_bucket{requested_model!=\"\"}[1h])))",
+     "legendFormat": "p90 {{requested_model}}",
+     "refId": "B"
+    }
+   ],
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 46
+   }
+  },
+  {
+   "id": 208,
+   "title": "End-to-End Latency by Model \u2014 median & p90 (s)",
+   "type": "timeseries",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "${DS_PROMETHEUS}"
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "custom": {
+      "drawStyle": "line",
+      "lineWidth": 2,
+      "fillOpacity": 10
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "tooltip": {
+     "mode": "multi"
+    },
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom"
+    }
+   },
+   "targets": [
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${DS_PROMETHEUS}"
+     },
+     "expr": "histogram_quantile(0.5, sum by (le, requested_model) (rate(litellm_request_total_latency_metric_bucket{requested_model!=\"\"}[1h])))",
+     "legendFormat": "median {{requested_model}}",
+     "refId": "A"
+    },
+    {
+     "datasource": {
+      "type": "prometheus",
+      "uid": "${DS_PROMETHEUS}"
+     },
+     "expr": "histogram_quantile(0.9, sum by (le, requested_model) (rate(litellm_request_total_latency_metric_bucket{requested_model!=\"\"}[1h])))",
+     "legendFormat": "p90 {{requested_model}}",
      "refId": "B"
     }
    ],
@@ -2062,7 +2053,7 @@
   },
   {
    "id": 209,
-   "title": "Concurrent Requests by Model (local vLLM)",
+   "title": "Proxy In-flight Requests",
    "type": "timeseries",
    "datasource": {
     "type": "prometheus",
@@ -2094,18 +2085,9 @@
       "type": "prometheus",
       "uid": "${DS_PROMETHEUS}"
      },
-     "expr": "vllm:num_requests_running{instance=~\"$GPU_HOST\"}",
-     "legendFormat": "running {{model_name}}",
+     "expr": "litellm_in_flight_requests",
+     "legendFormat": "requests",
      "refId": "A"
-    },
-    {
-     "datasource": {
-      "type": "prometheus",
-      "uid": "${DS_PROMETHEUS}"
-     },
-     "expr": "vllm:num_requests_waiting{instance=~\"$GPU_HOST\"}",
-     "legendFormat": "waiting {{model_name}}",
-     "refId": "B"
     }
    ],
    "gridPos": {

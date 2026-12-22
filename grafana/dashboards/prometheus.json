@@ -1,7 +1,7 @@
 {
   "id": null,
   "uid": "c144a3e5-16eb-4caa-8abb-88384d3feef6",
-  "title": "Prometheus Stats",
+  "title": "VictoriaMetrics Stats",
   "tags": [
     "prometheus"
   ],
@@ -17,7 +17,7 @@
   "panels": [
     {
       "id": 1,
-      "title": "Prometheus Scrape Duration",
+      "title": "Target Scrape Duration",
       "type": "timeseries",
       "gridPos": {
         "h": 8,
@@ -108,7 +108,7 @@
       },
       "targets": [
         {
-          "expr": "count(up == 0)",
+          "expr": "count(up == 0) or vector(0)",
           "refId": "A"
         }
       ],
@@ -179,7 +179,7 @@
     },
     {
       "id": 5,
-      "title": "Prometheus TSDB Storage",
+      "title": "VictoriaMetrics Storage",
       "type": "timeseries",
       "gridPos": {
         "h": 8,
@@ -193,20 +193,26 @@
       },
       "targets": [
         {
-          "expr": "prometheus_tsdb_head_series",
-          "legendFormat": "Head Series",
+          "expr": "vm_data_size_bytes{job=\"victoria-metrics\",instance=\"self\"}",
+          "legendFormat": "{{type}}",
           "refId": "A"
         },
         {
-          "expr": "prometheus_tsdb_storage_blocks_bytes / 1024 / 1024",
-          "legendFormat": "Blocks (MB)",
+          "expr": "vm_cache_size_bytes{job=\"victoria-metrics\",instance=\"self\"}",
+          "legendFormat": "cache {{type}}",
           "refId": "B"
         }
-      ]
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      }
     },
     {
       "id": 6,
-      "title": "Rule Evaluation Duration",
+      "title": "VictoriaMetrics Scrape Duration",
       "type": "timeseries",
       "gridPos": {
         "h": 8,
@@ -220,8 +226,8 @@
       },
       "targets": [
         {
-          "expr": "rate(prometheus_rule_evaluation_duration_seconds_sum[5m]) / rate(prometheus_rule_evaluation_duration_seconds_count[5m])",
-          "legendFormat": "{{rule_group}}",
+          "expr": "rate(vm_promscrape_scrape_duration_seconds_sum{job=\"victoria-metrics\",instance=\"self\"}[5m]) / rate(vm_promscrape_scrape_duration_seconds_count{job=\"victoria-metrics\",instance=\"self\"}[5m])",
+          "legendFormat": "scrape",
           "refId": "A"
         }
       ],
@@ -328,5 +334,5 @@
     ]
   },
   "links": [],
-  "description": "Prometheus monitoring dashboard"
+  "description": "VictoriaMetrics-backed scrape, storage, and target health."
 }

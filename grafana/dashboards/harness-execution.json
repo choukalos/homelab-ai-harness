@@ -37,29 +37,13 @@
     },
     {
       "type": "timeseries",
-      "title": "Job duration p95 (per skill)",
-      "description": "skill_job_duration_seconds histogram — terminal-job durations.",
+      "title": "Job duration p95 (per skill, snapshot)",
+      "description": "Current cumulative skill_job_duration_seconds histogram snapshot; terminal-job durations.",
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
       "targets": [
         {
           "refId": "A",
-          "expr": "histogram_quantile(0.95, sum by (le, skill) (rate(skill_job_duration_seconds_bucket[1h])))"
-        }
-      ]
-    },
-    {
-      "type": "timeseries",
-      "title": "QA rounds p50 / p95 (rework pressure)",
-      "description": "task_qa_rounds_histogram — QA rounds per completed task; rising p95 = first-pass quality slipping.",
-      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "histogram_quantile(0.5, sum by (le) (rate(task_qa_rounds_histogram_bucket[1h])))"
-        },
-        {
-          "refId": "B",
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(task_qa_rounds_histogram_bucket[1h])))"
+          "expr": "histogram_quantile(0.95, sum by (le, skill) (skill_job_duration_seconds_bucket))"
         }
       ]
     }

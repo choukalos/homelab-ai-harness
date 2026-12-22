@@ -6,8 +6,8 @@ Changes:
   - Security row: add 24h watch signals (401s, watch-healthy, posture
     violations, log signals)
   - AI Usage: add Total-work-$ (LLM+media), proxy-up, total-work barchart,
-    and a vLLM local-inference quadrant (KV cache, decode tok/s p50/p90,
-    prefill p50/p90, concurrency by model)
+    and a LiteLLM proxy-performance quadrant (requests, TTFT p50/p90,
+    end-to-end latency p50/p90, in-flight requests)
   - New Agent Work row: skill jobs, rerun rate, duration p95, memory
     writes, session ingest, harness-learning KPIs, media pipeline stats
   - GPU row: per-GPU series (matrix has 2 GPUs), $GPU_HOST variable,
@@ -167,31 +167,31 @@ ai_extra_stats = [
     healthy_stat('Proxy Up', 'up{job="litellm"}'),
 ]
 
-vllm_panels = [
-    ts('vLLM KV Cache & Queue (local)', [
-        ('A', 'vllm:kv_cache_usage_perc{instance=~"$GPU_HOST"}', 'kv cache {{model_name}}'),
-        ('B', 'vllm:num_requests_waiting{instance=~"$GPU_HOST"}', 'waiting {{model_name}}'),
-    ], unit='percentunit'),
-    ts('Generation Speed by Model — median & p90 tok/s', [
-        ('A', '1 / histogram_quantile(0.5, sum by (le, model_name) '
-              '(rate(vllm:request_time_per_output_token_seconds_bucket[1h])))',
-         'median tok/s {{model_name}}'),
-        ('B', '1 / histogram_quantile(0.9, sum by (le, model_name) '
-              '(rate(vllm:request_time_per_output_token_seconds_bucket[1h])))',
-         'p90 tpot -> tok/s {{model_name}}'),
-    ]),
-    ts('Prompt Processing (prefill) — median & p90 (s)', [
-        ('A', 'histogram_quantile(0.5, sum by (le, model_name) '
-              '(rate(vllm:request_prefill_time_seconds_bucket[1h])))',
-         'median {{model_name}}'),
-        ('B', 'histogram_quantile(0.9, sum by (le, model_name) '
-              '(rate(vllm:request_prefill_time_seconds_bucket[1h])))',
-         'p90 {{model_name}}'),
+proxy_panels = [
+    ts('Proxy Requests by Model (1h)', [
+        ('A', 'sum by (requested_model) (increase(litellm_proxy_total_requests_metric_total'
+              '{status_code="200",requested_model!=""}[1h]))',
+         '{{requested_model}} requests'),
+    ], unit='short'),
+    ts('Time to First Token by Model — median & p90 (s)', [
+        ('A', 'histogram_quantile(0.5, sum by (le, requested_model) '
+              '(rate(litellm_llm_api_time_to_first_token_metric_bucket{requested_model!=""}[1h])))',
+         'median {{requested_model}}'),
+        ('B', 'histogram_quantile(0.9, sum by (le, requested_model) '
+              '(rate(litellm_llm_api_time_to_first_token_metric_bucket{requested_model!=""}[1h])))',
+         'p90 {{requested_model}}'),
     ], unit='s'),
-    ts('Concurrent Requests by Model (local vLLM)', [
-        ('A', 'vllm:num_requests_running{instance=~"$GPU_HOST"}', 'running {{model_name}}'),
-        ('B', 'vllm:num_requests_waiting{instance=~"$GPU_HOST"}', 'waiting {{model_name}}'),
-    ]),
+    ts('End-to-End Latency by Model — median & p90 (s)', [
+        ('A', 'histogram_quantile(0.5, sum by (le, requested_model) '
+              '(rate(litellm_request_total_latency_metric_bucket{requested_model!=""}[1h])))',
+         'median {{requested_model}}'),
+        ('B', 'histogram_quantile(0.9, sum by (le, requested_model) '
+              '(rate(litellm_request_total_latency_metric_bucket{requested_model!=""}[1h])))',
+         'p90 {{requested_model}}'),
+    ], unit='s'),
+    ts('Proxy In-flight Requests', [
+        ('A', 'litellm_in_flight_requests', 'requests'),
+    ], unit='short'),
 ]
 
 agent_stats_1 = [
@@ -276,9 +276,9 @@ sections = [
                    '+ sum by (user) (increase(media_cost_usd_total{user=~"$user", stage!="storyboard"}[$__range]))) '
                    'or sum by (user) (increase(litellm_spend_metric_total{user=~"$user"}[$__range]))',
                    unit='currencyUSD'), 12, 8),
-         (vllm_panels[0], 12, 8)],
-        [(vllm_panels[1], 12, 8), (vllm_panels[2], 12, 8)],
-        [(vllm_panels[3], 12, 8)],
+         (proxy_panels[0], 12, 8)],
+        [(proxy_panels[1], 12, 8), (proxy_panels[2], 12, 8)],
+        [(proxy_panels[3], 12, 8)],
     ]),
     (row('Agent Work', [('Harness Learning', '/d/harness-learning-dashboard'),
                         ('Harness Execution', '/d/harness-execution-p2-1')]), [

@@ -58,14 +58,11 @@ scrape_configs:
     - matrix:9400
     labels:
       instance: matrix
-- job_name: vllm-matrix
-  metrics_path: /metrics
-  static_configs:
-  - targets:
-    - matrix:8000
-    labels:
-      instance: matrix
-      service: vllm
+# Basalt replaced vLLM on matrix:8000 in the 2026-12-21 cutover. Its
+# /metrics endpoint requires BASALT_API_KEY; credentials must not be put in
+# this file. LLM request/token/latency reporting uses LiteLLM's metrics instead.
+# The old vllm-matrix scrape job is intentionally removed so it cannot create
+# a permanent down target or imply that vllm:* series are still available.
 - job_name: media-pipeline-matrix
   metrics_path: /metrics
   static_configs:

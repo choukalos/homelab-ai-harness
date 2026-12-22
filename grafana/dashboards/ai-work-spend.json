@@ -21,7 +21,7 @@
     "y": 1
    },
    "panels": [],
-   "description": "litellm_spend_metric_total is the canonical LLM cost source: it is per-user (user label from /key/info) and includes the pipeline storyboard LLM, which routes through the proxy with the caller's key. vLLM engine metrics below are operational cross-checks only (engine-wide, not per-user) \u2014 never sum vllm:*_tokens into $ totals."
+   "description": "litellm_spend_metric_total is the canonical LLM cost source: it is per-user (user label from /key/info) and includes the pipeline storyboard LLM, which routes through the proxy with the caller's key. LiteLLM token metrics below are operational cross-checks only (proxy-wide, not per-user) \u2014 never add them into the media $ totals."
   },
   {
    "id": 10,
@@ -202,7 +202,7 @@
    },
    "targets": [
     {
-     "expr": "sum(increase(litellm_proxy_total_requests_metric_total{user=~\"$user\", route=\"/v1/chat/completions\"}[$__range]))",
+     "expr": "sum(increase(litellm_proxy_total_requests_metric_total{user=~\"$user\", route=~\"^(/v1)?/chat/completions$\"}[$__range]))",
      "legendFormat": "A",
      "refId": "A"
     }
@@ -382,11 +382,11 @@
      "mode": "multi"
     }
    },
-   "description": "Per-user LLM spend rate. Storyboard LLM shows up here (model qwen38-27b) \u2014 that is why Row 3 excludes stage=storyboard from the media side."
+   "description": "Per-user LLM spend rate. Storyboard LLM calls are included here; Row 3 excludes stage=storyboard from the media side to avoid double counting."
   },
   {
    "id": 15,
-   "title": "vLLM engine tokens (operational cross-check)",
+   "title": "LiteLLM proxy tokens (operational cross-check)",
    "type": "timeseries",
    "datasource": {
     "type": "prometheus",
@@ -400,13 +400,13 @@
    },
    "targets": [
     {
-     "expr": "sum(increase(vllm:prompt_tokens_total{instance=\"matrix\"}[5m]))",
-     "legendFormat": "prompt",
+     "expr": "sum(increase(litellm_input_tokens_metric_total[5m]))",
+     "legendFormat": "input",
      "refId": "A"
     },
     {
-     "expr": "sum(increase(vllm:generation_tokens_total{instance=\"matrix\"}[5m]))",
-     "legendFormat": "generation",
+     "expr": "sum(increase(litellm_output_tokens_metric_total[5m]))",
+     "legendFormat": "output",
      "refId": "B"
     }
    ],
@@ -439,7 +439,7 @@
      "mode": "multi"
     }
    },
-   "description": "Engine-wide (all users incl. non-proxy work). Should roughly track the LiteLLM token panels; divergence = work bypassing the proxy."
+   "description": "Proxy-wide input/output tokens. This replaces the retired vLLM scrape and provides a live cross-check against the per-user LiteLLM token panels."
   },
   {
    "id": 2,
@@ -823,7 +823,7 @@
   },
   {
    "id": 25,
-   "title": "Media work units by user & kind (5m)",
+   "title": "Media LLM tokens by user & kind (range)",
    "type": "timeseries",
    "datasource": {
     "type": "prometheus",
@@ -837,7 +837,7 @@
    },
    "targets": [
     {
-     "expr": "sum by (user, kind) (increase(media_work_units_total[5m]))",
+     "expr": "sum by (user, kind) (increase(media_tokens_total{user=~\"$user\"}[$__range]))",
      "legendFormat": "{{user}} / {{kind}}",
      "refId": "A"
     }
@@ -963,7 +963,7 @@
      "mode": "multi"
     }
    },
-   "description": "mpix_steps (images), mpix_frames (video), audio_seconds (TTS/music/SFX)."
+   "description": "Storyboard LLM token cross-check over the selected range (kind=prompt|completion). The current pipeline does not emit media_work_units_total; media_cost_usd_total remains the canonical work-unit cost measure."
   },
   {
    "id": 3,
@@ -1727,7 +1727,7 @@
   },
   {
    "id": 52,
-   "title": "Job duration avg by stage (5m)",
+   "title": "Job duration avg by stage (range)",
    "type": "timeseries",
    "datasource": {
     "type": "prometheus",
@@ -1741,7 +1741,7 @@
    },
    "targets": [
     {
-     "expr": "sum by (stage) (rate(media_job_duration_seconds_sum[5m])) / sum by (stage) (rate(media_job_duration_seconds_count[5m]))",
+     "expr": "sum by (stage) (rate(media_job_duration_seconds_sum[$__range])) / sum by (stage) (rate(media_job_duration_seconds_count[$__range]))",
      "legendFormat": "{{stage}}",
      "refId": "A"
     }
@@ -1774,7 +1774,8 @@
     "tooltip": {
      "mode": "multi"
     }
-   }
+   },
+   "description": "Average job duration over the selected range. A 5m window is empty whenever the pipeline is idle."
   },
   {
    "id": 53,
@@ -2481,7 +2482,7 @@
    },
    "targets": [
     {
-     "expr": "sum by (requested_model) (increase(litellm_proxy_total_requests_metric_total{status_code=\"200\"}[$__range]))",
+     "expr": "sum by (requested_model) (increase(litellm_proxy_total_requests_metric_total{status_code=\"200\",requested_model!=\"\"}[$__range]))",
      "legendFormat": "{{requested_model}}",
      "refId": "A"
     }
@@ -2519,7 +2520,7 @@
     "groupWidth": 0.7,
     "barRadius": 0
    },
-   "description": "Successful proxy requests per model in the range. Embedding models dominate request COUNT but not tokens."
+   "description": "Successful, model-attributed proxy requests per model in the range. Health, MCP and other routes without requested_model are excluded; embedding models dominate request COUNT but not tokens."
   },
   {
    "id": 74,
@@ -2537,12 +2538,12 @@
    },
    "targets": [
     {
-     "expr": "sum by (requested_model) (increase(litellm_input_tokens_metric_total[$__range]))",
+     "expr": "sum by (requested_model) (increase(litellm_input_tokens_metric_total{requested_model!=\"\"}[$__range]))",
      "legendFormat": "{{requested_model}} / in",
      "refId": "A"
     },
     {
-     "expr": "sum by (requested_model) (increase(litellm_output_tokens_metric_total[$__range]))",
+     "expr": "sum by (requested_model) (increase(litellm_output_tokens_metric_total{requested_model!=\"\"}[$__range]))",
      "legendFormat": "{{requested_model}} / out",
      "refId": "B"
     }
@@ -2580,7 +2581,7 @@
     "groupWidth": 0.7,
     "barRadius": 0
    },
-   "description": "Input/output tokens per model in the range (paired bars)."
+   "description": "Input/output tokens per requested model alias in the range (paired bars). Health checks and MCP tool rows without requested_model are excluded here; they remain in the proxy-wide and per-user totals."
   }
  ],
  "refresh": "30s",
@@ -2599,7 +2600,10 @@
     "label": "Datasource",
     "type": "datasource",
     "query": "prometheus",
-    "current": {},
+    "current": {
+     "text": "Prometheus",
+     "value": "PBFA97CFB590B2093"
+    },
     "hide": 0
    },
    {
@@ -2674,6 +2678,6 @@
  "timezone": "browser",
  "title": "AI Work & Spend",
  "uid": "ai-work-spend",
- "version": 3,
+ "version": 4,
  "weekStart": ""
 }

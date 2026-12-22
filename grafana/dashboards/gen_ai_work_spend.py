@@ -147,8 +147,11 @@ def tgt(expr, legend, ref):
 LLM_SPEND = 'sum(increase(litellm_spend_metric_total{user=~"$user"}[$__range]))'
 LLM_IN = 'sum(increase(litellm_input_tokens_metric_total{user=~"$user"}[$__range]))'
 LLM_OUT = 'sum(increase(litellm_output_tokens_metric_total{user=~"$user"}[$__range]))'
+# LiteLLM has emitted both /chat/completions and /v1/chat/completions over
+# the dashboard's retention window. Count both; filtering only the newer route
+# silently drops the legacy traffic (including matrix-main calls).
 LLM_REQ = ('sum(increase(litellm_proxy_total_requests_metric_total'
-           '{user=~"$user", route="/v1/chat/completions"}[$__range]))')
+           '{user=~"$user", route=~"^(/v1)?/chat/completions$"}[$__range]))')
 MEDIA_COST = 'sum(increase(media_cost_usd_total{user=~"$user"}[$__range]))'
 MEDIA_JOBS = ('sum(increase(media_jobs_total{user=~"$user", status="done"}'
               '[$__range]))')
@@ -169,12 +172,16 @@ LATENCY_AVG = ('sum(rate(litellm_request_total_latency_metric_sum[$__range])) / 
                'sum(rate(litellm_request_total_latency_metric_count[$__range]))')
 TTFT_AVG = ('sum(rate(litellm_llm_api_time_to_first_token_metric_sum[$__range])) / '
             'sum(rate(litellm_llm_api_time_to_first_token_metric_count[$__range]))')
+# Only model-attributed series belong in these panels. In particular, the
+# request metric also contains health/MCP/non-model routes with no
+# requested_model label; leaving that filter off creates a large, misleading
+# unlabeled bar. Health-check token series likewise have no requested_model.
 REQ_BY_MODEL = ('sum by (requested_model) (increase(litellm_proxy_total_requests_metric_total'
-                '{status_code="200"}[$__range]))')
+                '{status_code="200",requested_model!=""}[$__range]))')
 TOK_IN_BY_MODEL = ('sum by (requested_model) (increase(litellm_input_tokens_metric_total'
-                   '[$__range]))')
+                   '{requested_model!=""}[$__range]))')
 TOK_OUT_BY_MODEL = ('sum by (requested_model) (increase(litellm_output_tokens_metric_total'
-                    '[$__range]))')
+                    '{requested_model!=""}[$__range]))')
 # Total work $: LLM (incl. storyboard) + media excluding storyboard (no double count).
 # `or` fallback: while media_cost_usd_total doesn't exist yet (Matrix v2 not
 # shipped), the A+B vector op yields empty — `or A` keeps the panel alive with
@@ -208,9 +215,9 @@ panels.append(row(1, "LLM — via LiteLLM proxy (per user)", 1,
                   "litellm_spend_metric_total is the canonical LLM cost source: "
                   "it is per-user (user label from /key/info) and includes the "
                   "pipeline storyboard LLM, which routes through the proxy with "
-                  "the caller's key. vLLM engine metrics below are operational "
-                  "cross-checks only (engine-wide, not per-user) — never sum "
-                  "vllm:*_tokens into $ totals."))
+                  "the caller's key. LiteLLM token metrics below are operational "
+                  "cross-checks only (proxy-wide, not per-user) — never add "
+                  "them into the media $ totals."))
 panels.append(stat(10, "LLM spend (range)", LLM_SPEND, w=6, x=0, y=2,
                    desc="All LLM work billed through the proxy, selected users."))
 panels.append(stat(11, "LLM input tokens (range)", LLM_IN, unit="short",
@@ -223,18 +230,18 @@ panels.append(ts(14, "LLM spend by user (5m)",
                  [tgt('sum by (user) (increase(litellm_spend_metric_total[5m]))',
                       "{{user}}", "A")], unit="currencyUSD", w=12, x=0, y=7,
                  by_user=True,
-                 desc="Per-user LLM spend rate. Storyboard LLM shows up here "
-                      "(model qwen38-27b) — that is why Row 3 excludes "
-                      "stage=storyboard from the media side."))
-panels.append(ts(15, "vLLM engine tokens (operational cross-check)",
-                 [tgt('sum(increase(vllm:prompt_tokens_total{instance="matrix"}[5m]))',
-                      "prompt", "A"),
-                  tgt('sum(increase(vllm:generation_tokens_total{instance="matrix"}[5m]))',
-                      "generation", "B")],
+                 desc="Per-user LLM spend rate. Storyboard LLM calls are "
+                      "included here; Row 3 excludes stage=storyboard from "
+                      "the media side to avoid double counting."))
+panels.append(ts(15, "LiteLLM proxy tokens (operational cross-check)",
+                 [tgt('sum(increase(litellm_input_tokens_metric_total[5m]))',
+                      "input", "A"),
+                  tgt('sum(increase(litellm_output_tokens_metric_total[5m]))',
+                      "output", "B")],
                  unit="short", w=12, x=12, y=7,
-                 desc="Engine-wide (all users incl. non-proxy work). Should "
-                      "roughly track the LiteLLM token panels; divergence = "
-                      "work bypassing the proxy."))
+                 desc="Proxy-wide input/output tokens. This replaces the retired "
+                      "vLLM scrape and provides a live cross-check against the "
+                      "per-user LiteLLM token panels."))
 
 # --- Row 2: Media
 panels.append(row(2, "Media — pipeline metering (per user)", 15,
@@ -261,12 +268,14 @@ panels.append(ts(24, "Media cost by user & stage (5m)",
                  [tgt('sum by (user, stage) (increase(media_cost_usd_total[5m]))',
                       "{{user}} / {{stage}}", "A")],
                  unit="currencyUSD", w=12, x=0, y=21, by_user=True))
-panels.append(ts(25, "Media work units by user & kind (5m)",
-                 [tgt('sum by (user, kind) (increase(media_work_units_total[5m]))',
+panels.append(ts(25, "Media LLM tokens by user & kind (range)",
+                 [tgt('sum by (user, kind) (increase(media_tokens_total{user=~"$user"}[$__range]))',
                       "{{user}} / {{kind}}", "A")],
                  unit="short", w=12, x=12, y=21, by_user=True,
-                 desc="mpix_steps (images), mpix_frames (video), "
-                      "audio_seconds (TTS/music/SFX)."))
+                 desc="Storyboard LLM token cross-check over the selected "
+                      "range (kind=prompt|completion). The current pipeline "
+                      "does not emit media_work_units_total; media_cost_usd_total "
+                      "remains the canonical work-unit cost measure."))
 
 # --- Row 3: Total work $
 panels.append(row(3, "Total work $ (LLM + media, by user)", 29,
@@ -319,11 +328,13 @@ panels.append(stat(50, "Queue depth", "media_queue_depth", unit="short",
                    w=6, x=0, y=56, decimals=0))
 panels.append(stat(51, "Active jobs", "media_jobs_active", unit="short",
                    w=6, x=6, y=56, decimals=0))
-panels.append(ts(52, "Job duration avg by stage (5m)",
-                 [tgt('sum by (stage) (rate(media_job_duration_seconds_sum[5m])) '
-                      '/ sum by (stage) (rate(media_job_duration_seconds_count[5m]))',
+panels.append(ts(52, "Job duration avg by stage (range)",
+                 [tgt('sum by (stage) (rate(media_job_duration_seconds_sum[$__range])) '
+                      '/ sum by (stage) (rate(media_job_duration_seconds_count[$__range]))',
                       "{{stage}}", "A")],
-                 unit="s", w=12, x=12, y=56))
+                 unit="s", w=12, x=12, y=56,
+                 desc="Average job duration over the selected range. A 5m "
+                      "window is empty whenever the pipeline is idle."))
 panels.append(ts(53, "Jobs by status (5m)",
                  [tgt('sum by (status) (increase(media_jobs_total[5m]))',
                       "{{status}}", "A")],
@@ -383,14 +394,18 @@ panels.append(stat(72, "Time to first token (range)", TTFT_AVG, unit="s",
 panels.append(bar(73, "Requests by model (range)",
                   [tgt(REQ_BY_MODEL, "{{requested_model}}", "A")],
                   unit="short", w=12, x=0, y=87, decimals=0,
-                  desc="Successful proxy requests per model in the range. "
-                       "Embedding models dominate request COUNT but not tokens."))
+                  desc="Successful, model-attributed proxy requests per model "
+                       "in the range. Health, MCP and other routes without "
+                       "requested_model are excluded; embedding models dominate "
+                       "request COUNT but not tokens."))
 panels.append(bar(74, "Tokens by model (range, in/out)",
                   [tgt(TOK_IN_BY_MODEL, "{{requested_model}} / in", "A"),
                    tgt(TOK_OUT_BY_MODEL, "{{requested_model}} / out", "B")],
                   unit="short", w=12, x=12, y=87, decimals=0,
-                  desc="Input/output tokens per model in the range (paired "
-                       "bars)."))
+                  desc="Input/output tokens per requested model alias in the "
+                       "range (paired bars). Health checks and MCP tool rows "
+                       "without requested_model are excluded here; they remain "
+                       "in the proxy-wide and per-user totals."))
 
 # ---------------------------------------------------------------- dashboard
 dash = {
@@ -407,7 +422,9 @@ dash = {
     "tags": ["ai", "cost", "llm", "media", "gpu"],
     "templating": {"list": [
         {"name": "DS_PROMETHEUS", "label": "Datasource", "type": "datasource",
-         "query": "prometheus", "current": {}, "hide": 0},
+         "query": "prometheus",
+         "current": {"text": "Prometheus", "value": "PBFA97CFB590B2093"},
+         "hide": 0},
         {"name": "user", "label": "User", "type": "query",
          "datasource": DS,
          "query": "label_values(litellm_spend_metric_total, user)",
@@ -430,7 +447,7 @@ dash = {
     "timezone": "browser",
     "title": "AI Work & Spend",
     "uid": "ai-work-spend",
-    "version": 3,
+    "version": 4,
     "weekStart": "",
 }
 

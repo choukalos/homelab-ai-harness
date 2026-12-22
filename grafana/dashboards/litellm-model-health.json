@@ -540,7 +540,7 @@
         "type": "prometheus",
         "uid": "${DS_PROMETHEUS}"
       },
-      "description": "Seconds the proxy has been down this episode (litellm_proxy_down_seconds, maintained by litellm-proxy-down-probe every 5 min). Has data ONLY while the down-alert metric file exists (i.e. while down); 'No data' = proxy is up. Grafana auto-scales to m/h. No time() arithmetic in the query — VictoriaMetrics time() runs ~30s behind wall clock on default instant queries, which skewed the old time()-down_since expression.",
+      "description": "Seconds the proxy has been down this episode (litellm_proxy_down_seconds, maintained by litellm-proxy-down-probe every 5 min). The probe writes the metric only during a down episode; or vector(0) renders 0 while healthy instead of an empty cell. Grafana auto-scales to m/h. No time() arithmetic in the query — VictoriaMetrics time() runs ~30s behind wall clock on default instant queries, which skewed the old time()-down_since expression.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -594,7 +594,7 @@
             "uid": "${DS_PROMETHEUS}"
           },
           "editorMode": "code",
-          "expr": "litellm_proxy_down_seconds",
+          "expr": "litellm_proxy_down_seconds or vector(0)",
           "instant": true,
           "range": false,
           "refId": "A"
@@ -619,7 +619,10 @@
         "label": "Datasource",
         "type": "datasource",
         "query": "prometheus",
-        "current": {},
+        "current": {
+          "text": "Prometheus",
+          "value": "PBFA97CFB590B2093"
+        },
         "hide": 0
       }
     ]

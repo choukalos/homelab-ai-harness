@@ -184,11 +184,11 @@ docker exec crawl4ai python3 /app/data/legend_probe.py
 
 | Row | y | Panels |
 |---|---|---|
-| LLM (LiteLLM) | 1 | stats 10–13, spend by user (14), vLLM tokens (15) |
-| Media pipeline | 15 | stats 20–23, cost by user/stage (24), work units (25) |
+| LLM (LiteLLM) | 1 | stats 10–13, spend by user (14), LiteLLM proxy tokens (15) |
+| Media pipeline | 15 | stats 20–23, cost by user/stage (24), media LLM tokens by kind (25) |
 | Total work $ | 29 | stat 30, barchart by user (31), 5m rate (32) |
 | GPU | 38 | stats 40–42, power (43), util (44) |
-| Media pipeline jobs | 55 | stats 50–51, queue depth (52), jobs by status (53) |
+| Media pipeline jobs | 55 | stats 50–51, job duration by stage (52), jobs by status (53) |
 | **Token & Spend by user** | 72 | barchart tokens in/out (60), barchart spend (61), requests 5m (62) |
 | **Models & performance** | 81 | stats: failed requests (70), avg latency (71), TTFT (72); barcharts: requests by model (73), tokens by model in/out (74) |
 
@@ -206,12 +206,29 @@ Restore from the `.bak` if needed (just rename back to `.json`).
 `cadvisor.json`, `dcgm.json`, `node-exporter-full.json`, `prometheus.json` —
 imported community/vendor dashboards, edited in place (no generator).
 
+The imported optional panels were pruned when their metric families are not
+emitted by the current exporters: node-exporter processes, systemd, tcpstat,
+interrupts, power supply and IRQ-pressure panels, plus the DCGM tensor-profiling
+panel. This avoids displaying misleading zeroes for uncollected metrics. The
+remaining panels use the available node exporter/DCGM series; re-add an optional
+panel only after enabling and verifying its collector.
+
+`harness-execution.json` uses a snapshot quantile for skill-job duration so an
+idle hour does not blank the panel. Its QA-round quantile panel is omitted until
+the live skill-runner exports cumulative `task_qa_rounds_histogram` buckets; the
+currently running exporter emits first-match-only buckets, for which histogram
+quantiles are invalid. The execution-metrics cumulative-histogram fix and its
+skill-runner deployment are separate gated work; re-add the QA panel only after
+verifying the live buckets are cumulative.
+
 (The `LLM & GPU Monitor` dashboard was retired 2026-09-16 — see the note above
 Row 7.)
 
 ### Homelab Overview (`homelab-overview.json`, uid `homelab-overview-dashboard`)
 
-Edited in place (no generator). Cleanup pass 2026-09-16 via `ho_cleanup.py`
+Edited in place (no generator). `rebuild_overview.py` is a one-shot historical
+transform, not an idempotent generator; do not rerun it against the refreshed
+dashboard. Cleanup pass 2026-09-16 via `ho_cleanup.py`
 (one-off transform, kept for reference):
 
 - **Servers row**: added per-host **Load Average (5m/15m)** (id 47, 2026-11-08)

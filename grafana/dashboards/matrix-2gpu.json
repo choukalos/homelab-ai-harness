@@ -100,7 +100,7 @@
    "id": 2,
    "type": "timeseries",
    "title": "VRAM Used (MiB)",
-   "description": "GPU 0: vLLM qwen38 steady ~56 GB. GPU 1: media XOR copywriter (31B ~22 GB when loaded, unloads after 5 min idle).",
+   "description": "GPU 0: Basalt matrix-main (NemoChonk 95B MXFP4). GPU 1: media XOR copywriter (Gemma4 31B ~22 GB when loaded, unloads after 5 min idle).",
    "gridPos": {
     "h": 8,
     "w": 12,
