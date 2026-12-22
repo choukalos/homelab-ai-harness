@@ -566,17 +566,24 @@ class MediaPipelineClient:
         GGUF Q8_0 — 832x480 ~10-12 min/clip or 1280x720 ~55 min/clip at 81f
         (CPU offload), 81f (4n+1) recommended — 129f (~8s clip) accepted but
         experimental (quality degrades, ~115 min/720p clip), 16fps; other
-        dims rejected with a 400). None = server
+        dims rejected with a 400) | 'wan14b_fast' (2026-12-13 — same Wan
+        2.2 A14B experts + lightx2v 4-step self-forcing distillation LoRAs,
+        4 steps / cfg 1.0 / shift 8.0; ~2 min/clip at 480p — ~7x faster
+        than base wan14b, equal-or-better final-frame sharpness; same
+        480p/720p + 4k+1 gates; FLF2V supported). None = server
         default (MEDIA_SHOT_MODEL; wan14b as of 2026-10-31). Omitted
         width/height/frames/fps -> the server applies the selected model's
-        native defaults.
+        native defaults (ltxv2b: 768x512/97f/25fps; wan14b[_fast]:
+        832x480/81f/16fps).
         strength: ltxv2b only — how strongly the keyframe anchors the clip
-        (0.7 is the tuned default; lower = less warble). Ignored for wan14b.
+        (0.7 is the tuned default; lower = less warble). Ignored for
+        wan14b[_fast].
         end_keyframe (Films B2, 2026-11-27): optional SECOND keyframe (LOCAL
         path) -> first-last-frame (FLF2V) — the clip interpolates from
         `keyframe` (start pose) to `end_keyframe` (exact end-pose control).
-        wan14b ONLY (the pipeline 400s on end_keyframe + model=ltxv2b);
-        metered like a wan14b shot; the job output carries end_keyframe:true.
+        wan14b/wan14b_fast ONLY (the pipeline 400s on end_keyframe +
+        model=ltxv2b); metered like a wan14b shot; the job output carries
+        end_keyframe:true.
         non_blocking=True -> submit only; returns {"job_id"} immediately.
         """
         fields = {"prompt": prompt, "seed": str(seed),
@@ -694,6 +701,34 @@ class MediaPipelineClient:
                                     "resolution": str(resolution),
                                     "noise_scale": str(noise_scale),
                                     "fps": str(fps), "seed": str(seed)},
+                                   user, client, on_job)
+        if non_blocking:
+            return {"job_id": jid}
+        return self._wait(jid, timeout, on_job)["video"]
+
+    def polish(self, video: str, fps_in: float = 16.0, multiplier: int = 2,
+               scale: float = 2.0, quality: str = "ULTRA",
+               fg_mode: str = "MEDIUM",
+               user: str | None = None, client: str | None = None,
+               on_job: OnJob | None = None, non_blocking: bool = False,
+               timeout: float = 1800) -> str | dict:
+        """Video (LOCAL path) -> RTX-finished clip (2026-12-13, POST /polish).
+
+        NVIDIA VFX nodes: SDK frame interpolation (fps_in * multiplier) +
+        Video Super Resolution (scale x) — the fast companion to upscale()
+        (seconds, not minutes: 81f 832x480@16 -> 161f 1664x960@32 in ~14 s).
+        fps_in: the source clip's rate (wan shots: 16; ltxv2b: 25).
+        multiplier: 2-16 (output fps = fps_in * multiplier).
+        scale: 1.0-4.0 (resolution multiplier).
+        quality: LOW|MEDIUM|HIGH|ULTRA (super-res quality).
+        fg_mode: LOW|MEDIUM|HIGH (frame-generation mode).
+        Bad ranges are clean 400s at submit. Output: {"video", "fps_out",
+        "scale"}. non_blocking=True -> {"job_id"} immediately."""
+        jid = self._post_multipart("/polish", video,
+                                   {"fps_in": str(fps_in),
+                                    "multiplier": str(multiplier),
+                                    "scale": str(scale),
+                                    "quality": quality, "fg_mode": fg_mode},
                                    user, client, on_job)
         if non_blocking:
             return {"job_id": jid}

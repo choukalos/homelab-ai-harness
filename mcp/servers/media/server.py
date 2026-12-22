@@ -5,7 +5,7 @@ Tools (GPU-host media-pipeline service, MEDIA_PIPELINE_URL, :8189 on Matrix):
   - media_storyboard(brief, n_shots, aspect)       LLM shot list (JSON)
   - media_generate_image(prompt, ...)              Text -> keyframe image
   - media_edit_image(image, prompt, ...)           Image + text -> edited image
-  - media_generate_shot(keyframe, prompt, ...)     Keyframe -> I2V clip (model: wan14b quality | ltxv2b fast)
+  - media_generate_shot(keyframe, prompt, ...)     Keyframe -> I2V clip (model: wan14b quality | wan14b_fast fast-quality | ltxv2b draft)
   - media_text_to_speech(text, voice)              Script -> voice-over wav (voice = library name or ref wav path)
   - media_list_voices()                            TTS voice library (sync)
   - media_add_voice(name, source, ...)             Register voice from reference wav (job)
@@ -16,6 +16,7 @@ Tools (GPU-host media-pipeline service, MEDIA_PIPELINE_URL, :8189 on Matrix):
                                                     shape_hints surface)
   - media_sfx(video, description, duration)        Video -> synced SFX bed
   - media_upscale_video(video, pipeline, ...)      Video -> upscaled (SeedVR2 / 4xUltrasharp)
+  - media_polish(video, fps_in, multiplier, scale, ...)  Video -> RTX finish: frame interpolation + super-res (2026-12-13)
   - media_assemble(shots, vo, music, sfx, ...)     Concat + mix -> final mp4 (lut/.cube grade + grain, Films B2)
   - media_animatic(manifest, audio, ...)           Storyboard keyframes -> preview cut + zoompan moves (Films B2)
   - media_extract_frame(video, frame|time|positions|n)  Frame(s) for chaining/QC (Films B2)
@@ -630,24 +631,28 @@ async def media_edit_image(image: str, prompt: str, seed: int = 42, steps: int =
     description=(
         "Animate a keyframe into a video clip (I2V) via the GPU-host media "
         "pipeline. `model`: 'wan14b' (quality; Wan 2.2 14B — 832x480 ~5s clip "
-        "~10-12 min, or 1280x720 ~55 min at 81f (CPU offload)) | 'ltxv2b' (fast "
-        "draft; LTXV 2B — 768x512 default ~4s clip ~8s, or 1280x720 for "
+        "~10-12 min, or 1280x720 ~55 min at 81f (CPU offload)) | 'wan14b_fast' "
+        "(2026-12-13 — same Wan 2.2 A14B experts + lightx2v 4-step distilled "
+        "LoRAs; ~2 min per 480p clip, ~7x faster than wan14b, equal-or-better "
+        "sharpness; same 480p/720p + 4k+1 gates; FLF2V supported) | 'ltxv2b' "
+        "(fast draft; LTXV 2B — 768x512 default ~4s clip ~8s, or 1280x720 for "
         "720p-class drafts ~4s clip ~18s, output 1280x704). Omitted = server "
         "default (wan14b as of 2026-10-31). "
-        "Omitted width/height/frames/fps -> model-native defaults. "
-        "wan14b frames must be 4k+1: 81f recommended; 129f (~8s clip) accepted "
-        "but experimental (fits easily but quality degrades vs 81f — ~115 min "
-        "per 720p clip). `keyframe` "
+        "Omitted width/height/frames/fps -> model-native defaults (ltxv2b: "
+        "768x512/97f/25fps; wan14b[_fast]: 832x480/81f/16fps). "
+        "wan14b[_fast] frames must be 4k+1: 81f recommended; 129f (~8s clip) "
+        "accepted but experimental (fits easily but quality degrades vs 81f — "
+        "~115 min per 720p clip). `keyframe` "
         "may be a local image path OR a GPU-host path (auto-fetched). "
         "`end_keyframe` (Films B2, 2026-11-27): optional SECOND keyframe (same "
         "local / GPU-host path semantics as `keyframe`) -> first-last-frame "
         "FLF2V: the clip interpolates from `keyframe` (start pose) to "
-        "`end_keyframe` (exact end-pose control; 720p admitted). wan14b ONLY "
-        "— the pipeline returns a clean 400 when combined with "
-        "model='ltxv2b'; metered like a wan14b shot. "
+        "`end_keyframe` (exact end-pose control; 720p admitted). wan14b/"
+        "wan14b_fast ONLY — the pipeline returns a clean 400 when combined "
+        "with model='ltxv2b'; metered like a wan14b shot. "
         "`prompt` should describe VISUAL STYLE (not fast motion) to minimize "
         "warble. `strength` = how strongly the keyframe anchors the clip "
-        "(ltxv2b only; 0.7 is the tuned default; ignored for wan14b). "
+        "(ltxv2b only; 0.7 is the tuned default; ignored for wan14b[_fast]). "
         "Returns {path, location='gpu_host'}. non_blocking=true submits "
         "without waiting — returns {job_id} in ~1s; poll "
         "media_job_result(job_id) for the result."
@@ -669,9 +674,11 @@ async def media_generate_shot(
     non_blocking: bool = False,
     ctx: Context = None,
 ) -> dict:
-    """Keyframe -> I2V clip (GPU host). model: wan14b (quality) | ltxv2b (fast).
+    """Keyframe -> I2V clip (GPU host). model: wan14b (quality) |
+    wan14b_fast (fast-quality, 2026-12-13) | ltxv2b (draft).
 
-    end_keyframe (Films B2): optional second keyframe -> FLF2V (wan14b only)."""
+    end_keyframe (Films B2): optional second keyframe -> FLF2V
+    (wan14b/wan14b_fast only)."""
     user = await asyncio.to_thread(_resolve_user, ctx)
     tag = client or MEDIA_CLIENT
     if model == "ltxv2b" and end_keyframe is not None:
@@ -1085,6 +1092,59 @@ async def media_upscale_video(
     if non_blocking:
         return _non_blocking_result(res)
     return {"path": res, "location": "gpu_host", "note": _HOST_PATH_NOTE}
+
+
+@mcp.tool(
+    name="media_polish",
+    description=(
+        "RTX finishing pass on a video via the GPU-host media pipeline "
+        "(NVIDIA VFX nodes, 2026-12-13): SDK frame interpolation + Video "
+        "Super Resolution in one job — the FAST companion to "
+        "media_upscale_video (seconds, not minutes: 81f 832x480@16 -> 161f "
+        "1664x960@32 in ~14 s; adds interpolated smoothness the diffusion "
+        "upscalers don't). `video` may be a local path OR a GPU-host path "
+        "(auto-fetched). `fps_in` = the source clip's rate (wan shots: 16; "
+        "ltxv2b: 25). `multiplier` 2-16 -> output fps = fps_in * multiplier. "
+        "`scale` 1.0-4.0 = resolution multiplier. `quality` LOW|MEDIUM|HIGH|"
+        "ULTRA (default ULTRA). `fg_mode` LOW|MEDIUM|HIGH (default MEDIUM). "
+        "Bad ranges are clean 400s at submit. "
+        "Returns {path, location='gpu_host', fps_out, scale}. "
+        "non_blocking=true submits without waiting — returns {job_id} in ~1s; "
+        "poll media_job_result(job_id) for the result."
+        + _CLIENT_NOTE + _TIMEOUT_NOTE
+    ),
+)
+async def media_polish(
+    video: str,
+    fps_in: float = 16.0,
+    multiplier: int = 2,
+    scale: float = 2.0,
+    quality: str = "ULTRA",
+    fg_mode: str = "MEDIUM",
+    client: Optional[str] = None,
+    non_blocking: bool = False,
+    ctx: Context = None,
+) -> dict:
+    """Video -> RTX-finished clip (GPU host): frame-rate bump + super-res."""
+    user = await asyncio.to_thread(_resolve_user, ctx)
+    tag = client or MEDIA_CLIENT
+    try:
+        local_video = await _ensure_local(video)
+        if not os.path.isfile(local_video):
+            return {"error": f"Video not found (local or on GPU host): {video}"}
+        res = await asyncio.to_thread(
+            PIPELINE.polish, local_video, fps_in, multiplier, scale, quality,
+            fg_mode, user=user, client=tag,
+            on_job=_job_logger("media_polish", tag), non_blocking=non_blocking,
+        )
+    except Exception as exc:
+        return _pipeline_error(exc, {"video": video, "multiplier": multiplier,
+                                     "scale": scale})
+    if non_blocking:
+        return _non_blocking_result(res)
+    return {"path": res, "location": "gpu_host",
+            "fps_out": fps_in * multiplier, "scale": scale,
+            "note": _HOST_PATH_NOTE}
 
 
 @mcp.tool(
