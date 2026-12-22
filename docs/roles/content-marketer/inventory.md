@@ -42,6 +42,7 @@
 | https://choukalos.com/lab/kalen-the-ranger-vs-the-orcs-v2-new-media-pipeline/ | 2026-11-03 | build-learnings lab (RPGs & war games cross) | lab post (Hugo, media post-mortem) | Show the new media pipeline's QC discipline via a GURPS ranger scene rebuild | |
 | https://choukalos.com/thoughts/you-built-an-ai-agent/ | 2026-12-17 | build-learnings lab (AI-agents career cross) | thoughts post (Hugo) + starter-kit drop | "Anatomy of a work agent" vocabulary post for non-technical builders; CTA to /files/ai/agent-anatomy-starter-kit.zip (diagram: /files/images/agent-anatomy.png) | |
 | https://choukalos.com/thoughts/running-your-own-ai-local-llms/ | 2026-12-17 | build-learnings lab (local-AI) | thoughts post (Hugo) + 2 cheat-sheet drops | Local-LLM guide (hardware/harness/client, 3-machine build); cheatsheets at /files/ai/local-llm-cheatsheet-{serious,spare}.html | |
+| https://choukalos.com/lab/nemochonk-model-shootout/ | 2026-12-22 | build-learnings lab (local-AI) | lab post (Hugo, matrix-main-written) | Compare five local models and document the NemoChonk promotion; measured follow-up to the local-LLM guide | |
 | https://choukalos.com/arcade/asteroids.html | unknown | arcade | one-page HTML game | Playable arcade pillar content (Asteroids, 1979 rebuild) | |
 | https://choukalos.com/arcade/battlezone.html | unknown | arcade | one-page HTML game (Three.js 3D) | Playable arcade pillar content (Battlezone, 1990 rebuild) | |
 | https://choukalos.com/arcade/depth-charge.html | unknown | arcade | one-page HTML game | Playable arcade pillar content (Depth Charge, 1977 rebuild) | |
@@ -146,5 +147,7 @@
    per-row when data lands; never backfill from memory.
 
 ---
+updated 2026-12-22 — add NemoChonk model shootout; live URL verified HTTP 200
+(blog source commit 8d1862a).
 updated 2026-11-27 — bootstrap (task 22): 67 rows (3 Hugo posts, 16 arcade
 games, 48 `/files/` drop files); 21 unmapped/flagged.
