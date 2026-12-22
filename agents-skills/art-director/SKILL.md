@@ -148,3 +148,18 @@ NAS and `project.json` is updated. On resume: read `project.json` +
 `candidates/` + the last QC report, continue from the next stage.
 Approved assets (V8) are immutable — a new version is a new file
 (`cover-v2.png` + `provenance-v2.json`), with G2 re-run.
+
+## Related skills — screen-filmed product visuals
+
+Deterministic capture techniques that make the software itself the visual,
+complementing this skill's generative media pipeline:
+
+- **device-frames** (`agents-skills/device-frames/`) — place a screenshot, recording,
+  or live page inside a verified phone, tablet, watch, laptop, or browser frame;
+  App Store-style visuals and launch-video assets.
+- **photographing-software** (`agents-skills/photographing-software/`) — photoreal
+  "shot through a lens" product photos of a screen, with real room light (HDRI),
+  depth of field, and film finish.
+- **filming-software** (`agents-skills/filming-software/`) — screen-filmed product
+  films rendered frame by frame to MP4 (hard cuts, rack focus, scroll moves); the
+  launch-video alternative to generated shots.

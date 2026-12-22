@@ -104,6 +104,59 @@ digest per type stored in the KB via `kb_digest_store` (`attention_transformer`,
   → memory). Closes the 2026-10-21 memory-plan items 1a (research-outcome
   convention) + 4 (pi memory-conventions skill).
 
+## Imported skill collections
+
+Two collections imported 2026-12-10 from
+[github.com/ibelick/skills](https://github.com/ibelick/skills) at sha `aa3806d`
+(MIT © Julien Thibeaut) — each skill directory carries a `NOTICE.md` with the
+attribution. Descriptions/triggers were adapted for this repo per
+`skill-authoring` conventions; the workflow bodies are upstream's. Upstream's
+`ui-skills-root` router was dropped (it routes to upstream's own CLI, not our
+flow), and a per-skill usage-tracking workstream was dropped too (per-skill
+"loaded" events aren't observable at the LiteLLM Skills Gateway; the
+skill-runner job metrics in harness-learning are the appropriate level).
+
+### ux-design (9)
+
+Reach for these for interface work on the blog, Bluebovine, or portfolio
+sites — they complement, not replace, `code-reviewer` (logic/security/code
+quality) and the content skills.
+
+| Skill | One line |
+| --- | --- |
+| `baseline-ui` | Fast "deslop" cleanup pass — spacing, hierarchy, type, layout against an opinionated baseline. |
+| `improve-ui` | Read-only UI audit → self-contained implementation plans for another agent (not a code review — that's `code-reviewer`). |
+| `fixing-accessibility` | WCAG audit + targeted fixes (ARIA, keyboard navigation, focus, contrast, form errors). |
+| `fixing-motion-performance` | Animation performance audit (compositor props, scroll-linked motion, blur/jank). |
+| `fixing-metadata` | SEO/social metadata — titles, canonicals, Open Graph/Twitter cards, JSON-LD. |
+| `create-design-md` | Reconstruct a DESIGN.md (tokens, visual system) from a repo or live site, evidence-gated. |
+| `extract-taste` | Visual reference → palette/fonts/type-scale "taste" canvas to build from. |
+| `create-canvas` | Freeform exploration canvas (pan/zoom, named movable pieces). |
+| `component-canvas` | Component-variant exploration canvas that wraps (never changes) components. |
+
+### media (4)
+
+**These complement the media pipeline** — use `device-frames` /
+`photographing-software` for framed/photoreal screen visuals and
+`filming-software` for screen-filmed product films. They are deterministic
+capture/render techniques alongside the generative GPU pipelines
+(`art-director` for images, `media-film` for video); `art-director`,
+`media-film`, and `publish-file` each link back to them in their SKILL.md.
+
+| Skill | One line |
+| --- | --- |
+| `device-frames` | Device-framed screenshots/videos (phone, tablet, watch, laptop, browser frames) with verified geometry. |
+| `photographing-software` | Photoreal "shot through a lens" product images of a screen (real room light, depth of field). |
+| `filming-software` | Frame-by-frame product films of software → MP4 (hard cuts, rack focus, scroll moves). |
+| `session-reels` | Coding sessions → swipeable visual reels; local transcript reader, export to MP4. |
+
+**Applied + verified (2026-12-10):** registered + enabled in the LiteLLM Skill
+Hub (`scripts/skill-hub-register.sh` — 13 added, 0 failed; all 13 listed in
+`marketplace.json`); `tests/test_skills_yaml.py` green (7/7); trigger evals for
+the three overlap risks (`filming-software`↔`media-film`,
+`photographing-software`↔`art-director`, `improve-ui`↔`code-reviewer`) passed
+in both directions, 2 runs each (12/12), before landing here.
+
 ## Verification strategy
 
 - **Per-digest**: the `digest` skill's step 5 (follow the template's
