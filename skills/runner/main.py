@@ -147,7 +147,8 @@ LITELLM_BASE_URL = os.environ.get(
 LITELLM_API_KEY = os.environ.get("LITELLM_API_KEY", "")
 # Per-LLM-call timeout (seconds) for the client passed to skills. Heavy
 # synthesis calls (marketing_strategy GTM, content_writer multi-format)
-# with a reasoning model (matrix-coder) can exceed the old 120s default,
+# with a reasoning model (legacy matrix-coder, or the active reasoning
+# alias) can exceed the old 120s default,
 # so this is raised to 240s and made env-configurable. Keep below each
 # skill's max_runtime so the skill's own SIGALRM is the final backstop.
 LLM_CALL_TIMEOUT = float(os.environ.get("SKILL_RUNNER_LLM_TIMEOUT", "240"))
@@ -477,7 +478,7 @@ _DEFAULT_TIMEOUT = 120  # fallback
 DEFAULT_CHAT_MODEL = (
     os.environ.get("SKILL_RUNNER_DEFAULT_MODEL")
     or os.environ.get("HARNESS_DEFAULT_MODEL")
-    or "matrix-coder"
+    or "matrix-main"
 )
 
 
@@ -761,7 +762,7 @@ class LiteLLMClient:
         Call /v1/chat/completions for LLM text generation.
 
         Args:
-            model: Model alias (e.g. 'matrix-coder').
+            model: Model alias (e.g. 'matrix-main').
             messages: List of {role, content} dicts.
             **kwargs: Additional OpenAI-compatible params (temperature, max_tokens, tools, ...).
 
@@ -2653,7 +2654,7 @@ def serve_media_file(filepath: str):
 class ChatRequest(BaseModel):
     text: str = Field(..., description="User query or command")
     intent: Optional[str] = Field(None, description="Override intent detection")
-    model: Optional[str] = Field(None, description="Model alias override (default: $SKILL_RUNNER_DEFAULT_MODEL, fallback matrix-coder).")
+    model: Optional[str] = Field(None, description="Model alias override (default: $SKILL_RUNNER_DEFAULT_MODEL, fallback matrix-main).")
     memory: Optional[dict] = Field(
         None,
         description=(

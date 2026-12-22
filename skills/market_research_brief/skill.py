@@ -104,13 +104,13 @@ KB_SNIPPET_CHARS = 500
 # LiteLLM endpoint (set by skill runner or environment)
 LITELLM_BASE_URL = os.environ.get("LITELLM_BASE_URL", "http://localhost:4000")
 LITELLM_API_KEY = os.environ.get("LITELLM_API_KEY", "")
-MODEL_ALIAS = os.environ.get("MARKET_RESEARCH_BRIEF_MODEL_ALIAS") or os.environ.get("HARNESS_DEFAULT_MODEL") or "matrix-coder"
+MODEL_ALIAS = os.environ.get("MARKET_RESEARCH_BRIEF_MODEL_ALIAS") or os.environ.get("HARNESS_DEFAULT_MODEL") or "matrix-main"
 logger = logging.getLogger("skill.market_research_brief")
 
 # LiteLLM endpoint (set by skill runner or environment)
 LITELLM_BASE_URL = os.environ.get("LITELLM_BASE_URL", "http://localhost:4000")
 LITELLM_API_KEY = os.environ.get("LITELLM_API_KEY", "")
-MODEL_ALIAS = os.environ.get("MARKET_RESEARCH_BRIEF_MODEL_ALIAS") or os.environ.get("HARNESS_DEFAULT_MODEL") or "matrix-coder"
+MODEL_ALIAS = os.environ.get("MARKET_RESEARCH_BRIEF_MODEL_ALIAS") or os.environ.get("HARNESS_DEFAULT_MODEL") or "matrix-main"
 # Research volume defaults
 DEFAULT_PERIOD_DAYS = 30            # "last month"
 DEFAULT_MAX_ITEMS = 5               # per query

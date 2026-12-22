@@ -216,7 +216,11 @@ time has a budget of N images *total for its session* (turns accumulate). The
 
 | Model | Limit | Probed |
 |-------|-------|--------|
-| `litellm/matrix-coder` | **5 images per session** | 2026-08-27 |
+| `litellm/matrix-coder` | **5 images per session** | 2026-08-27 (historical legacy probe) |
+
+The current default is `matrix-main`. The proxy guardrail caps every model at
+5 images/request; the staged matrix-main upstream cap still needs a live
+probe before a large analysis.
 
 > **Enforced at the proxy since 2026-12-05** (CF-524 guardrail,
 > `proposals/archive/2026-12-05-tier1-cf524-image-guardrail-live.md`):
@@ -237,11 +241,11 @@ time has a budget of N images *total for its session* (turns accumulate). The
 ./scripts/probe-image-limit.sh --n 24     # probe with more images
 ```
 
-Output: `LIMIT: matrix-coder accepts at most 5 images per request` (or
+Output: `LIMIT: matrix-main accepts at most 5 images per request` (or
 `OK: ... limit >= N` if the probe size was under the cap).
 
 **Rules:**
-1. Batch frame reads into groups of ≤ K frames (K = probed limit; 5 for matrix-coder).
+1. Batch frame reads into groups of ≤ K frames (K = probed limit; the proxy cap is 5).
 2. Within a batch, read frames **one at a time** (single read call per turn) —
    never batch multiple image reads in one turn.
 3. Don't re-read frames or read any extra images in the same session — every
@@ -299,8 +303,8 @@ delegate per-batch analysis to subagents — each child gets its own fresh image
 budget. Proven pattern (used for a 55-frame product video, 5-image model):
 
 1. **Probe the limit first:** `./scripts/probe-image-limit.sh`
-   (e.g. `matrix-coder: at most 5 images`).
-2. **Batch frames** into groups of ≤ limit (5 for matrix-coder): frames 1-5,
+   (e.g. `matrix-main: at most 5 images`).
+2. **Batch frames** into groups of ≤ limit (5 at the proxy guardrail): frames 1-5,
    6-10, 11-15, ...
 3. **One subagent per batch** (run them in parallel). The task must say:
    - read the batch's frames **one at a time** (single read call per turn),
@@ -390,7 +394,7 @@ When analyzing gameplay frames, structure your analysis around:
   captured from still frames (mitigated by raw FPS extraction)
 - **Context window:** Many frames will use significant context tokens —
   analyze in focused batches, not all at once (use chapters for raw mode).
-  Models also cap images per request (e.g. 5 for litellm/matrix-coder) and the
+  Models also cap images per request (the proxy guardrail uses 5; probe the current model) and the
   cap is per whole conversation — see Image Limits and Model Probing and use
   `scripts/probe-image-limit.sh` to check the current model's cap.
 - **Audio is discarded:** Sound design, music, and audio cues aren't captured

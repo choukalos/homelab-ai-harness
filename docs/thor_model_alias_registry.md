@@ -5,15 +5,26 @@
 > strategy and were never implemented; see the live table below)
 > Status: Superseded in practice by the live LiteLLM config.
 
-## Live aliases (verified 2026-11-25, `GET /v1/models` — 6-model set; the
-2026-11-20 baseline was the 5-model set)
+## Target aliases (2026-12-21 cutover; `config.proposed.yml` is not applied)
+
+The live `litellm/config.yml` currently contains the matrix-main entries and
+the legacy entries as deprecated/unblocked aliases. The proposed config on the
+task branch (committed but not applied) additionally sets
+`model_info.blocked: true` on the two legacy aliases; until that change is
+explicitly applied, do not describe them as blocked on the live proxy.
+**Decision selected 2026-12-22:** Chuck selected full blocking, not hide-only
+`discoverable: false`. The target active set is six models under the selected
+full-block config; the two legacy entries remain in YAML only as rollback
+material.
 
 | alias | backend | purpose | notes |
 |---|---|---|---|
-| `matrix-coder` | `openai/qwen38-27b` via vLLM (`matrix:8000`) | Main model — chat, skills, extraction LLM | "One model rule" in practice; router-level fallback → `studio-inkling-mini` (`router_settings.fallbacks`, 2026-11-26 — the per-entry `fallbacks:` idiom was replaced: it bypasses the router and 500s on group aliases) |
-| `matrix-coder-fast` | same Qwen3 backend | Fast path — thinking OFF baked in (`enable_thinking: false`) | Added 2026-11-19 (tier1-litellm-model-config-pass); 0 reasoning tokens vs 52–53 baseline |
-| `matrix-copywriter` | `ollama/gemma4:31b` (`matrix:11434`, GPU 1) | GPU 1 copywriter (XOR-tenant with the media pipeline) | Added 2026-11-25 (zero-downtime `POST /model/new` + config, commit `1a64ae0`); router-level fallback → `matrix-coder` (`router_settings.fallbacks`, 2026-11-26 — per-entry idiom broken, see the ops gotchas below); `timeout: 180` (~46 s on-demand load after the 5-min idle-unload). **Reasoning model** — short max-tokens budgets return empty content (text lands in the `thinking` field); needs a generous output budget (verified 2026-11-26: `max_tokens: 20` → empty content, `max_tokens: 100` → correct reply). Observed 2026-11-25: while a media render holds GPU 1 it serves CPU-offloaded at ~2.5 tok/s (642–714 MB VRAM slice) instead of failing — the fallback is for hard failures only. **Verification complete 2026-11-26: checks 1–6 PASS** (serving; idle-unload at keep_alive expiry; live fallback — 200 from qwen38-27b in 0.5 s, no 5xx; evict-on-media — TTS job start evicted the loaded copywriter, job completed clean; full footprint ~23 GB fits the 24 GB GPU 1 per operator confirmation — ~700 MB for ComfyUI evicted, ComfyUI ranges by pipeline run, evicting or sharing VRAM); **check 7 closed without a live test** (Matrix console; operator acceptance — Thor→Matrix SSH denied, `model-manager` is GPU-host-local). Known behavior: hard XOR with hot ComfyUI (~18 GB resident + 22 GB model > 24 GB — the model cannot load while ComfyUI is hot; the fallback makes it painless); ~10–46 s cold load after idle-unload (clients should tolerate ≥ 60 s); no daemon added (guard + keep_alive + on-demand load only; `gpu1 swap` remains the manual override); entry is model-agnostic in shape (re-pointing at a different Ollama model is a one-line change). |
-| `studio-inkling-mini` | OMLX (`macstudio:8000`, key-gated `${OMLX_API_KEY}` since the 2026-11-26 upgrade) | Backup LLM for the `matrix-coder` fallback | **Swapped in 2026-11-26** from `studio-gemma4-26b` (user changed the studio model to Inkling + OMLX upgrade now requires an API key); upstream model `Inkling-2-Mini-oQ4e-mtp`, 1048576 max_model_len; capability tags **VERIFIED 2026-11-26** live — tool calling + JSON schema + **vision (VLM)** + **native reasoning** all work. Predecessor `studio-gemma4-26b` (OMLX, tags verified 2026-11-21 — tool calling + JSON schema, no vision, 262144) had superseded `studio-gemma4-4b` (LMStudio) |
+| `matrix-main` | `openai/nemochonk-95b-mxfp4` via Basalt (`matrix:8000`) | Main model — chat, skills, extraction LLM | router-level fallback → `studio-inkling-mini`; verify Basalt key, capabilities, and context before apply |
+| `matrix-main-fast` | same Basalt backend | Fast path — thinking OFF | no fallback; verify the upstream thinking-off behavior before relying on it |
+| `matrix-coder` | legacy `openai/qwen38-27b` via vLLM | Legacy main / full-revert target | deprecated in the committed config; `blocked: true` in the proposed config, so it is hidden and direct calls return 403 after that apply |
+| `matrix-coder-fast` | legacy Qwen3 backend | Legacy fast path | deprecated in the committed config; `blocked: true` in the proposed config; revive only through an unblocked config restore |
+| `matrix-copywriter` | `ollama/gemma4:31b` (`matrix:11434`, GPU 1) | GPU 1 copywriter (XOR-tenant with the media pipeline) | Added 2026-11-25 (zero-downtime `POST /model/new` + config, commit `1a64ae0`); router-level fallback → `matrix-main` (`router_settings.fallbacks`, 2026-11-26 — per-entry idiom broken, see the ops gotchas below); `timeout: 180` (~46 s on-demand load after the 5-min idle-unload). **Reasoning model** — short max-tokens budgets return empty content (text lands in the `thinking` field); needs a generous output budget (verified 2026-11-26: `max_tokens: 20` → empty content, `max_tokens: 100` → correct reply). Observed 2026-11-25: while a media render holds GPU 1 it serves CPU-offloaded at ~2.5 tok/s (642–714 MB VRAM slice) instead of failing — the fallback is for hard failures only. **Verification complete 2026-11-26: checks 1–6 PASS** (serving; idle-unload at keep_alive expiry; live fallback — 200 from qwen38-27b in 0.5 s, no 5xx; evict-on-media — TTS job start evicted the loaded copywriter, job completed clean; full footprint ~23 GB fits the 24 GB GPU 1 per operator confirmation — ~700 MB for ComfyUI evicted, ComfyUI ranges by pipeline run, evicting or sharing VRAM); **check 7 closed without a live test** (Matrix console; operator acceptance — Thor→Matrix SSH denied, `model-manager` is GPU-host-local). Known behavior: hard XOR with hot ComfyUI (~18 GB resident + 22 GB model > 24 GB — the model cannot load while ComfyUI is hot; the fallback makes it painless); ~10–46 s cold load after idle-unload (clients should tolerate ≥ 60 s); no daemon added (guard + keep_alive + on-demand load only; `gpu1 swap` remains the manual override); entry is model-agnostic in shape (re-pointing at a different Ollama model is a one-line change). |
+| `studio-inkling-mini` | OMLX (`macstudio:8000`, key-gated `${OMLX_API_KEY}` since the 2026-11-26 upgrade) | Backup LLM for the `matrix-main` fallback | **Swapped in 2026-11-26** from `studio-gemma4-26b` (user changed the studio model to Inkling + OMLX upgrade now requires an API key); upstream model `Inkling-2-Mini-oQ4e-mtp`, 1048576 max_model_len; capability tags **VERIFIED 2026-11-26** live — tool calling + JSON schema + **vision (VLM)** + **native reasoning** all work. Predecessor `studio-gemma4-26b` (OMLX, tags verified 2026-11-21 — tool calling + JSON schema, no vision, 262144) had superseded `studio-gemma4-4b` (LMStudio) |
 | `embeddings` | `ollama/nomic-embed-text` (`matrix:11434`) | KB path (legacy name) | 768-dim; `mode: embedding` (misclassification fixed 2026-11-19) |
 | `homelab-embedding-v1` | same nomic backend | **Memory path** (versioned alias) | Added 2026-08-26 (memory Phase 1); migration runbook in `docs/memory/embedding-migration.md` — never silently repoint v1 |
 
@@ -21,11 +32,11 @@
 
 The harness's **default model** (the daily model every surface uses when no
 override is given) is pinned by ONE env var: `HARNESS_DEFAULT_MODEL` in the
-repo `.env` (currently `matrix-coder`). Every production default-model
+repo `.env` (currently `matrix-main`). Every production default-model
 surface resolves:
 
 ```
-surface-override → HARNESS_DEFAULT_MODEL → "matrix-coder" (last resort)
+surface-override → HARNESS_DEFAULT_MODEL → "matrix-main" (last resort)
 ```
 
 Switching the daily model = change that one line + the litellm alias entry,
@@ -54,10 +65,10 @@ Deliberate exceptions (not "the default"): `MEMORY_INJECT_MODELS`
 reasoning-guard's upstream scope — which models need effort
 normalization, not a default), creative-stack writer/critic pins
 (story-studio / story-doctor), `GOLDEN_EVAL_MODEL` (eval protocol fixes
-the model by design), the fast aliases (`matrix-coder-fast`,
-`matrix-main-fast` — fast path, never the default), key-minting defaults
+the model by design), the fast aliases (`matrix-main-fast` — fast path, never the default), key-minting defaults
 (`lib/litellm-keys.sh` — the work-type default follows the knob), and the
-MCP server code defaults (compose always sets the env var in production).
+MCP server code defaults (they also honor the knob; compose sets the env var
+in production).
 
 **Standard switch checklist** (every default-model switch — the
 `switch-default-model.sh` runbook prints these; the 2026-12-21
@@ -66,41 +77,134 @@ matrix-main switch is the first use, staged in
 
 1. litellm: the new alias's entry (costs + router fallback) is LIVE on
    the proxy (`scripts/litellm-config-apply.sh` — idle window, explicit
-   ask); the old model's entry is DEPRECATED (kept for light rollback —
-   knob revert without a config rollback) or retired, and its entry is
-   archived in `litellm/model-cost-archive.md` (durable cost record).
+   ask); the old model's entry is marked DEPRECATED and, in the proposed
+   cutover, BLOCKED (hidden and direct requests return 403). Its entry is
+   archived in `litellm/model-cost-archive.md` (durable cost record). A
+   blocked alias cannot be used for a knob-only rollback; restore an
+   unblocked config first.
 2. `scripts/switch-default-model.sh <alias>` — knob + skill.yml catalog +
    drift test + live completion test (the new main path must 200 NOW).
 3. Batched recreate window (skill-runner rebuild + mcp/presenton
    recreates; litellm only if the entry landed in this window).
-4. Key scopes: memory service key (currently
-   `[matrix-coder, homelab-embedding-v1]`) moves with the default;
-   any per-key allowlists scoping the old model.
+4. Key scopes: inspect the live DB and move the memory service key to
+   `[matrix-main, homelab-embedding-v1]` (or the new alias plus the embedding
+   alias); update any per-key allowlists scoping the old model. Do not assume
+   the old DB scope was migrated by a config apply.
 5. `.env`: `GOLDEN_EVAL_MODEL=<new>` (the eval pin moves with the
    default); `HOMELAB_QWEN_VLLM_MODELS` if the new upstream rejects
    effort values.
 6. **Creative-regression challenge set version bump** (the frozen
    measurement baseline — `agents-skills/creative-regression/references/
-   challenges.json`): the critic challenges pinned to the old default
-   point at a deprecated alias after the switch; bump v1→v2 (critic
-   model → new model) + the SKILL.md stack references, then run the set
-   to land the new baseline. PART OF EVERY switch, not an afterthought.
+   challenges.json`): v2 is staged with both critic challenges on
+   `matrix-main`; run a fresh live baseline after the cutover and calibrate
+   the reasoning floor before comparing against v1. Do not silently compare
+   v2 matrix-main results with v1 matrix-coder results.
 7. pi `defaultModel` + docs (this registry, README_SIRI) + commit.
 
-No longer live: `hf-sd3` (removed 2026-11-19 — no
-consumer), `matrix-gemma4-moe` and `studio-gemma4-4b` (superseded by the
+No longer live: `hf-sd3` (removed 2026-11-19 — no consumer),
+`matrix-gemma4-moe` and `studio-gemma4-4b` (superseded by the
 `studio-gemma4-26b` OMLX upstream), `studio-gemma4-26b` (superseded by
-`studio-inkling-mini` 2026-11-26 — the gemma model is still loaded on the
-OMLX server but no longer referenced by the proxy). Deprecated (2026-12-21,
-kept for rollback, cleanup pass pending): `matrix-coder` / `matrix-coder-
-fast` (superseded by `matrix-main` / `matrix-main-fast` — nemo chonk 95B
-mxfp4 on Basalt, matrix:8000; entries still in the config, marked
-DEPRECATED; costs + windows in `litellm/model-cost-archive.md`).
+`studio-inkling-mini` 2026-11-26). Deprecated (2026-12-21):
+`matrix-coder` / `matrix-coder-fast` are superseded by `matrix-main` /
+`matrix-main-fast` (nemo chonk 95B mxfp4 on Basalt, matrix:8000). The
+live `litellm/config.yml` retains them as deprecated/unblocked aliases; the
+proposed config on the task branch (not applied) marks them `blocked: true`.
+Costs + windows are in
+`litellm/model-cost-archive.md`.
 
-**Per-key reality (2026-08-28):** the July per-key allowlist table below was
+## Rollback procedures
+
+The two procedures below are deliberately different. A config rollback does
+not change `.env`, skill manifests, key scopes, or the Matrix backend.
+
+### Normal rollback — restore the last known-good proxy config
+
+1. Use the exact backup printed by `scripts/litellm-config-apply.sh` (or the
+   newest backup only after checking its timestamp):
+   ```bash
+   scripts/litellm-config-rollback.sh <backup-file>
+   ```
+   The script derives active/blocked models from that YAML, force-recreates
+   LiteLLM, checks host/container MD5, and fails on missing, blocked, or
+   unexpected `/v1/models` entries.
+2. If the restored config contains `matrix-main` and Basalt is still serving,
+   optionally prove the upstream path:
+   ```bash
+   ROLLBACK_VERIFY_COMPLETION=1 ROLLBACK_PROBE_MODEL=matrix-main \
+     scripts/litellm-config-rollback.sh <backup-file>
+   ```
+   Do not run an upstream probe for a legacy backup until qwen38 is serving.
+3. Follow the script's `switch-default-model.sh <alias>` recommendation if
+   the current knob is absent from the restored config, then complete the
+   batched consumer recreate and key-scope steps. For a matrix-main backup,
+   the expected default remains `matrix-main`.
+
+### Full revert — legacy matrix-coder / qwen38
+
+This is required when the proposed blocked-alias config is live, or when the
+operator intentionally wants the pre-matrix-main deployment back. The latest
+apply backup is NOT automatically a full legacy revert: inspect it first.
+
+1. On Thor, list backups and select an older config with an unblocked
+   `matrix-coder` entry (and, for a true pre-cutover revert, no `matrix-main`
+   dependency):
+   ```bash
+   ls -lt litellm/backups
+   python3 - <<'PY'
+   import yaml
+   p = 'litellm/backups/<chosen-backup>'
+   c = yaml.safe_load(open(p))
+   print([(m['model_name'], (m.get('model_info') or {}).get('blocked', False))
+          for m in c['model_list']])
+   PY
+   ```
+   Restore that inspected backup:
+   ```bash
+   scripts/litellm-config-rollback.sh <chosen-backup>
+   ```
+2. On Matrix, from its homelab checkout, run the Basalt rollback (the script
+   lives on Matrix, not in this repo):
+   ```bash
+   scripts/basalt-daily-rollback.sh
+   docker update --restart unless-stopped qwen38
+   systemctl --user disable basalt-daily.service
+   ```
+   Re-comment the Matrix `# SWAP-WINDOW` media block and restore the old
+   `MEDIA_MATRIX_CODER_IN_USD/OUT_USD` rate lines. Confirm `:8000/v1/models`
+   reports `qwen38-27b` before testing Thor.
+3. On Thor, after both the unblocked config and qwen38 are live:
+   ```bash
+   scripts/switch-default-model.sh matrix-coder
+   ```
+   Then use the backed-up, idempotent `.env` upsert in
+   `docs/basalt_daily_swap_runbook.md` step 3. It sets
+   `HARNESS_DEFAULT_MODEL=matrix-coder`, `GOLDEN_EVAL_MODEL=matrix-coder`,
+   `HOMELAB_QWEN_VLLM_MODELS=matrix-coder,matrix-coder-fast`, and
+   `HOMELAB_QWEN_THINKING_OFF_MODELS=matrix-coder-fast`, then runs the drift
+   test. Do not paste bare assignments into the current shell: they would not
+   persist. Set pi `~/.pi/agent/settings.json` `defaultModel` to `matrix-coder`.
+4. Restore the pre-cutover creative-regression challenge set (v1) **and the
+   story/story-doctor critic routing** if you want a comparable legacy
+   baseline; v2's matrix-main critic results are not a valid legacy comparison.
+   Inspect `git diff -- agents-skills/creative-regression agents-skills/story-studio agents-skills/story-doctor agents-skills/creative-studio agents-skills/media-film`
+   first, then use `git restore --source=<pre-cutover-sha> --worktree --` on
+   those explicit files (the Basalt runbook lists the exact paths). Do not
+   blanket-revert unrelated edits. Recreate the skill-runner,
+   MCP/kanban/presenton consumers in the explicit batched window and update
+   the memory/public key scopes to the legacy aliases plus their embedding
+   alias.
+5. Verify `/v1/models`, a direct `matrix-coder` completion, the harness
+   `/api/chat` default, and one kanban/skill job. If the rollback script
+   reports unexpected DB-backed models, stop: reconcile them before declaring
+   the full revert complete.
+
+
+
+**Per-key reality (2026-08-28; target scope must be reconciled at cutover):** the July per-key allowlist table below was
 never implemented. Keys in LiteLLM: master (OPS), public (`llm.choukalos.com`),
 service, and the **memory service key scoped to exactly
-`[matrix-coder, homelab-embedding-v1]`** (least privilege, Phase 9; the old
+`[matrix-main, homelab-embedding-v1]`** (target least-privilege scope,
+Phase 9; inspect and update the live DB during the switch — the old
 over-broad 3-model key was deleted 2026-08-28). MCP access is **per-key via
 LiteLLM access groups** (default-deny — the 2026-08-25 `allow_all_keys`
 decision was superseded by security Phase 2, live 2026-11-15; current key

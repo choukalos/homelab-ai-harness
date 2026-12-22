@@ -17,7 +17,7 @@
 iPhone Siri ──► Shortcut ──► POST https://siri.choukalos.com/siri/api/chat
                               (X-API-Key: <your key>)
                         ──► skill-runner (AI harness)
-                              ├── chat:        local LLM (matrix-coder) + your memory
+                              ├── chat:        local LLM (matrix-main) + your memory
                               ├── siri-chat:   + family KB, web search, homelab status
                               └── media/demo:  GPU pipelines → public image/demo URLs
 ```
@@ -424,7 +424,7 @@ curl -s -X POST https://siri.choukalos.com/siri/api/chat \
   "job_id": "abc123 or null",
   "links": ["https://siri.choukalos.com/..."],
   "media": "https://siri.choukalos.com/media/files/... or null",
-  "data": { "model_alias": "matrix-coder", "intent": "siri-chat" }
+  "data": { "model_alias": "matrix-main", "intent": "siri-chat" }
 }
 ```
 

@@ -1,9 +1,15 @@
-# LiteLLM: add matrix-main (nemo chonk 95B mxfp4 on Basalt), deprecate matrix-coder/-fast
+# LiteLLM: add matrix-main (nemo chonk 95B mxfp4 on Basalt), retire matrix-coder/-fast from active use
 
 - slug: tier1-litellm-matrix-main-alias
 - date: 2026-12-21
 - tier: 1
 - status: open
+
+> **Decision selected 2026-12-22:** Chuck selected **full blocking** with
+> `model_info.blocked: true` (hidden from `/v1/models`; direct calls return
+> 403). Hide-only `discoverable: false` was not selected. The apply/rollback
+> verifiers implement these full-block semantics. The proposed config is
+> committed on the task branch but has not been applied to the live proxy.
 
 ## What
 
@@ -26,19 +32,16 @@ stages the litellm side of the switch:
    If Basalt exposes a thinking toggle (the vLLM convention was
    `extra_body.chat_template_kwargs.enable_thinking=false`), add it to the
    entry and register the alias in `HOMELAB_QWEN_THINKING_OFF_MODELS`.
-3. **DEPRECATE (kept, marked) `matrix-coder` + `matrix-coder-fast`** —
-   entries stay in the config with DEPRECATED banners (chuck 2026-12-21:
-   "keep the old names but mark deprecated; clean up later"; matrix:
-   keeping them makes rollback easier). Nothing routes to them (knob,
-   skill defaults, and fallbacks all moved). **Rollback value**: if the
-   new model misbehaves after the switch, the knob goes back to
-   `matrix-coder` (one `.env` line + recreate window) with NO litellm
-   config rollback — the entries are already live. Precondition for that
-   light rollback: vLLM serving qwen38-27b on matrix:8000 (if Basalt owns
-   8000 and vLLM is re-homed, re-point the two deprecated entries'
-   `api_base` — one line each). As written (api_base = 8000 = Basalt),
-   they 404 upstream — inert, not broken-in-use. Costs + windows archived
-   in `litellm/model-cost-archive.md` (the durable record).
+3. **DEPRECATE + BLOCK `matrix-coder` + `matrix-coder-fast` in the
+   proposed config** — the committed config keeps them as deprecated
+   aliases; the proposed config on the task branch (not applied) adds
+   `model_info.blocked: true`, so they
+   disappear from `/v1/models` and direct requests return 403. Nothing
+   routes to them (knob, skill defaults, creative pins, and fallbacks all
+   moved). A blocked alias is NOT a knob-only rollback path: a full legacy
+   revert must restore an inspected unblocked backup, re-home/start qwen38,
+   restore the legacy reasoning/key scopes, and then switch the knob.
+   Costs + windows archived in `litellm/model-cost-archive.md`.
 4. **FALLBACKS** — `matrix-main -> studio-inkling-mini` (as normal); the
    old `matrix-copywriter -> matrix-coder` leg moves to
    `matrix-copywriter -> matrix-main` (matrix-coder is deprecated and no
@@ -47,24 +50,23 @@ stages the litellm side of the switch:
 5. **GUARDRAIL SCOPE** — `.env` gains
    `HOMELAB_QWEN_VLLM_MODELS=matrix-main,matrix-main-fast` (the
    reasoning-effort normalization scope in `litellm/homelab_guardrails.py`;
-   the code default `matrix-coder,matrix-coder-fast` no longer matches the
-   live models — matrix asked for the new aliases in it). The deprecated
-   aliases stay OUT of scope (their upstream is Basalt after the switch —
-   they 404 regardless of effort); re-add only if vLLM is re-homed and the
-   aliases are revived. The drift test documents the var as an exception
-   (a scope list, not a default).
+   last-resort scope is now `matrix-main,matrix-main-fast`, and the
+   thinking-off default is `matrix-main-fast`. The legacy aliases stay OUT
+   of the normal scope; a full legacy revert must explicitly restore
+   `matrix-coder,matrix-coder-fast` and `matrix-coder-fast`. The drift test
+   documents the vars as exceptions (scope lists, not defaults).
 6. **Apply-script future-proofing** — `scripts/litellm-config-apply.sh`'s
    verify step hardcoded the 6-model set and a `matrix-coder` completion
    test; applying this config would have failed its own verify. The verify
    now DERIVES the expected model set from the config and probes a
    three-tier probe model: `APPLY_PROBE_MODEL` env > the
    `HARNESS_DEFAULT_MODEL` knob (if in the config) > first chat-mode
-   model. For this apply: `APPLY_PROBE_MODEL=matrix-main` (the knob still
-   points at the deprecated matrix-coder at apply time — without the
-   override the probe would fall back to the backup and the new Basalt
-   path would go untested). `scripts/switch-default-model.sh` gains a
-   step-4b live completion test on the new knob model (proxy -> upstream)
-   after the drift test.
+   model. For this apply: `APPLY_PROBE_MODEL=matrix-main` is required when
+   the current knob is retired/blocked, so the new Basalt path is tested.
+   The verify step also hides blocked aliases, rejects direct blocked calls
+   with 403, rejects blocked fallback edges, and fails on unexpected
+   DB-backed models. `scripts/switch-default-model.sh` refuses blocked aliases
+   and runs a live completion test after the drift test.
 7. **Costs** (see below) — the switch's "up the prices" step.
 
 ## Costs
@@ -91,8 +93,9 @@ estimates, creative-regression.
 ## Preconditions (Matrix side — NOT in this repo)
 
 - Basalt deployed on matrix, serving `nemochonk-95b-mxfp4` on **port 8000**
-  (vLLM/qwen38-27b stopped or re-homed — re-homing is preferable: it keeps
-  the light-rollback path live, see What #3). Matrix side is staged per
+  (vLLM/qwen38-27b stopped or re-homed; a full legacy revert requires
+  starting/re-homing qwen38 as described in the rollback section). Matrix
+  side is staged per
   `docs/basalt_daily_swap_runbook.md` (Basalt v0.10.0, 256K ctx, vision
   on, `basalt-daily` user unit disabled until the window; qwen38 kept as
   the manual rollback target).
@@ -128,64 +131,71 @@ estimates, creative-regression.
   **The spend/LLM dashboards work unchanged after the switch** — they
   read per-model labels from the Prometheus metrics.
 - **Tests**:
-  - `tests/test_homelab_guardrails.py` — uses matrix-coder as a test model
-    name against the guard's DEFAULT scope; model-agnostic logic, no
-    change needed (and the .env scope change doesn't affect host tests,
-    which don't source .env).
+  - `tests/test_homelab_guardrails.py` — legacy matrix-coder scopes are set
+    explicitly at test import, independent of the production matrix-main
+    defaults; the reasoning-remap tests do not claim Basalt vocabulary.
   - `tests/test_litellm_context_sync.py` — synthetic fixtures, no change.
   - `tests/test_execution_traces.py` — synthetic event payload, no change.
-  - `tests/test_default_model_drift.py` — `HOMELAB_QWEN_VLLM_MODELS`
-    (+ `_THINKING_OFF_MODELS`) added to ENV_EXCEPTIONS (scope list, not a
-    default).
+  - `tests/test_default_model_drift.py` — rewritten to require every explicit
+    skill manifest alias to match the active knob (legacy aliases only during
+    an explicit full revert), and to treat the reasoning scope variables as
+    documented exceptions rather than defaults.
   - `evals/fixtures/f03.json` — FROZEN golden fixture; still honest (the
     deprecated matrix-coder alias remains in the config), no change.
-  - `evals/golden.py` — `GOLDEN_EVAL_MODEL` default stays the literal
-    last-resort; the pin moves via env at switch time (Eval below).
+  - `evals/golden.py` — last-resort default is now `matrix-main`; eval runs
+    still require an explicit fixed `--model`/`GOLDEN_EVAL_MODEL` for a
+    before/after comparison (Eval below).
 - **`lib/litellm-keys.sh`** — FIXED a latent consolidation bug:
   `pipeline_model="${KANBAN_MODEL:-matrix-coder}"` resolved to the literal
   after KANBAN_MODEL left .env (minted keys would have been scoped to the
-  deprecated model). Now knob-driven:
-  `coding) models="${HARNESS_DEFAULT_MODEL:-matrix-coder}"` and
-  `pipeline_model="${KANBAN_MODEL:-${HARNESS_DEFAULT_MODEL:-matrix-coder}}"`.
+  deprecated model). Now knob-driven with a matrix-main last resort:
+  `coding) models="${HARNESS_DEFAULT_MODEL:-matrix-main}"` and
+  `pipeline_model="${KANBAN_MODEL:-${HARNESS_DEFAULT_MODEL:-matrix-main}}"`.
   Help/output text updated (the stale "matrix-gemma4-moe" list is gone).
 - **`agents-skills/creative-regression/references/challenges.json`** —
-  FROZEN challenge set (measurement baseline): 2 critic challenges pinned
-  to `matrix-coder`. After the switch those 404 upstream (deprecated
-  alias). **Action at switch time: version-bump the set (v2) with the
-  critic model → matrix-main** — deliberate, since the set is the
-  baseline; not done now.
+  staged as **v2** with both critic challenges on `matrix-main` (prompts and
+  deterministic checks unchanged). This is a deliberate measurement-baseline
+  bump; a fresh live baseline and reasoning-floor calibration are required
+  after cutover, and v1 results remain archived for comparison history.
 
 ## Rollout
 
 1. Matrix side lands (preconditions above) + probe checklist recorded.
 2. `APPLY_PROBE_MODEL=matrix-main scripts/litellm-config-apply.sh` in an
    idle window (explicit ask; severs active proxy sessions). The apply
-   verifies: health, md5 host==container, all 8 config models in
-   `/v1/models` (5 live + 2 deprecated + embeddings), a matrix-main
-   completion 200 (the Basalt path), 6-image guardrail 400.
+   verifies: health, md5 host==container, six active models in `/v1/models`,
+   two blocked legacy aliases hidden and direct calls 403, no unexpected
+   DB-backed models, a matrix-main completion 200, and 6-image guardrail 400.
 3. `scripts/switch-default-model.sh matrix-main` — knob switch + skill.yml
    catalog + drift test + live completion test.
 4. Manual steps (printed by the switch script): batched recreate window
    (skill-runner rebuild + mcp/presenton recreates), **memory service key
-   scope** (currently `[matrix-coder, homelab-embedding-v1]` — must move
-   to `[matrix-main, homelab-embedding-v1]` or memory extraction 403s),
+   scope** (inspect the live DB; target `[matrix-main,
+   homelab-embedding-v1]` or memory extraction 403s),
    `~/.pi/agent/settings.json` defaultModel, alias-registry + README_SIRI
    docs, `GOLDEN_EVAL_MODEL=matrix-main` (the eval pin moves with the
-   default), creative-regression challenge-set version bump,
+   default), the staged creative-regression v2 live baseline,
    `MEMORY_INJECT_MODELS` decision (default: matrix-main STAYS OUT —
    coding surfaces keep the lean treatment matrix-coder had; add later
    deliberately).
 5. `cli/proposals.sh mark-applied tier1-litellm-matrix-main-alias` +
    archive per convention.
 
-**Rollback (two tiers)**:
-- **Light (model problems)**: `HARNESS_DEFAULT_MODEL=matrix-coder` in
-  `.env` + recreate window. Works because the deprecated entries stay in
-  the config (What #3). Requires vLLM serving qwen38-27b on matrix:8000.
-- **Heavy (config problems)**:
-  `scripts/litellm-config-rollback.sh <backup>` — the apply script's
-  snapshot; restores the 2026-12-15 config (matrix-coder live, no
-  matrix-main) + force-recreate.
+**Rollback (normal and full legacy are separate)**:
+- **Normal proxy rollback**: `scripts/litellm-config-rollback.sh <backup>`
+  using the exact snapshot printed by apply. It restores that config and
+  verifies its derived model set; follow its default-model recommendation
+  and recreate consumers if the knob is absent.
+- **Full legacy revert**: choose an inspected older, unblocked pre-cutover
+  backup (not automatically the latest), restore it with the same script,
+  run Matrix's `scripts/basalt-daily-rollback.sh`, restore qwen38 boot/media
+  settings, then run `scripts/switch-default-model.sh matrix-coder` and
+  restore `GOLDEN_EVAL_MODEL`, `HOMELAB_QWEN_VLLM_MODELS`,
+  `HOMELAB_QWEN_THINKING_OFF_MODELS`, pi `defaultModel`, key scopes, and the
+  v1 creative-regression baseline. Exact commands are in
+  `docs/basalt_daily_swap_runbook.md` and
+  `docs/thor_model_alias_registry.md`. A blocked alias cannot be selected
+  by the knob alone.
 
 Note: the `HARNESS_DEFAULT_MODEL` consolidation
 (`tier2-harness-default-model-consolidation`, accepted 2026-12-21) is the
@@ -197,8 +207,8 @@ This is a MODEL change, not a behavior-neutral refactor — the protocol is
 before/after with the model fixed per change (EVAL_PROTOCOL.md):
 
 - **Baseline (before)**: `python3 evals/golden.py run` with
-  `GOLDEN_EVAL_MODEL=matrix-coder` (the current main) — the pre-switch
-  reference.
+  `GOLDEN_EVAL_MODEL=matrix-coder` (the pre-cutover legacy main) — the
+  historical pre-switch reference.
 - **After**: the same suite with `GOLDEN_EVAL_MODEL=matrix-main` (the
   golden eval's model pin must move with the default — matrix-coder is
   deprecated after the switch; `GOLDEN_EVAL_MODEL` is the documented
@@ -211,5 +221,7 @@ before/after with the model fixed per change (EVAL_PROTOCOL.md):
 - **Negative controls**: an empty `BASALT_API_KEY` must 401 on the
   matrix-main route without affecting the other models; a bad upstream
   model id must fail at the apply's verify step (probe model), not
-  silently fall back; a call to the deprecated matrix-coder must 404
-  upstream (not silently serve the new model).
+  silently fall back; with the proposed blocked config, direct matrix-coder
+  calls must be hidden from `/v1/models` and return 403 (not silently serve
+  the new model). The committed deprecated/unblocked config's upstream 404
+  is a different state and must not be documented as the blocked behavior.

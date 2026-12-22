@@ -64,9 +64,11 @@ so the session ran on the WRONG model without anyone noticing.
 `reasoning_guard` rewrites the known-bad values before the request
 leaves the proxy: medium→high, minimal→low, off→none. Everything else
 (none/low/high/xhigh, or no reasoning_effort at all) passes through
-untouched. Scoped to the vLLM qwen38-27b deployments only
-(HOMELAB_QWEN_VLLM_MODELS, default matrix-coder,matrix-coder-fast) —
-the OMLX/Ollama backends accept other vocabularies and are left alone.
+untouched. The environment scope is a compatibility list, not proof that
+another backend speaks the Qwen/vLLM vocabulary. The staged matrix-main /
+matrix-main-fast scope requires a Basalt reasoning_effort probe before
+apply; legacy aliases can be explicitly scoped during a full rollback.
+OMLX/Ollama backends accept other vocabularies and are left alone.
 
 Invariants:
   - mcp_vision's VISION_MAX_IMAGES must stay <= HOMELAB_MAX_IMAGES_PER_REQUEST
@@ -103,7 +105,7 @@ MAX_IMAGE_PAYLOAD_BYTES: int = int(
 QWEN_VLLM_MODELS: frozenset = frozenset(
     m.strip() for m in os.environ.get(
         "HOMELAB_QWEN_VLLM_MODELS",
-        "matrix-coder,matrix-coder-fast").split(",") if m.strip())
+        "matrix-main,matrix-main-fast").split(",") if m.strip())
 # Reasoning-effort values the Qwen4 template + vLLM deserializer accept
 # (probed 2026-12-05: none/low/high/xhigh → 200; medium/minimal → 400
 # template error; "off" → 400 deserializer error). Anything the client
@@ -118,7 +120,7 @@ QWEN_EFFORT_REMAP: dict = {"medium": "high", "minimal": "low", "off": "none"}
 QWEN_THINKING_OFF_MODELS: frozenset = frozenset(
     m.strip() for m in os.environ.get(
         "HOMELAB_QWEN_THINKING_OFF_MODELS",
-        "matrix-coder-fast").split(",") if m.strip())
+        "matrix-main-fast").split(",") if m.strip())
 
 _IMAGE_PART_TYPES = frozenset({"image_url", "input_image", "image"})
 _DATA_URL_RE = re.compile(r"^data:[^;]*;base64,(.+)$", re.S)

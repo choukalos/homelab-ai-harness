@@ -46,7 +46,7 @@ MAX_RUNTIME_SECS = int(os.environ.get("DEMO_WORKFLOW_MAX_RUNTIME", "600"))
 # LiteLLM endpoint (set by skill runner or environment)
 LITELLM_BASE_URL = os.environ.get("LITELLM_BASE_URL", "http://litellm-proxy:4000")
 LITELLM_API_KEY = os.environ.get("LITELLM_API_KEY", "")
-MODEL_ALIAS = os.environ.get("DEMO_WORKFLOW_MODEL_ALIAS") or os.environ.get("HARNESS_DEFAULT_MODEL") or "matrix-coder"
+MODEL_ALIAS = os.environ.get("DEMO_WORKFLOW_MODEL_ALIAS") or os.environ.get("HARNESS_DEFAULT_MODEL") or "matrix-main"
 logger = logging.getLogger("skill.demo_workflow")
 
 # ---------------------------------------------------------------------------
@@ -164,8 +164,8 @@ def _generate_demo_html(prompt: str) -> tuple[str, str]:
 
     msg = resp.get("choices", [{}])[0].get("message", {}) or {}
     content = msg.get("content") or ""
-    # Reasoning models (e.g. matrix-coder) may return content=None and put the
-    # output in reasoning_content. Fall back to it, but only as a last resort.
+    # Reasoning models may return content=None and put the output in
+    # reasoning_content. Fall back to it, but only as a last resort.
     if not content.strip():
         content = msg.get("reasoning_content") or ""
     content = content.strip()

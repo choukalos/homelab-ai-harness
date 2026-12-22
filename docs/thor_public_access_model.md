@@ -207,6 +207,13 @@ All other host/path combinations return `404`.
 
 ## Key Strategy
 
+> **2026-12-21 cutover overlay (target, not a DB verification):** agent
+> pipeline/work-type scopes should use `matrix-main`; the memory-service
+> target is `[matrix-main, homelab-embedding-v1]`. Inspect the live LiteLLM
+> DB and update scopes during the explicit cutover window. The blocked legacy
+> aliases require a full config/qwen38 revert before being restored to any
+> key. The dated inventory below is historical.
+
 ### LiteLLM Keys (live inventory, 2026-11-28)
 
 | Key | User | Model Scope | MCP Scope | Used By |

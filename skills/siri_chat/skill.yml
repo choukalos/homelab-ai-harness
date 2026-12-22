@@ -13,8 +13,8 @@ inputs:
   - name: model
     type: string
     required: false
-    default: matrix-coder
-    description: "Model alias to use (default: matrix-coder)."
+    default: matrix-main
+    description: "Model alias to use (default: matrix-main)."
 tools:
   - mcp_search
   - mcp_knowledge

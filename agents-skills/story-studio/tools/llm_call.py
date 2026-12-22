@@ -125,8 +125,8 @@ def call(base_url, key, model, system, prompt, max_tokens, temperature):
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--model", required=True,
-                    help="LiteLLM alias (matrix-copywriter | matrix-coder | "
-                         "matrix-coder-fast)")
+                    help="LiteLLM alias (matrix-copywriter | matrix-main | "
+                         "matrix-main-fast)")
     ap.add_argument("--prompt", required=True,
                     help="prompt text or path to a prompt file")
     ap.add_argument("--system", default="",

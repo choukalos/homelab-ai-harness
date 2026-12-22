@@ -23,7 +23,7 @@ This skill is designed for:
 |---|---|---|---|---|
 | `query` | string | Yes | — | The user's question or request. |
 | `context` | string | No | — | Optional previous conversation context for continuity. |
-| `model` | string | No | `matrix-coder` | Model alias to use. |
+| `model` | string | No | `matrix-main` | Model alias to use. |
 
 ## Outputs
 
@@ -31,7 +31,7 @@ This skill is designed for:
 {
   "answer": "The response text...",
   "sources": ["search_web: query=...", "kb_search: query=..."],
-  "model_alias": "matrix-coder"
+  "model_alias": "matrix-main"
 }
 ```
 
@@ -71,7 +71,7 @@ The skill uses LiteLLM's native function calling to let the model decide which t
 
 ## Model
 
-- **Default model:** `matrix-coder`
+- **Default model:** `matrix-main`
 - **System prompt:** Optimised for concise, plain-language answers suitable for voice delivery.
 - **Temperature:** 0.3 (set by LiteLLM proxy configuration).
 
@@ -89,7 +89,7 @@ Environment variables (optional):
 |---|---|---|
 | `SIRI_CHAT_MAX_RUNTIME` | `120` | Max runtime in seconds. |
 | `SIRI_CHAT_MAX_TOOL_ROUNDS` | `3` | Max tool-calling rounds before forcing final answer. |
-| `SIRI_CHAT_MODEL_ALIAS` | `matrix-coder` | Model alias to use. |
+| `SIRI_CHAT_MODEL_ALIAS` | `matrix-main` | Model alias to use. |
 | `ARTIFACT_DIR` | `/home/chuck/data/media/siri_outputs` | Directory for log artifacts. |
 | `LITELLM_BASE_URL` | `http://localhost:4000` | LiteLLM endpoint URL. |
 | `LITELLM_API_KEY` | `""` | LiteLLM API key (if required). |
@@ -106,7 +106,7 @@ curl -X POST http://localhost:8091/skills/siri_chat \
     "params": {
       "query": "What is the status of my homelab services?",
       "context": "User asked about server health earlier",
-      "model": "matrix-coder"
+      "model": "matrix-main"
     },
     "requester": "chuck",
     "channel": "siri"
@@ -125,7 +125,7 @@ python skill.py --query "What's the weather?" --dry-run
 python skill.py --query "Status check"
 
 # With context and specific model
-python skill.py --query "Docker status" --context "User is Chuck" --model matrix-coder
+python skill.py --query "Docker status" --context "User is Chuck" --model matrix-main
 ```
 
 ## Rollback

@@ -115,7 +115,7 @@ ARTIFACT_DIR = Path(
         "/home/chuck/data/media/homelab_reports/harness_reflection",
     )
 )
-MODEL_ALIAS = os.environ.get("HARNESS_REFLECTION_MODEL_ALIAS") or os.environ.get("HARNESS_DEFAULT_MODEL") or "matrix-coder"
+MODEL_ALIAS = os.environ.get("HARNESS_REFLECTION_MODEL_ALIAS") or os.environ.get("HARNESS_DEFAULT_MODEL") or "matrix-main"
 MAX_PROPOSALS = int(os.environ.get("HARNESS_REFLECTION_MAX_PROPOSALS", "5"))
 STALE_DAYS = int(os.environ.get("HARNESS_REFLECTION_STALE_DAYS", "14"))
 MAX_MEMORIES = int(os.environ.get("HARNESS_REFLECTION_MAX_MEMORIES", "60"))

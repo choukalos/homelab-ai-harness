@@ -25,9 +25,10 @@ LiteLLM Key Management
         --models m1,m2      Comma-separated model names (default: all models)
                             Available: matrix-main, matrix-main-fast,
                                        matrix-copywriter, studio-inkling-mini,
-                                       embeddings (matrix-coder/-fast
-                                       deprecated 2026-12-21 — see
-                                       litellm/model-cost-archive.md)
+                                       embeddings
+                            Legacy rollback aliases matrix-coder/-fast are
+                            blocked in the proposed config; see
+                            litellm/model-cost-archive.md
         --budget N           Max budget in USD (default: unlimited)
         --rpm N              Max requests per minute (default: unlimited)
         --tpm N              Max tokens per minute (default: unlimited)
@@ -38,7 +39,7 @@ LiteLLM Key Management
         --max-parallel N     Max concurrent in-flight requests for this key
 
       Examples:
-        ./homelab.sh key add simba --models matrix-coder,studio-gemma4-4b --budget 100
+        ./homelab.sh key add simba --models matrix-main,studio-inkling-mini --budget 100
         ./homelab.sh key add jessica --tpm 50000
         ./homelab.sh key add dev --alias "dev-laptop"
         ./homelab.sh key add family         # unlimited, all models
@@ -53,7 +54,7 @@ LiteLLM Key Management
              "access_mcp_server_ids":[...]}  (master key; look ids up via
              GET /v1/mcp_server/registry)
         2. Mint + auto-wire in one command (name MUST start with guest-):
-             ./homelab.sh key add guest-gordon --models matrix-coder,studio-inkling-mini \
+             ./homelab.sh key add guest-gordon --models matrix-main,studio-inkling-mini \
                --budget 20 --duration 14d --groups <access-group-id>
            The guest- prefix triggers automatic .env wiring (LITELLM_KEY_
            GUEST_GORDON + MEMORY_USER_KEYS + MEMORY_GUEST_USER_IDS +
@@ -537,7 +538,7 @@ print(json.dumps(d))
   echo "  │  Settings → AI → Custom API:"
   echo "  │    URL:    ${LAN_BASE}"
   echo "  │    Key:    ${key}"
-  echo "  │    Model:  ${HARNESS_DEFAULT_MODEL:-matrix-coder}"
+  echo "  │    Model:  ${HARNESS_DEFAULT_MODEL:-matrix-main}"
   echo "  └─────────────────────────────────────────────────────┘"
   echo ""
   echo "  ┌─ Open WebUI (LAN) ─────────────────────────────────┐"
@@ -1359,8 +1360,8 @@ for s, body in services.items():
 # retired 2026-11-29, text preserved in
 # docs/org/agent-org-review-input-pack-2026-12.md §B.10): alias = slug
 # (product/analyst/strategist/marketing); model access = the work-type model
-# (coding → matrix-coder, writing → matrix-copywriter) PLUS the kanban
-# pipeline model (KANBAN_MODEL, default matrix-coder) — the kanban pipeline
+# (coding → matrix-main, writing → matrix-copywriter) PLUS the kanban
+# pipeline model (KANBAN_MODEL, default matrix-main) — the kanban pipeline
 # runs ALL sessions (task work + QA) on KANBAN_MODEL regardless of the
 # agent's work type, so a work-type key without pipeline access 403s on
 # every LLM call (empty session → QA "no parseable verdict" →
@@ -1389,7 +1390,7 @@ _key_add_agent() {
   # future switch doesn't mint keys scoped to a retired model. The
   # literal is the last-resort fallback only.
   case "${work_type}" in
-    coding)  models="${HARNESS_DEFAULT_MODEL:-matrix-coder}" ;;
+    coding)  models="${HARNESS_DEFAULT_MODEL:-matrix-main}" ;;
     writing) models="matrix-copywriter" ;;
     *) echo "❌ --work-type must be coding|writing." >&2; exit 1 ;;
   esac
@@ -1398,7 +1399,7 @@ _key_add_agent() {
   # the nested fallback resolves knob -> literal) must be accessible from
   # every agent key — the pipeline runs all sessions on it. Dedupe when
   # the work-type model IS the pipeline model.
-  pipeline_model="${KANBAN_MODEL:-${HARNESS_DEFAULT_MODEL:-matrix-coder}}"
+  pipeline_model="${KANBAN_MODEL:-${HARNESS_DEFAULT_MODEL:-matrix-main}}"
   if [[ "${models}" != "${pipeline_model}" ]]; then
     models="${models},${pipeline_model}"
   fi

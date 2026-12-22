@@ -104,7 +104,7 @@ smoke run produced the failure it names:
 - **Ending + composition QC** — black head/tail and squeezed final
   compositions pass human-instant QC and fail the deterministic gate;
   `media-film` `scripts/final_qc_check.py` is the backstop, never skip it.
-- **The critic is a different model than the writer** — matrix-coder
+- **The critic is a different model than the writer** — matrix-main
   critiques, matrix-copywriter writes (or the owner watches). The M3
   final QC "passing" a cut the owner rejected is the standing argument.
 

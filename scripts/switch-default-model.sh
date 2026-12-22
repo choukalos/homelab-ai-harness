@@ -5,7 +5,7 @@
 # is pinned by HARNESS_DEFAULT_MODEL in .env; every production default-model
 # surface (skill-runner /api/chat, kanban pipeline, presenton, per-skill
 # defaults, memory extraction, mcp vision/mysql) resolves
-#   surface-override -> HARNESS_DEFAULT_MODEL -> "matrix-coder"
+#   surface-override -> HARNESS_DEFAULT_MODEL -> "matrix-main"
 # This script is the sanctioned switch path:
 #
 #   1. Validate the new alias is served by the LIVE proxy (GET /v1/models)
@@ -33,10 +33,12 @@
 
 set -euo pipefail
 
-REPO="/home/chuck/homelab"
+REPO="${HOMELAB_REPO:-/home/chuck/homelab}"
 ENV_FILE="$REPO/.env"
 LIVE_CONFIG="$REPO/litellm/config.yml"
 DRIFT_TEST="$REPO/tests/test_default_model_drift.py"
+
+cd "$REPO"
 
 log() { printf '[%s] %s\n' "$(date -u +%H:%M:%SZ)" "$*"; }
 die() { log "FAIL: $*"; exit 1; }
@@ -74,9 +76,19 @@ served="$(curl -fsS -H "Authorization: Bearer ${LITELLM_KEY_INTERNAL}" \
 if ! grep -qx "$new" <<<"$served"; then
   die "alias '$new' is NOT served by the live proxy (served: $(tr '\n' ' ' <<<"$served")). If it is staged in litellm/config.proposed.yml, apply it FIRST: scripts/litellm-config-apply.sh — then re-run this script."
 fi
-grep -qE "^[[:space:]]*- model_name: ${new}[[:space:]]*$" "$LIVE_CONFIG" \
-  || die "alias '$new' is served but not in $LIVE_CONFIG model_list — the config and the proxy disagree; investigate before switching"
-log "alias '$new' is live (proxy + config agree)"
+python3 - "$LIVE_CONFIG" "$new" <<'PY' \
+  || die "alias '$new' is not an active model in $LIVE_CONFIG — the config and the proxy disagree, or the alias is blocked; investigate before switching"
+import sys
+import yaml
+
+path, alias = sys.argv[1:]
+with open(path) as f:
+    cfg = yaml.safe_load(f)
+entries = [m for m in (cfg.get("model_list") or []) if m.get("model_name") == alias]
+assert len(entries) == 1, f"expected one config entry for {alias}, found {len(entries)}"
+assert (entries[0].get("model_info") or {}).get("blocked") is not True, f"alias {alias} is blocked"
+PY
+log "alias '$new' is live and unblocked (proxy + config agree)"
 
 # --- 2. back up .env + rewrite the knob ------------------------------------
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"
@@ -141,37 +153,43 @@ cat <<MANUAL
         (scripts/litellm-config-apply.sh — snapshot + pre-validate +
         atomic swap + force-recreate)
  2. Key scopes (LiteLLM DB, not in the repo):
-      - memory service key (currently scoped [matrix-coder,
-        homelab-embedding-v1]) — widen if memory extraction moves to the
-        new model (homelab.sh key / POST /key/update)
-      - any per-key model allowlists that scope the old model only
+      - memory service key — set its chat scope to $new plus
+        homelab-embedding-v1 when memory extraction moves to the new model
+        (homelab.sh key / POST /key/update); inspect the current DB scope
+        rather than assuming the old alias is still allowed
+      - any per-key model allowlists that scope the old model only. If the
+        old alias is blocked, a knob-only rollback is not available: restore
+        an unblocked config first (scripts/litellm-config-rollback.sh)
  3. .env pins + scopes (repo, gitignored — edit, then re-run the drift
     test):
-      - GOLDEN_EVAL_MODEL=$new — the eval pin moves with the default; the
-        old model may be deprecated, and golden.py's literal default is
-        last-resort only (EVAL_PROTOCOL: before/after, model fixed)
+      - GOLDEN_EVAL_MODEL=$new — the eval pin moves with the default;
+        golden.py's literal default is last-resort only (EVAL_PROTOCOL:
+        before/after, model fixed)
       - HOMELAB_QWEN_VLLM_MODELS — if the new upstream rejects
         reasoning_effort values (the 2026-12-05 Qwen-vLLM incident class):
         the new alias(es) go in the scope (2026-12-21: pre-set to
         matrix-main,matrix-main-fast for the Basalt switch)
  4. Creative-regression challenge set (frozen measurement baseline —
     PART OF EVERY default-model switch, not an afterthought):
-      the critic challenges pinned to the OLD default model (currently
-      matrix-coder) point at a deprecated alias after the switch:
+      the critic challenges pinned to the OLD default model ($current) point
+      at a deprecated or blocked alias after the switch:
       agents-skills/creative-regression/references/challenges.json —
-      critic "model" lines -> $new, version v1->v2, note updated — plus
-      the SKILL.md stack references. The baseline diff is EXPECTED to
-      shift (new model) — that's the point of the bump; run the set once
-      after the window to land the new baseline.
+      critic "model" lines -> $new, version bump, note updated — plus the
+      SKILL.md stack references. The original matrix-main cutover is already
+      staged as v2/matrix-main; for a later switch, bump again and run a
+      fresh baseline. The baseline diff is EXPECTED to shift (new model);
+      do not compare it silently with the prior model's baseline.
  5. pi client (this host, out of repo):
       ~/.pi/agent/settings.json  ->  "defaultModel": "$new"
       (models-store.json auto-discovers the new alias from the proxy)
  6. Docs:
       - docs/thor_model_alias_registry.md: new alias row + default-model
-        section
+        and rollback sections
       - README_SIRI.md default-model lines
-      - litellm/model-cost-archive.md: the old model's entry (deprecated
-        or retired — the durable cost record; costs frozen at retirement)
+      - litellm/model-cost-archive.md: the old model's entry (deprecated,
+        blocked, or retired — the durable cost record; costs frozen at
+        retirement). A blocked alias requires config restoration for a
+        legacy knob rollback; do not document a knob-only revert for it.
  7. Commit the repo changes (skill.py/compose/.env are local; skill.yml +
    this script's edits are git-tracked) — do NOT commit unless asked.
  8. Verify live after the window: /api/chat default = $new; a skill job

@@ -7,7 +7,12 @@
 > This doc is the design baseline; the "Current state" notes reflect the
 > live system.
 
-**Current state (2026-12-06)**
+**Current state (2026-12-06; cutover overlay 2026-12-21)**
+- Model references below are historical. Current runtime defaults use
+  `matrix-main` through `HARNESS_DEFAULT_MODEL`; MCP standalone fallbacks do
+  too. The proposed config on the task branch (committed but not applied)
+  blocks the legacy matrix-coder aliases; see
+  `docs/thor_model_alias_registry.md` before operating or rolling back.
 - 17 servers live: `mcp_search` (3), `mcp_crawl` (1), `mcp_knowledge` (16),
   `mcp_filesystem_readonly` (3), `mcp_filesystem` (5), `mcp_homelab_status` (4),
   `mcp_media` (43), `mcp_mysql` (11), `mcp_vision` (5), `mcp_skills` (3),

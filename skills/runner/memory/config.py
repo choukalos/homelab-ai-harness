@@ -6,7 +6,8 @@ without the live services running.
 
 The dedicated service credential (MEMORY_LITELLM_KEY) is a model-restricted
 LiteLLM key (user_id=memory-service) that can only reach
-matrix-coder / matrix-gemma4-moe / homelab-embedding-v1 — least privilege.
+matrix-main / homelab-embedding-v1 — least privilege; legacy aliases are
+only explicit rollback scopes.
 """
 from __future__ import annotations
 
@@ -58,7 +59,7 @@ class MemoryConfig:
     # LiteLLM (the ONLY LLM + embedding gateway — no direct backend access).
     litellm_base_url: str = "http://litellm-proxy:4000/v1"
     litellm_api_key: str = ""  # dedicated, model-restricted key
-    extraction_model: str = "matrix-coder"
+    extraction_model: str = "matrix-main"
     embed_model: str = "homelab-embedding-v1"
 
     # Qdrant vector store.
@@ -238,7 +239,7 @@ def load_config() -> MemoryConfig:
         extraction_model=(
             os.environ.get("MEMORY_EXTRACTION_MODEL")
             or os.environ.get("HARNESS_DEFAULT_MODEL")
-            or "matrix-coder"
+            or "matrix-main"
         ),
         extraction_max_tokens=_env_int("MEMORY_EXTRACTION_MAX_TOKENS", 4000),
         qdrant_url=os.environ.get("MEMORY_QDRANT_URL", "http://qdrant:6333"),

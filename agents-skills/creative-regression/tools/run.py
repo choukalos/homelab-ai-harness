@@ -2,7 +2,7 @@
 """Creative regression runner (studio plan P5).
 
 Runs the fixed challenge set (references/challenges.json) against the
-creative stack — matrix-copywriter (writer), matrix-coder (critic), and
+creative stack — matrix-copywriter (writer), matrix-main (critic), and
 the media pipeline (Qwen-Image-2.1, ACE-Step) — and records a
 machine-checkable result: per-challenge deterministic checks, wall-time,
 tokens, cost. A run is a MEASUREMENT, not a vibe: results land in
@@ -26,7 +26,7 @@ Sources (read/write as noted):
     (default http://192.168.4.55:8189; override MEDIA_PIPELINE_URL)
 
 Reasoning-model note:
-  matrix-copywriter (gemma4:31b) and matrix-coder (qwen3 27b) are
+  matrix-copywriter (gemma4:31b) and matrix-main (nemo chonk 95B) are
   REASONING models — their reasoning tokens count against max_tokens. A
   budget below the reasoning length returns EMPTY content (the text lands
   in the reasoning field). The runner enforces MODEL_MAX_TOKEN_FLOORS so
@@ -65,11 +65,11 @@ TERMINAL = ('done', 'error', 'timeout', 'killed')
 # completed with content at 4000 (152 s / 18 s, queue idle); w04 then
 # exhausted 4000 on reasoning alone (150-word scene, gemma4:31b), so the
 # copywriter floor is 8000 — story-studio's llm_call.py proven default
-# for full-chapter writing. matrix-coder (qwen3 27b) reasons far less
-# (c01: 249 reasoning tokens); 4000 covers it with margin.
+# for full-chapter writing. matrix-main is the new critic alias; its
+# reasoning budget must be calibrated against a fresh v2 baseline.
 MODEL_MAX_TOKEN_FLOORS = {
     'matrix-copywriter': 8000,
-    'matrix-coder': 4000,
+    'matrix-main': 4000,
 }
 CHECK_TYPES = {
     'word_count_range', 'line_count_range', 'contains_all',
@@ -173,8 +173,9 @@ def model_rates():
     """{model: (input_rate, output_rate)} from the proxy catalog.
 
     Rates live under each entry's nested 'model_info' dict (verified
-    2026-11-29: matrix-copywriter 1e-07/1e-07, matrix-coder
-    7.5e-07/4.5e-06 $/token). A model with no configured rates is absent
+    2026-11-29: matrix-copywriter 1e-07/1e-07, legacy matrix-coder
+    7.5e-07/4.5e-06 $/token; matrix-main is 3e-06/1.5e-05 $/token).
+    A model with no configured rates is absent
     from the map — its cost is recorded null (shown as '—'), never $0.00.
     Failure to fetch (proxy down) degrades to {} — the run proceeds,
     costs unknown.

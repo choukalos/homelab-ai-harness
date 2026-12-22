@@ -1,6 +1,6 @@
 ---
 name: creative-regression
-description: Creative regression testing for the creative studio — run the fixed challenge set (writing, critic, visual, music) against the creative stack (matrix-copywriter, matrix-coder, Qwen-Image-2.1, ACE-Step) and record a machine-checkable measurement (deterministic checks, wall-time, tokens, cost) diffed against the previous run. Use when a model changes or is reloaded, a studio skill is revised, the media pipeline is upgraded, before/after any creative-stack change, or when asked to measure/verify creative output quality or "run the creative regression / baseline".
+description: Creative regression testing for the creative studio — run the fixed challenge set (writing, critic, visual, music) against the creative stack (matrix-copywriter, matrix-main, Qwen-Image-2.1, ACE-Step) and record a machine-checkable measurement (deterministic checks, wall-time, tokens, cost) diffed against the previous run. Use when a model changes or is reloaded, a studio skill is revised, the media pipeline is upgraded, before/after any creative-stack change, or when asked to measure/verify creative output quality or "run the creative regression / baseline".
 ---
 
 # Creative Regression (studio plan P5)
@@ -12,7 +12,7 @@ changes are diffed, not remembered.
 ## When to run
 
 - **Before/after any creative-stack change**: model swap or reload
-  (matrix-copywriter / matrix-coder), pipeline upgrade (Qwen-Image-2.1,
+  (matrix-copywriter / matrix-main), pipeline upgrade (Qwen-Image-2.1,
   ACE-Step), studio-skill revision (story-studio, comic-book, art-director,
   album-production, song-create), prompt-template change.
 - **After a smoke run or incident** — capture the post-state as the new
@@ -77,19 +77,21 @@ python3 agents-skills/creative-regression/tools/run.py --tag post-reload --only 
 
 ## The challenge set (references/challenges.json)
 
-v1 = 16 challenges: 8 writing (matrix-copywriter — scene construction,
+v2 = 16 challenges: 8 writing (matrix-copywriter — scene construction,
 dialogue subtext, foreshadowing, continuity-clean, style transfer, structure,
-hook, machine-checkable scene spec), 2 critic (matrix-coder — specific
+hook, machine-checkable scene spec), 2 critic (matrix-main — specific
 critique of planted flaws, continuity report on planted contradictions),
 4 visual (Qwen-Image-2.1 — spec portrait, gritty-90s style block, character
-sheet + consistency pair), 2 music (ACE-Step — fixed 30 s briefs).
+sheet + consistency pair), 2 music (ACE-Step — fixed 30 s briefs). v2 changes
+only the two critic aliases from the v1 legacy matrix-coder set; a fresh
+live baseline is required before comparing quality or cost.
 
 **Rules:**
 
 - Prompts + params are FIXED — they are the measurement baseline. Do not
   edit an existing challenge without bumping `version` and noting it in the
   run's tag. New capability → new id (w09, v05, …).
-- v1 checks are **deterministic only** (word/line counts, presence/absence,
+- v2 checks are **deterministic only** (word/line counts, presence/absence,
   JSON shape, job success). Quality judgement (is the scene good? does the
   character look consistent?) is the optional run-time pass: vision QC on
   the GPU outputs (`media_pull` + the art-director three-way QC), reader
@@ -114,23 +116,24 @@ sheet + consistency pair), 2 music (ACE-Step — fixed 30 s briefs).
 - The LiteLLM call uses `LITELLM_KEY_INTERNAL` (internal-service key —
   access to all aliases; same pattern as story-studio's `llm_call.py`).
 - **Reasoning-model token floors** — `matrix-copywriter` (gemma4:31b) and
-  `matrix-coder` (qwen3 27b) are reasoning models: reasoning tokens count
+  `matrix-main` (nemo chonk 95B) are reasoning models: reasoning tokens count
   against `max_tokens`, so a budget below the reasoning length returns
   EMPTY content (the text lands in the reasoning field). The runner
   enforces `MODEL_MAX_TOKEN_FLOORS` (matrix-copywriter 8000 — story-
   studio's proven default, w04 exhausted 4000 on reasoning alone;
-  matrix-coder 4000 — qwen3 reasons far less, c01 used 249 tokens):
+  matrix-main 4000 is a provisional v2 floor and must be calibrated from
+  the first fresh baseline):
   a challenge's `max_tokens` is a CONTENT target, the effective budget =
   max(set, floor). If a challenge still comes back empty it is recorded
   `error` with a budget-exhaustion diagnostic (raise the floor), not a
   cascade of trivial check fails.
 - **Cost basis** — LLM cost is computed from the proxy `/model_info`
-  catalog rates (matrix-copywriter $0.10/M in+out; matrix-coder $0.75/M
-  in, $4.5/M out). A model with no configured rate shows **—** (null),
+  catalog rates (matrix-copywriter $0.10/M in+out; matrix-main $3/M in,
+  $15/M out). A model with no configured rate shows **—** (null),
   never $0.00 — unknown is not free. If the proxy is unreachable the run
   proceeds with all-LLM costs null (`meta.cost_basis` says so).
 - GPU poll budget is per-challenge (`timeout_s`: 900 s images, 1800 s music
-  in v1) — a job that outlives the budget is recorded
+  in v2) — a job that outlives the budget is recorded
   `timeout-runner-budget` (the job itself keeps running; check the ledger).
 - A partial run (crash) leaves a `<ts>-<tag>.json.partial` file — the
   completed challenges are in it; the run is not resumable (re-run with a

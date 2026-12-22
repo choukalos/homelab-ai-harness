@@ -13,7 +13,7 @@
 #
 # Usage:
 #   probe-image-limit.sh [model] [--n N] [--provider P]
-#     model     model id (default: $PI_MODEL, else matrix-coder)
+#     model     model id (default: $PI_MODEL, else matrix-main)
 #     --n N     images to send in the probe (default 12 — pick above the
 #               expected limit so the error reveals the exact cap)
 #     --provider provider key in models.json (default: $PI_PROVIDER, else litellm)
@@ -36,7 +36,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 PROVIDER="${PROVIDER:-litellm}"
-MODEL="${MODEL:-matrix-coder}"
+MODEL="${MODEL:-matrix-main}"
 
 # Endpoint + key: prefer $HOME/.pi/agent/models.json (providers.<P>:
 # baseUrl/apiKey); fall back to $HOME/.pi/agent/auth.json (the key pi itself

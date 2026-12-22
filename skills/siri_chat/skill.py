@@ -50,7 +50,7 @@ ARTIFACT_DIR = Path(
 )
 MAX_RUNTIME_SECS = int(os.environ.get("SIRI_CHAT_MAX_RUNTIME", "120"))
 MAX_TOOL_ROUNDS = int(os.environ.get("SIRI_CHAT_MAX_TOOL_ROUNDS", "3"))
-MODEL_ALIAS = os.environ.get("SIRI_CHAT_MODEL_ALIAS") or os.environ.get("HARNESS_DEFAULT_MODEL") or "matrix-coder"
+MODEL_ALIAS = os.environ.get("SIRI_CHAT_MODEL_ALIAS") or os.environ.get("HARNESS_DEFAULT_MODEL") or "matrix-main"
 logger = logging.getLogger("skill.siri_chat")
 
 # ---------------------------------------------------------------------------
@@ -529,7 +529,7 @@ def run(
         params: Skill parameters.
             - query (str, required): The user's question or request.
             - context (str, optional): Previous conversation context.
-            - model (str, optional): Model alias (default: matrix-coder).
+            - model (str, optional): Model alias (default: matrix-main).
         job: The runner Job object for logging.
         litellm_client: Sync wrapper around LiteLLMClient (chat_completion,
                         mcp_call available).
@@ -713,7 +713,7 @@ def main():
     """Standalone test entrypoint.
 
     Usage:
-        python skill.py --query "What's the weather?" [--context "..."] [--model matrix-coder]
+        python skill.py --query "What's the weather?" [--context "..."] [--model matrix-main]
         python skill.py --query "Status check" --dry-run
     """
     import argparse

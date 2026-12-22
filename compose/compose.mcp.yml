@@ -20,13 +20,13 @@ services:
       # cannot cover on-the-fly kb_* collections (proven: Qdrant 403 on
       # collection create). The `kb_` prefix gate in code is the boundary.
       - KB_API_KEY=${KB_API_KEY}
-      # LiteLLM for embeddings (768-dim nomic) + vision fallback (matrix-coder).
+      # LiteLLM for embeddings (768-dim nomic) + vision fallback (matrix-main).
       # Phase 8: internal-service key (not the master — master is admin-only).
       - LITELLM_API_BASE=http://litellm-proxy:4000
       - LITELLM_API_KEY=${LITELLM_KEY_INTERNAL}
       - EMBED_MODEL=embeddings
       # Single-knob default (tier2-harness-default-model-consolidation).
-      - VISION_MODEL=${HARNESS_DEFAULT_MODEL:-matrix-coder}
+      - VISION_MODEL=${HARNESS_DEFAULT_MODEL:-matrix-main}
       # Source-path allowlist for kb_ingest_file (container paths).
       - KB_ALLOWED_ROOTS=/data/media,/workspace,/data/ai-kb/raw
       # Writable backup target for kb_backup (host: /home/chuck/data/backups/kb).
@@ -113,7 +113,7 @@ services:
       # Phase 8: internal-service key (not the master — master is admin-only).
       - LITELLM_API_BASE=http://litellm-proxy:4000
       - LITELLM_API_KEY=${LITELLM_KEY_INTERNAL}
-      - LITELLM_MODEL=${HARNESS_DEFAULT_MODEL:-matrix-coder}
+      - LITELLM_MODEL=${HARNESS_DEFAULT_MODEL:-matrix-main}
       - CSV_OUTPUT_DIR=/home/chuck/data/media/csv
       # Allow analytical full-table scans for the business_analyst skill.
       # Other safety guards remain: MAX_ROWS_EXAMINED, MAX_JOIN_TABLES,
@@ -261,7 +261,7 @@ services:
       # Phase 8: internal-service key (not the master — master is admin-only).
       - LITELLM_API_BASE=http://litellm-proxy:4000
       - LITELLM_API_KEY=${LITELLM_KEY_INTERNAL}
-      - VISION_MODEL=${HARNESS_DEFAULT_MODEL:-matrix-coder}
+      - VISION_MODEL=${HARNESS_DEFAULT_MODEL:-matrix-main}
       # Artifacts: NON-public (no Caddy route). rw vision dir nested in the
       # ro workspace mount; sources read from media/ + ai-kb/raw/ (ro).
       # Ephemeral scratch — lives in the workspace zone (NOT data/).
@@ -399,7 +399,7 @@ services:
       # per-category slots: media serialized, non-media parallel,
       # standing-agent cards (owner in KANBAN_AGENT_SLUGS) count against the
       # agent slot regardless of work kind).
-      - MODEL=${KANBAN_MODEL:-${HARNESS_DEFAULT_MODEL:-matrix-coder}}
+      - MODEL=${KANBAN_MODEL:-${HARNESS_DEFAULT_MODEL:-matrix-main}}
       - MEDIA_CONCURRENT_TASKS=${KANBAN_MEDIA_CONCURRENT_TASKS:-1}
       - NON_MEDIA_CONCURRENT_TASKS=${KANBAN_NON_MEDIA_CONCURRENT_TASKS:-2}
       - AGENT_CONCURRENT_TASKS=${KANBAN_AGENT_CONCURRENT_TASKS:-1}

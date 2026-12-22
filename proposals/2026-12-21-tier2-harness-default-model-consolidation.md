@@ -5,6 +5,16 @@
 - tier: 2
 - status: accepted
 
+> **Implementation follow-up (2026-12-21, staged; not applied):** the
+> matrix-main cutover follow-up changes the final last-resort literal from
+> `matrix-coder` to `matrix-main` across the wired code, Compose, MCP
+> standalone fallbacks, memory scripts, key minting, and golden-eval default.
+> MCP code defaults now honor `HARNESS_DEFAULT_MODEL` too, and the drift guard
+> covers them. The original design/audit below records the pre-switch state;
+> use `docs/thor_model_alias_registry.md` for the current rollback procedures.
+> In particular, the proposed blocked legacy aliases require an unblocked
+> config restore before a matrix-coder knob revert.
+
 ## What
 
 Today "the default model" (`matrix-coder`) is pinned in ~15 places across 4
@@ -139,8 +149,10 @@ batched recreate window** — now and in the far future.
   line replacements (the switch script does the only future edit).
 - **Rollback**: git revert of the code/compose changes + restore the six
   `.env` lines + recreate (or simply defer — the changes are inert until
-  the recreate window). The litellm config is untouched by this proposal,
-  so the litellm rollback path is unchanged.
+  the recreate window). The litellm config is untouched by this proposal.
+  For the matrix-main follow-up, use the normal config rollback or the full
+  legacy procedure in `docs/basalt_daily_swap_runbook.md`; a blocked alias
+  is not a knob-only rollback target.
 
 ## Eval
 

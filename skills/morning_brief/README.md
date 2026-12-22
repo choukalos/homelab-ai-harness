@@ -49,7 +49,7 @@ defaults — each topic becomes its own unfiltered area.
    card. Dropped candidates stay eligible for the next run. If the crawler
    is down (zero fetches succeeded) everything is kept with snippet
    fallback. Truncate to `max_stories`.
-7. **Synthesize** — LLM (via LiteLLM, `matrix-coder`) writes one section per
+7. **Synthesize** — LLM (via LiteLLM, `matrix-main`) writes one section per
    story: `## headline`, `**Source:** [Publisher](url)`, 1–2 paragraph
    summary, `**Key data points:**` bullets (concrete facts only). The LLM
    uses the publisher name provided per story and never writes "unknown"

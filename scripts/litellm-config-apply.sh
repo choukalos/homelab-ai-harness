@@ -24,13 +24,13 @@
 #                  crash the proxy and a plain restart does not re-init
 #                  cleanly against the DB — a force recreate (fresh
 #                  container) is required.
-#   6. Wait+verify — health endpoint (up to 150 s), /v1/models carries the
-#                  config models (expected set DERIVED from the config —
-#                  2026-12-21: the hardcoded model list died with the
-#                  matrix-coder retirement), a text-only completion 200s on
-#                  the probe model (APPLY_PROBE_MODEL > the
-#                  HARNESS_DEFAULT_MODEL knob > first chat-mode model), and
-#                  a 6-image request is rejected with a 400 (guardrail
+#   6. Wait+verify — health endpoint (up to 150 s), /v1/models carries active
+#                  config models and omits blocked ones (expected sets DERIVED
+#                  from the config), blocked aliases reject requests with 403,
+#                  no fallback edge references a blocked alias, a text-only
+#                  completion 200s on the probe model (APPLY_PROBE_MODEL > the
+#                  HARNESS_DEFAULT_MODEL knob > first active chat-mode model),
+#                  and a 6-image request is rejected with a 400 (guardrail
 #                  live).
 #   7. Verdict   — on ANY failure: print the exact rollback command and
 #                  exit non-zero. NO auto-rollback — chuck runs the
@@ -41,18 +41,16 @@
 #   scripts/litellm-config-apply.sh /path/to/cfg   # explicit proposed config
 #   APPLY_PROBE_MODEL=<alias> scripts/litellm-config-apply.sh
 #       probe <alias> (if it's in the config) in the post-apply completion
-#       test instead of the knob model. Needed when the apply RETIRES the
-#       current knob model — 2026-12-21: APPLY_PROBE_MODEL=matrix-main
-#       (the knob still points at the retired matrix-coder at apply time,
-#       so without this the probe would fall back to the backup model and
-#       the new main path — Basalt key auth, model id — would go untested).
+#       test instead of the knob model. Needed when the apply RETIRES or
+#       blocks the current knob model: without this the probe would fall
+#       back to another model and the new upstream path would go untested.
 #
 # Run only when no long in-flight job depends on the proxy (media jobs,
 # kanban workers) — the restart severs active sessions.
 
 set -euo pipefail
 
-REPO="/home/chuck/homelab"
+REPO="${HOMELAB_REPO:-/home/chuck/homelab}"
 LIVE="$REPO/litellm/config.yml"
 PROPOSED="${1:-$REPO/litellm/config.proposed.yml}"
 BACKUP_DIR="$REPO/litellm/backups"
@@ -89,13 +87,58 @@ BACKUP="$BACKUP_DIR/config.yml.${TS}.bak"
 cp "$LIVE" "$BACKUP"
 log "snapshot: live config -> $BACKUP"
 
+# Once the atomic swap has happened, every failure must point the operator at
+# the exact restore command. Pre-swap validation failures need no rollback.
+SWAPPED=0
+apply_exit() {
+  rc=$?
+  if [ "$rc" -ne 0 ] && [ "$SWAPPED" -eq 1 ]; then
+    log "FAIL: apply failed after swap — ROLLBACK NOW: scripts/litellm-config-rollback.sh $BACKUP"
+  fi
+}
+trap apply_exit EXIT
+
 # --- 3. Pre-validate the proposed config -------------------------------------
 log "validate: YAML parse..."
 python3 - "$PROPOSED" <<'EOF'
 import sys, yaml
 cfg = yaml.safe_load(open(sys.argv[1]))
-assert isinstance(cfg.get("model_list"), list) and cfg["model_list"], "model_list missing/empty"
-print(f"  ok: {len(cfg['model_list'])} models, {len(cfg.get('mcp_servers', {}))} mcp servers")
+models = cfg.get("model_list")
+assert isinstance(models, list) and models, "model_list missing/empty"
+blocked = {m["model_name"] for m in models
+           if (m.get("model_info") or {}).get("blocked") is True}
+
+def as_list(value):
+    if value is None:
+        return []
+    return value if isinstance(value, list) else [value]
+
+def target_name(value):
+    if isinstance(value, str):
+        return value
+    if isinstance(value, dict):
+        return value.get("model")
+    return None
+
+# Blocked aliases are not valid fallback sources or targets. Check both the
+# router-level graph and the legacy per-entry idiom before taking the proxy down.
+edges = []
+for key in ("fallbacks", "context_window_fallbacks", "content_policy_fallbacks"):
+    for entry in as_list((cfg.get("router_settings") or {}).get(key)):
+        if not isinstance(entry, dict):
+            continue
+        for source, targets in entry.items():
+            edges.extend((source, target_name(target)) for target in as_list(targets))
+for model in models:
+    source = model.get("model_name")
+    params = model.get("litellm_params") or {}
+    edges.extend((source, target_name(target))
+                 for target in as_list(params.get("fallbacks")))
+bad = [(source, target) for source, target in edges
+       if source in blocked or target in blocked]
+assert not bad, f"blocked model fallback edges: {bad}"
+print(f"  ok: {len(models)} models ({len(blocked)} blocked), "
+      f"{len(cfg.get('mcp_servers', {}))} mcp servers; no blocked fallback edges")
 EOF
 # The verify step (6) parses /app/config.yaml in-container — PyYAML must be
 # importable there (it is: litellm depends on it). Check now, not after the
@@ -187,6 +230,7 @@ TMP="$(mktemp "$LIVE.tmp.XXXXXX")"
 cp "$PROPOSED" "$TMP"
 chmod 644 "$TMP"   # mktemp defaults to 600; keep the live config's perms
 mv "$TMP" "$LIVE"   # same-directory rename: atomic
+SWAPPED=1
 log "swap: $PROPOSED -> $LIVE (atomic)"
 
 # --- 5. Force recreate (NOT a plain restart — see header) ----------------------
@@ -232,37 +276,56 @@ def post(path, body):
     except urllib.error.HTTPError as e:
         return e.code, e.read().decode()
 
-# (a) all config models present in /v1/models — expected set DERIVED from
-# the config (2026-12-21: the hardcoded list died with the matrix-coder
-# retirement; a future model switch must not require editing this script).
+# (a) active config models present and blocked models hidden in /v1/models.
+# Expected sets are DERIVED from the config; blocked aliases remain in the
+# file for rollback but must not be advertised as active models.
 import yaml
 cfg = yaml.safe_load(open("/app/config.yaml"))
-expected = {m["model_name"] for m in cfg["model_list"]}
+all_models = {m["model_name"] for m in cfg["model_list"]}
+blocked = {m["model_name"] for m in cfg["model_list"]
+           if (m.get("model_info") or {}).get("blocked") is True}
+expected = all_models - blocked
 req = urllib.request.Request(base + "/v1/models",
                              headers={"Authorization": f"Bearer {key}"})
 with urllib.request.urlopen(req, timeout=30) as r:
     models = {m["id"] for m in json.load(r)["data"]}
 missing = expected - models
-assert not missing, f"models missing from /v1/models: {missing}"
-print(f"  ok: all {len(expected)} config models present")
+unexpected = models - expected
+assert not missing, f"active models missing from /v1/models: {missing}"
+assert not (blocked & models), f"blocked models still listed: {blocked & models}"
+assert not unexpected, (
+    f"unexpected models after apply: {unexpected}; inspect DB-backed "
+    "model reconciliation before declaring the apply complete")
+print(f"  ok: {len(expected)} active models present; {len(blocked)} blocked models hidden; no unexpected models")
 
 # (b) text-only completion succeeds (proxy -> upstream path intact) —
 # probe model: APPLY_PROBE_MODEL (if in the config) > the knob
 # (HARNESS_DEFAULT_MODEL, if in the config) > first chat-mode model.
 chat_models = [m["model_name"] for m in cfg["model_list"]
-               if (m.get("model_info") or {}).get("mode", "chat") == "chat"]
+               if (m.get("model_info") or {}).get("mode", "chat") == "chat"
+               and m["model_name"] not in blocked]
 probe = os.environ.get("APPLY_PROBE_MODEL", "")
-if probe not in expected:
+if probe:
+    assert probe in expected, f"probe model is not active: {probe}"
+else:
     probe = os.environ.get("HARNESS_DEFAULT_MODEL", "")
-if probe not in expected:
-    probe = chat_models[0] if chat_models else sorted(expected)[0]
+    if probe not in expected:
+        probe = chat_models[0] if chat_models else sorted(expected)[0]
 status, body = post("/chat/completions", {
     "model": probe, "max_tokens": 5,
     "messages": [{"role": "user", "content": "ping"}]})
 assert status == 200, f"text completion failed on {probe}: {status} {body[:200]}"
 print(f"  ok: {probe} text completion 200")
 
-# (c) 6-image request rejected by the guardrail (400 + actionable message)
+# (c) blocked aliases must not serve requests, even when called directly.
+for model in sorted(blocked):
+    status, body = post("/chat/completions", {
+        "model": model, "max_tokens": 1,
+        "messages": [{"role": "user", "content": "ping"}]})
+    assert status == 403, f"blocked model {model} returned {status}: {body[:200]}"
+print(f"  ok: {len(blocked)} blocked aliases rejected with 403")
+
+# (d) 6-image request rejected by the guardrail (400 + actionable message)
 png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
 parts = [{"type": "image_url", "image_url": {"url": f"data:image/png;base64,{png}"}}
          for _ in range(6)]
@@ -277,5 +340,7 @@ EOF
 log "verify: all checks passed"
 
 # --- 7. Verdict ------------------------------------------------------------------
+SWAPPED=0
+trap - EXIT
 log "SUCCESS: proposed config is live."
 log "  rollback (if needed): scripts/litellm-config-rollback.sh $BACKUP"

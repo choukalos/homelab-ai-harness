@@ -73,7 +73,7 @@ POST /api/chat         (public: /siri/api/chat)
 |---|---|---|---|---|
 | `text` | `string` | ✅ | — | The voice prompt / question |
 | `intent` | `string` | ❌ | auto-detected | Force an intent override (see table below) |
-| `model` | `string` | ❌ | `$HARNESS_DEFAULT_MODEL` (currently `matrix-coder`; override point `SKILL_RUNNER_DEFAULT_MODEL`) | LiteLLM model alias override |
+| `model` | `string` | ❌ | `$HARNESS_DEFAULT_MODEL` (currently `matrix-main`; override point `SKILL_RUNNER_DEFAULT_MODEL`) | LiteLLM model alias override |
 | `memory` | `dict` | ❌ | `null` | `{"enabled": false}` disables memory retrieval/writeback for this request |
 
 **Response body** (JSON):
@@ -85,7 +85,7 @@ POST /api/chat         (public: /siri/api/chat)
   "job_id": "abc123def456 or null",
   "links": ["https://...", "https://..."],
   "media": "https://siri.choukalos.com/media/files/... or null",
-  "data": { "model_alias": "matrix-coder", "intent": "chat", "...": "..." }
+  "data": { "model_alias": "matrix-main", "intent": "chat", "...": "..." }
 }
 ```
 
@@ -230,7 +230,7 @@ curl -s -X POST https://siri.choukalos.com/siri/api/chat \
         GPU host (matrix:8188 ComfyUI, media pipeline) · Mac Studio (LM Studio)
 ```
 
-- **Models:** `matrix-coder` (vLLM on matrix, default), `studio-inkling-mini`
+- **Models:** `matrix-main` (Basalt on matrix, default), `studio-inkling-mini`
   (OMLX on Mac Studio, key-gated since 2026-11-26), `embeddings` / `homelab-embedding-v1` (nomic).
   Default chat model: single knob `HARNESS_DEFAULT_MODEL` (`.env`,
   tier2-harness-default-model-consolidation 2026-12-21); override points
@@ -249,7 +249,7 @@ curl -s -X POST https://siri.choukalos.com/siri/api/chat \
 | **401 Unauthorized** (Caddy) | `X-API-Key` missing or not in the Caddy allowlist (`caddy/Caddyfile`, `@siri` handler). New family members need the key added there + to `SKILL_RUNNER_API_KEY` |
 | **403 Invalid API key** (runner) | Key passes Caddy but isn't in `SKILL_RUNNER_API_KEY` (compose.skill-runner.yml) — recreate the container |
 | **400 Invalid model name** | `model` override (or `SKILL_RUNNER_DEFAULT_MODEL`) doesn't match a name in `litellm/config.yml` — check `GET /v1/models` on the proxy |
-| **Memory 401s in skill-runner logs** | `MEMORY_LITELLM_KEY` in `.env` is stale — regenerate via `POST /key/generate` (models: matrix-coder, homelab-embedding-v1, embeddings), update `.env`, restart skill-runner |
+| **Memory 401s in skill-runner logs** | `MEMORY_LITELLM_KEY` in `.env` is stale — regenerate via `POST /key/generate` (models: matrix-main, homelab-embedding-v1, embeddings), update `.env`, restart skill-runner |
 | **Siri says "couldn't complete"** | Shortcut timeout — long intents (deep research, demos) return a `job_id` immediately; poll instead of waiting |
 | **Image never appears** | Check the GPU media pipeline (matrix host) and that `media` in the response is a public URL |
 | **Job stuck `running`** | `docker logs skill-runner | tail -50`; check the skill's MCP deps (mcp_knowledge, mcp_media, …) are up |
@@ -258,6 +258,9 @@ curl -s -X POST https://siri.choukalos.com/siri/api/chat \
 
 ## Change Log
 
+- **2026-12-22:** Cutover overlay: the current default is `matrix-main`
+  through `HARNESS_DEFAULT_MODEL` (with `SKILL_RUNNER_DEFAULT_MODEL` as the
+  explicit override). The 2026-08-30 entry below is historical.
 - **2026-08-30:** Rewritten to match the running harness. Route is
   `/siri/api/chat` (not `/siri/chat`); runner port is 8091 (not 8090);
   request/response schemas updated (`job_id`, `links: [str]`, `media: str`);

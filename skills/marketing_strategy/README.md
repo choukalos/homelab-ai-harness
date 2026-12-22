@@ -17,7 +17,7 @@ product brief ──► [Phase 1] Market research (mcp_search.search_web)
                         │  - market size / TAM-SAM-SOM
                         │  - trends / buyer personas
                         ▼
-                  [Phase 2] LLM synthesis (matrix-coder via LiteLLM)
+                  [Phase 2] LLM synthesis (matrix-main via LiteLLM)
                         │  Executive summary, market overview,
                         │  competitive landscape, personas,
                         │  value prop, pricing, channels,
@@ -86,7 +86,7 @@ python3 skills/marketing_strategy/skill.py \
 
 | Env var                          | Default                                 |
 |----------------------------------|-----------------------------------------|
-| `MARKETING_STRATEGY_MODEL_ALIAS` | `matrix-coder`                          |
+| `MARKETING_STRATEGY_MODEL_ALIAS` | `matrix-main`                           |
 | `MARKETING_STRATEGY_MAX_RUNTIME` | `300` (seconds)                         |
 | `MARKETING_STRATEGY_ARTIFACT_DIR`| `/home/chuck/data/media/gtm_strategies` |
 | `LITELLM_BASE_URL`               | `http://localhost:4000`                 |

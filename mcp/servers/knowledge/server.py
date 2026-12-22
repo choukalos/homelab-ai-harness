@@ -21,7 +21,7 @@ Design (kb-todo.md §3):
   Re-ingest is an idempotent upsert; deletes are exact.
 - Embeddings via LiteLLM `embeddings` alias (nomic, 768-dim), batched.
 - Vision (page-render fallback + standalone images) via LiteLLM
-  `matrix-coder` (≤5 images/call, thinking OFF).
+  `matrix-main` (≤5 images/call; use matrix-main-fast for thinking OFF).
 
 Transport: SSE 0.0.0.0:8000 (path /sse; ai-net only, no published ports).
 """
@@ -72,7 +72,8 @@ LITELLM_API_BASE: str = os.environ.get(
     "LITELLM_API_BASE", "http://litellm-proxy:4000").rstrip("/")
 LITELLM_API_KEY: str = os.environ.get("LITELLM_API_KEY", "")
 EMBED_MODEL: str = os.environ.get("EMBED_MODEL", "embeddings")
-VISION_MODEL: str = os.environ.get("VISION_MODEL", "matrix-coder")
+VISION_MODEL: str = (os.environ.get("VISION_MODEL")
+                     or os.environ.get("HARNESS_DEFAULT_MODEL") or "matrix-main")
 EMBED_DIM: int = int(os.environ.get("EMBED_DIM", "768"))
 EMBED_BATCH: int = int(os.environ.get("KB_EMBED_BATCH", "32"))
 VISION_TIMEOUT: float = float(os.environ.get("VISION_TIMEOUT", "300"))

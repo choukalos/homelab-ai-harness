@@ -34,12 +34,14 @@ ARTIFACT_DIR = Path(
     os.environ.get("ARTIFACT_DIR", "/home/chuck/data/media/siri_outputs")
 )
 MAX_RUNTIME_SECS = int(os.environ.get("SIRI_ASK_MAX_RUNTIME", "30"))
-# 2026-09-21: default raised 500 -> 2048. The default model (matrix-coder /
-# Qwen3.8-27B) is a reasoning model: with 500 it exhausts the budget on
-# internal reasoning and returns content=null, which crashed the skill at
-# len(response). Siri asks are short; 2048 leaves headroom for reasoning.
+# 2026-09-21: default raised 500 -> 2048. The legacy matrix-coder /
+# Qwen3.8-27B reasoning model exhausted that budget on internal reasoning
+# and returned content=null, which crashed the skill at len(response).
+# 2026-12-22: the model now comes from HARNESS_DEFAULT_MODEL (normally
+# matrix-main); revalidate the reasoning budget for the active alias. Siri
+# asks are short; 2048 remains the starting headroom, not a measured v2 floor.
 MAX_OUTPUT_TOKENS = int(os.environ.get("SIRI_ASK_MAX_TOKENS", "2048"))
-MODEL_ALIAS = os.environ.get("SIRI_ASK_MODEL_ALIAS") or os.environ.get("HARNESS_DEFAULT_MODEL") or "matrix-coder"
+MODEL_ALIAS = os.environ.get("SIRI_ASK_MODEL_ALIAS") or os.environ.get("HARNESS_DEFAULT_MODEL") or "matrix-main"
 # LiteLLM endpoint (set by skill runner or environment)
 LITELLM_BASE_URL = os.environ.get("LITELLM_BASE_URL", "http://localhost:4000")
 LITELLM_API_KEY = os.environ.get("LITELLM_API_KEY", "")

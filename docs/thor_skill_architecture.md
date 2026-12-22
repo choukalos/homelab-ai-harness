@@ -5,7 +5,11 @@
 > Status: **Implemented and evolved** — skill runner is in production. The July
 > inventory below is historical; current state is marked inline.
 
-**Current state (2026-08-31)**
+**Current state (2026-08-31; cutover overlay 2026-12-21)**
+- The current default is `matrix-main` through `HARNESS_DEFAULT_MODEL`; the
+  old `matrix-coder` references in this historical inventory are not current
+  defaults. See `docs/thor_model_alias_registry.md` for the staged blocked
+  aliases and rollback procedures.
 - **15 skills** live (the July 9-skill inventory has grown; `local/*` model
   aliases were never implemented — skills use live aliases, primarily
   `matrix-coder`; the stale `local/qwen-coder` references broke 7 skills and

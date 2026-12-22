@@ -1,7 +1,7 @@
 # mcp_vision
 
-MCP server for **image and video analysis** using the `matrix-coder` vision
-model (Qwen3.6-27B via vLLM) through LiteLLM. Ported from the owner's
+MCP server for **image and video analysis** using the configured vision
+model (`matrix-main` by default, NemoChonk 95B via Basalt) through LiteLLM. Ported from the owner's
 `video-analyze` pi skill (`/home/chuck/data/ai-kb/raw/video-analyze/`) — the
 skill's per-subagent session-budget pattern is replaced by **server-side
 batching**: ≤5 images per fresh LLM call, unlimited calls, no session budget.
@@ -47,7 +47,7 @@ source (path/URL/YouTube)
   → ffprobe (duration, native fps, dims)
   → ffmpeg extract (scene select / fps filter; 640px lanczos; audio dropped)
   → batches of ≤5 frames (base64 data-URLs)
-  → per-batch vision call (matrix-coder, thinking OFF, 3 retries)
+  → per-batch vision call (configured model, thinking OFF, 3 retries)
   → text-only consolidation → report.md
 ```
 
@@ -75,7 +75,7 @@ They are ephemeral — clean up via `vision_cleanup` (LLM) or
 |-----|---------|---------|
 | `LITELLM_API_BASE` | `http://litellm-proxy:4000` | LiteLLM REST |
 | `LITELLM_API_KEY` | — | master key (container) |
-| `VISION_MODEL` | `matrix-coder` | alias as-is (REST takes no provider prefix) |
+| `VISION_MODEL` | `matrix-main` (or `HARNESS_DEFAULT_MODEL`) | alias as-is (REST takes no provider prefix) |
 | `VISION_MAX_IMAGES` | `5` | images per LLM call (probed 2026-08-27) |
 | `VISION_OUTPUT_ROOT` | `/workspace/vision` | artifact root |
 | `VISION_ALLOWED_ROOTS` | `/data/media,/workspace,/data/ai-kb/raw` | local-path allowlist |

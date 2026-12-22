@@ -1,7 +1,7 @@
 [project]
 name = "mcp-vision"
 version = "0.1.0"
-description = "MCP server for image/video analysis (matrix-coder vision via LiteLLM + ffmpeg)"
+description = "MCP server for image/video analysis (configurable LiteLLM vision model + ffmpeg)"
 requires-python = ">=3.12"
 license = {text = "MIT"}
 

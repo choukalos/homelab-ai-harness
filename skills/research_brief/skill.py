@@ -48,7 +48,7 @@ MAX_RUNTIME_SECS = int(os.environ.get("RESEARCH_BRIEF_MAX_RUNTIME", "120"))
 # LiteLLM endpoint (set by skill runner or environment)
 LITELLM_BASE_URL = os.environ.get("LITELLM_BASE_URL", "http://localhost:4000")
 LITELLM_API_KEY = os.environ.get("LITELLM_API_KEY", "")
-MODEL_ALIAS = os.environ.get("RESEARCH_BRIEF_MODEL_ALIAS") or os.environ.get("HARNESS_DEFAULT_MODEL") or "matrix-coder"
+MODEL_ALIAS = os.environ.get("RESEARCH_BRIEF_MODEL_ALIAS") or os.environ.get("HARNESS_DEFAULT_MODEL") or "matrix-main"
 # SearXNG endpoint (fallback when MCP is unavailable)
 SEARXNG_URL = os.environ.get("SEARXNG_URL", "http://searxng:8080")
 SEARXNG_TIMEOUT = float(os.environ.get("SEARXNG_TIMEOUT", "10"))

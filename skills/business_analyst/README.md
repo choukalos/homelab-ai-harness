@@ -31,7 +31,7 @@ question ──► [1] Resolve database (mcp_mysql.list_databases)
                 │     fallback: mcp_mysql.run_query (retry the SQL)
                 │     fallback: mcp_mysql.explain_sql
                 ▼
-              [4] LLM insight synthesis (matrix-coder via LiteLLM)
+              [4] LLM insight synthesis (matrix-main via LiteLLM)
                 │     Key insights, interpretation, follow-ups,
                 │     Grafana suggestions
                 ▼
@@ -98,7 +98,7 @@ python3 skills/business_analyst/skill.py \
 
 | Env var                          | Default                             |
 |----------------------------------|-------------------------------------|
-| `BUSINESS_ANALYST_MODEL_ALIAS`   | `matrix-coder`                      |
+| `BUSINESS_ANALYST_MODEL_ALIAS`   | `matrix-main`                       |
 | `BUSINESS_ANALYST_MAX_RUNTIME`   | `300` (seconds)                     |
 | `BUSINESS_ANALYST_ARTIFACT_DIR`  | `/home/chuck/data/media/analyses`   |
 | `LITELLM_BASE_URL`               | `http://localhost:4000`             |

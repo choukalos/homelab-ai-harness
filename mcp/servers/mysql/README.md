@@ -53,7 +53,7 @@ The NL-to-SQL prompt is built from `_build_schema_context()`, which gathers:
 | `MYSQL_DATABASE` | _(none)_ | Default database |
 | `LITELLM_API_BASE` | `http://litellm-proxy:4000` | LiteLLM API base URL |
 | `LITELLM_API_KEY` | `${LITELLM_API_KEY}` | LiteLLM API key |
-| `LITELLM_MODEL` | `matrix-coder` | LiteLLM model for NL-to-SQL (Qwen3.6-27B via vLLM on Matrix) |
+| `LITELLM_MODEL` | `matrix-main` (or `HARNESS_DEFAULT_MODEL`) | LiteLLM model for NL-to-SQL (NemoChonk 95B via Basalt on Matrix) |
 | `LITELLM_MAX_TOKENS` | `2000` | Max completion tokens for NL-to-SQL |
 | `LITELLM_DISABLE_THINKING` | `true` | Pass `chat_template_kwargs: {enable_thinking: false}` — Qwen3 thinking models otherwise burn the token budget on reasoning and return empty content. Set `false` for models whose chat template rejects the kwarg |
 | `SCHEMA_HINTS_PATH` | `/app/schema_hints.json` | Path to the curated hints file |
@@ -102,7 +102,7 @@ mcp_mysql:
     - MYSQL_PASSWORD=${AI_DB_PASS}
     - LITELLM_API_BASE=http://litellm-proxy:4000
     - LITELLM_API_KEY=${LITELLM_API_KEY}
-    - LITELLM_MODEL=matrix-coder
+    - LITELLM_MODEL=matrix-main
     - CSV_OUTPUT_DIR=/home/chuck/data/media/csv
   volumes:
     - /home/chuck/data/media/csv:/home/chuck/data/media/csv

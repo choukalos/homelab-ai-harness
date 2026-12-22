@@ -13,7 +13,7 @@ Markdown report:
      project's kanban tasks.
   3. Key context — per-LiteLLM-key totals (/spend/keys) + 24h delta
      (Phase 6 spend-watch state), so the direct writer/critic calls
-     (matrix-copywriter / matrix-coder invoked from task containers,
+     (matrix-copywriter / matrix-main invoked from task containers,
      which are NOT in the kanban usage table) are visible against the
      key that carries them.
 

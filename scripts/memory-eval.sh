@@ -80,7 +80,7 @@ mkdir -p "$ARTIFACT_HOST" 2>/dev/null || \
 # --- [0.5/3] optional prewarm (see header: --prewarm) ----------------------
 if [[ $PREWARM -eq 1 ]]; then
   # Model to warm: --extraction-model from the eval args, else the env
-  # default the container gets, else matrix-coder.
+  # default the container gets, else matrix-main.
   PREWARM_MODEL=""
   for ((i = 0; i < ${#EVAL_ARGS[@]}; i++)); do
     case "${EVAL_ARGS[$i]}" in
@@ -88,7 +88,7 @@ if [[ $PREWARM -eq 1 ]]; then
       --extraction-model=*) PREWARM_MODEL="${EVAL_ARGS[$i]#*=}" ;;
     esac
   done
-  PREWARM_MODEL="${PREWARM_MODEL:-${MEMORY_EXTRACTION_MODEL:-${HARNESS_DEFAULT_MODEL:-matrix-coder}}}"
+  PREWARM_MODEL="${PREWARM_MODEL:-${MEMORY_EXTRACTION_MODEL:-${HARNESS_DEFAULT_MODEL:-matrix-main}}}"
   # Host-side URL: the proxy publishes on ${THOR_IP}:4000 (NOT loopback,
   # NOT the container-internal litellm-proxy DNS name).
   PREWARM_URL="${MEMORY_EVAL_PREWARM_URL:-http://${THOR_IP:-192.168.4.54}:4000/v1/chat/completions}"
@@ -128,7 +128,7 @@ docker run -d --name "$CONTAINER" --network "$NETWORK" \
   -e MEMORY_WRITEBACK_ENABLED=true \
   -e MEMORY_LITELLM_BASE_URL="${MEMORY_LITELLM_BASE_URL:-http://litellm-proxy:4000/v1}" \
   -e MEMORY_LITELLM_KEY="$MEMORY_LITELLM_KEY" \
-  -e MEMORY_EXTRACTION_MODEL="${MEMORY_EXTRACTION_MODEL:-matrix-coder}" \
+  -e MEMORY_EXTRACTION_MODEL="${MEMORY_EXTRACTION_MODEL:-matrix-main}" \
   -e MEMORY_EMBED_MODEL="${MEMORY_EMBED_MODEL:-homelab-embedding-v1}" \
   -e MEMORY_QDRANT_URL="${MEMORY_QDRANT_URL:-http://qdrant:6333}" \
   -e MEMORY_QDRANT_API_KEY="${MEMORY_QDRANT_JWT:-}" \

@@ -23,7 +23,7 @@ One JSON object:
   window, when the watch state exists), and `limit_usd`. A key near its limit
   with a long job ahead = a problem *before* it happens.
 - **`kanban_7d`** — the agent org's actual burn: `byOwner` (which agent is
-  spending) and `byModel` (which model — `matrix-coder` is the pipeline
+  spending) and `byModel` (which model — `matrix-main` is the pipeline
   default; `matrix-copywriter` is the strategist/marketing work-type model).
 
 Read it the way a human would:

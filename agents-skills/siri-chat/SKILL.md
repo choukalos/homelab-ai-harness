@@ -23,7 +23,7 @@ The call blocks until the skill completes (up to its `max_runtime`, ~120s). If i
 |-------|------|----------|---------|-------------|
 | query | string | yes | — | The user's question or request. |
 | context | string | no | — | Optional previous conversation context for continuity. |
-| model | string | no | matrix-coder | Model alias to use (default: matrix-coder). |
+| model | string | no | matrix-main | Model alias to use (default: matrix-main). |
 
 ## Example
 

@@ -1,6 +1,6 @@
 ---
 name: story-studio
-description: "Run the staged story-development pipeline — premise portfolio, concept selection, blueprint, world/character bibles, plot outline, scene architecture, draft, independent critique, revision, continuity QA, production handoff — on the NAS creative project store, with a deterministic validator (scene specs, canon, per-character knowledge ledger, open threads) and model-routed writing (matrix-copywriter writes, matrix-coder critiques; the writer never judges its own work). Use when asked to create, write, or develop a story, novel, short story, screenplay, or any narrative that will be adapted into film, comics, music, blog content, presentations, or games. Not for: analyzing an existing book (digest-book), TTRPG sessions (ttrpg), or a one-paragraph creative request (just write it)."
+description: "Run the staged story-development pipeline — premise portfolio, concept selection, blueprint, world/character bibles, plot outline, scene architecture, draft, independent critique, revision, continuity QA, production handoff — on the NAS creative project store, with a deterministic validator (scene specs, canon, per-character knowledge ledger, open threads) and model-routed writing (matrix-copywriter writes, matrix-main critiques; the writer never judges its own work). Use when asked to create, write, or develop a story, novel, short story, screenplay, or any narrative that will be adapted into film, comics, music, blog content, presentations, or games. Not for: analyzing an existing book (digest-book), TTRPG sessions (ttrpg), or a one-paragraph creative request (just write it)."
 ---
 
 # story-studio — staged narrative production
@@ -18,7 +18,7 @@ deterministic validators — no new infra.
    that produces generic AI fiction. Every stage consumes the previous
    stage's artifact.
 2. **Writer ≠ critic.** Drafts go to `matrix-copywriter` (gemma4:31b).
-   Critique goes to `matrix-coder` (qwen3 27b) with a different prompt.
+   Critique goes to `matrix-main` (nemo chonk 95B) with a different prompt.
    A model attached to its own draft can't see the flaws.
 3. **The machine checks what the machine can check.** `validate_story.py`
    enforces scene-spec structure, canon referential integrity, the
@@ -50,7 +50,7 @@ polish of a finished manuscript (`story-doctor` for the critique pass).
 | S5 | Master plot outline | `outline.md` — beginning/middle/end, major reversals, subplots, foreshadowing→payoff map | — | copywriter |
 | S6 | Scene architecture | `scenes/index.json` + `scenes/<id>.json` (format: `references/scene-spec.md`) | **G3 THE GATE** — user approves outline + scene specs | copywriter + `validate_story.py scenes` |
 | S7 | Draft | `drafts/ch<N>.md` — per scene/chapter, canon-aware | — | copywriter |
-| S8 | Independent critique | `critiques/ch<N>.md` — editorial report (the `story-doctor` workflow) | — | **critic only** (matrix-coder) |
+| S8 | Independent critique | `critiques/ch<N>.md` — editorial report (the `story-doctor` workflow) | — | **critic only** (matrix-main) |
 | S9 | Revision | `drafts/ch<N>.md` (v2) — prioritized fixes, preserve strong material | — | copywriter (given the report) |
 | S10 | Continuity QA | `critiques/continuity-report.md` | **G4** validator clean + critic continuity pass clean | `validate_story.py all` + critic |
 | S11 | Production handoff | `handoffs/<medium>.md` — per target medium (templates: `references/handoffs.md`) | **G5** user picks the medium(s) | agent |
@@ -99,9 +99,9 @@ python3 agents-skills/story-studio/tools/llm_call.py \
 ```
 
 - **Writer** (S1, S3, S4, S5, S6, S7, S9): `matrix-copywriter`.
-- **Critic** (S2 scoring, S8, S10): `matrix-coder` — never the model that
+- **Critic** (S2 scoring, S8, S10): `matrix-main` — never the model that
   wrote the piece.
-- **Extraction/tagging** (bible maintenance, metadata): `matrix-coder-fast`.
+- **Extraction/tagging** (bible maintenance, metadata): `matrix-main-fast`.
 - **Scheduling (XOR):** `matrix-copywriter` shares matrix GPU 1 with the
   media pipeline — check the queue (`media_queue_status`) before heavy
   writing; if it's busy, run the stage **degraded in time-boxed chunks**

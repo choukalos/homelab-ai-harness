@@ -7,44 +7,46 @@ no budget cap) — they drive spend tracking, Grafana dashboards, kanban
 cost estimates, and creative-regression measurements, so the history must
 be auditable.
 
-Convention: when a model alias is retired from `litellm/config.yml`, its
-full entry is appended here BEFORE the retirement lands. The live config
-never carries retired entries.
+Convention: when a model alias leaves the active set, its full pre-retirement
+entry is appended here BEFORE the change lands. A blocked alias may remain in
+`config.proposed.yml` solely as rollback material with
+`model_info.blocked: true`; it is not an active/live model. The archived YAML
+below records the pre-block entry and does not imply that the alias is still
+selectable.
 
 ---
 
 ## 2026-12-21 — matrix-coder + matrix-coder-fast (qwen38-27b, vLLM matrix:8000)
 
-**Deprecated** at the matrix-main switch (proposals/2026-12-21-tier1-litellm-
-matrix-main-alias.md) — entries KEPT in the config, marked DEPRECATED (chuck
-2026-12-21: "keep the old names but mark deprecated; clean up later").
-Superseded by **matrix-main** / **matrix-main-fast** (nemo chonk 95B mxfp4 on
-Basalt, matrix:8000). Reason: the new main model is larger (95B vs 27B dense)
-and the 27B's port-8000 slot is taken by Basalt. After the switch the
-aliases' api_base points at Basalt, so they 404 upstream (qwen38-27b not
-found) until vLLM is re-homed — inert, not broken-in-use (nothing routes to
-them: knob, skill defaults, and fallbacks all moved). The `qwen38-27b`
-weights remain on the matrix host; the aliases can be revived (re-home vLLM
-+ re-point api_base) if a cheap/fast tier is wanted again.
+**Deprecated in the committed config; blocked in the uncommitted proposed
+config** (proposals/2026-12-21-tier1-litellm-matrix-main-alias.md). The
+committed config kept the entries as deprecated aliases per chuck 2026-12-21
+("keep the old names but mark deprecated; clean up later"). The proposed
+config adds `model_info.blocked: true`, hiding them from `/v1/models` and
+rejecting direct calls with 403. Superseded by **matrix-main** /
+**matrix-main-fast** (nemo chonk 95B mxfp4 on Basalt, matrix:8000). The new
+main model is larger (95B vs 27B dense), and Basalt takes the port-8000 slot.
+The legacy aliases' api_base still points at Basalt, so they cannot serve
+qwen38-27b until vLLM is re-homed. The weights remain on the matrix host;
+revival requires an unblocked config plus the appropriate upstream re-home.
 
-**Rollback value (matrix, 2026-12-21)**: keeping the entries makes the
-switch reversible at the KNOB level, not just the config level. If the new
-model misbehaves after the switch, rollback is `HARNESS_DEFAULT_MODEL=
-matrix-coder` + a recreate window — NO litellm config rollback needed,
-because the matrix-coder entries are already live in the config. Precondition:
-vLLM must be serving qwen38-27b on matrix:8000 (if Basalt owns 8000 and
-vLLM is re-homed, re-point the two deprecated entries' api_base — one line
-each — so the light rollback works while Basalt stays up). The heavy
-rollback (config backup restore + force-recreate via
-`scripts/litellm-config-rollback.sh`) remains the fallback for config-level
-problems.
+**Rollback semantics (2026-12-21 follow-up)**: in the committed
+deprecated/unblocked config, a knob revert to matrix-coder is possible only
+after qwen38-27b is serving and the legacy reasoning scopes/key allowlists
+are restored. In the proposed blocked config that shortcut is invalid: use
+`scripts/litellm-config-rollback.sh <chosen-unblocked-backup>` first, then run
+`scripts/switch-default-model.sh matrix-coder` after Matrix qwen38 is live.
+The normal latest-backup proxy rollback and the full pre-matrix-main revert
+are documented separately in `docs/basalt_daily_swap_runbook.md` and
+`docs/thor_model_alias_registry.md`; do not confuse them.
 
-**Cleanup pass (later)**: remove both entries from the config, drop the
-deprecated-scope note in `.env` (`HOMELAB_QWEN_VLLM_MODELS`), bump the
-creative-regression challenge set (critic model matrix-coder → matrix-main),
-and remove the DEPRECATED banners.
+**Cleanup pass (later, after the rollback window)**: remove both entries from
+the config, drop the deprecated-scope note in `.env`
+(`HOMELAB_QWEN_VLLM_MODELS`), and remove the DEPRECATED/BLOCKED banners. The
+creative-regression challenge set is already staged as v2 with critic model
+matrix-main; a fresh live baseline is still required.
 
-### matrix-coder (deprecated entry, as staged 2026-12-21)
+### matrix-coder (pre-block deprecated entry, archived 2026-12-21)
 
 ```yaml
 - model_name: matrix-coder
@@ -79,7 +81,7 @@ number). This was the harness default model
 (`HARNESS_DEFAULT_MODEL` knob) from 2026-12-21 (consolidation) until the
 matrix-main switch.
 
-### matrix-coder-fast (deprecated entry, as staged 2026-12-21)
+### matrix-coder-fast (pre-block deprecated entry, archived 2026-12-21)
 
 ```yaml
 - model_name: matrix-coder-fast
@@ -119,7 +121,7 @@ scopes only if a thinking-off alias returns.
 
 | Model | in $/M | out $/M | note |
 |---|---|---|---|
-| matrix-coder / -fast (27B, deprecated) | 0.75 | 4.50 | original main; set "like an opus model" at a fraction (chuck, 2026-12-21) |
+| matrix-coder / -fast (27B, legacy; blocked in proposed config) | 0.75 | 4.50 | original main; set "like an opus model" at a fraction (chuck, 2026-12-21) |
 | **matrix-main (95B mxfp4)** | **3.00** | **15.00** | Sonnet-4 public frontier anchor; 4x the 27B |
 | **matrix-main-fast (95B mxfp4, thinking off)** | **3.00** | **15.00** | same backend + cost as matrix-main |
 | matrix-copywriter (gemma4:31b) | 0.10 | 0.10 | unchanged |

@@ -1,13 +1,13 @@
 ---
 name: story-doctor
-description: "Critique and improve stories — the independent editorial pass of the story-studio pipeline. Runs three review types (analytical/structural, creative, and reader simulation with 3-5 distinct reader personas) on a story project's bibles, outline, scene specs, and drafts, scores against the narrative quality scorecard, and produces an editorial report with prioritized fixes (blocker/major/minor), a revision plan, and alternative beats for weak sections. Use when asked to critique, edit, or improve a story or draft, check why a story feels flat or predictable, or run the S8/S10 critique stages of story-studio. The critic is always a different model than the writer (matrix-coder critiques matrix-copywriter drafts) — never self-critique."
+description: "Critique and improve stories — the independent editorial pass of the story-studio pipeline. Runs three review types (analytical/structural, creative, and reader simulation with 3-5 distinct reader personas) on a story project's bibles, outline, scene specs, and drafts, scores against the narrative quality scorecard, and produces an editorial report with prioritized fixes (blocker/major/minor), a revision plan, and alternative beats for weak sections. Use when asked to critique, edit, or improve a story or draft, check why a story feels flat or predictable, or run the S8/S10 critique stages of story-studio. The critic is always a different model than the writer (matrix-main critiques matrix-copywriter drafts) — never self-critique."
 ---
 
 # story-doctor — independent narrative critique
 
 The story's quality control. The core rule from the narrative insight
 docs: **a model that has just written something is too attached to its
-own choices.** This skill runs critique on `matrix-coder` (qwen3 27b) —
+own choices.** This skill runs critique on `matrix-main` (nemo chonk 95B) —
 never on the model that wrote the piece — and combines three review
 types so structural, creative, and reader-experience problems each get
 their own pass.
@@ -83,7 +83,7 @@ contract*, not just the prose.
 ## The prompts
 
 Use `agents-skills/story-studio/tools/llm_call.py` with `--model
-matrix-coder` (or `matrix-coder-fast` for the analytical pass if the
+matrix-main` (or `matrix-main-fast` for the analytical pass if the
 material is long — the creative pass and reader simulation always get
 the full model). System prompts (from
 `story-studio/references/model-routing.md`):
@@ -105,7 +105,7 @@ the full model). System prompts (from
 
 ## Rules
 
-- **Never self-critique.** If the draft was written by `matrix-coder`
+- **Never self-critique.** If the draft was written by `matrix-main`
   (e.g. the writer fell back during a GPU-busy window — noted in the
   artifact header), the critique runs on `matrix-copywriter` instead.
   The critic is always the *other* model.

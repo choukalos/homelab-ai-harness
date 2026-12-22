@@ -71,9 +71,10 @@ CSV_OUTPUT_DIR: str = os.environ.get("CSV_OUTPUT_DIR", "/home/chuck/data/media/c
 # LiteLLM config for NL-to-SQL
 LITELLM_API_BASE: str = os.environ.get("LITELLM_API_BASE", "http://litellm-proxy:4000")
 LITELLM_API_KEY: str = os.environ.get("LITELLM_API_KEY")
-LITELLM_MODEL: str = os.environ.get("LITELLM_MODEL", "matrix-coder")
+LITELLM_MODEL: str = (os.environ.get("LITELLM_MODEL")
+                      or os.environ.get("HARNESS_DEFAULT_MODEL") or "matrix-main")
 LITELLM_MAX_TOKENS: int = int(os.environ.get("LITELLM_MAX_TOKENS", "2000"))
-# Qwen3-style "thinking" models (e.g. matrix-coder) burn the token budget on
+# Qwen3-style "thinking" models (e.g. matrix-main) burn the token budget on
 # reasoning and return empty content. Disable thinking for NL-to-SQL: the task
 # is mechanical SQL generation, not open-ended reasoning. Set false for models
 # whose chat template rejects the enable_thinking kwarg.

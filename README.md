@@ -291,7 +291,7 @@ LLM is the operator and ingests via `kb_ingest_file` / `kb_add_fact`.
   `/home/chuck/data/media` and `/home/chuck/workspace` are also
   readable as sources
 - Embeddings: 768-dim (nomic via LiteLLM), Cosine distance
-- Vision fallback: image/table pages transcribed via `matrix-coder`
+- Vision fallback: image/table pages transcribed via `matrix-main`
 - Backups: `/home/chuck/data/backups/kb/` (Qdrant snapshots + source
   tarball) via `scripts/backup-kb.sh` — run at phase gates / before KB
   storage changes
@@ -515,7 +515,7 @@ MCP (Model Context Protocol) servers are **standalone containers**, each with it
 | `mcp_homelab_status` | Docker API + Victoria Metrics | ✅ Implemented | ✅ Container on `ai-net` |
 | `mcp_filesystem` | Read/write `/home/chuck/workspace` | ✅ Implemented | ✅ Container on `ai-net` |
 | `mcp_media` | Media generation via GPU-host media-pipeline + post-gen edit/file movement (trim, freeze, caption, info, upload, download, put, pull) + song transcription (YouTube URL → guitar tab + timestamped lyrics) | ✅ Implemented | ✅ Container on `ai-net` |
-| `mcp_vision` | Image/video analysis via matrix-coder vision (ffmpeg + yt-dlp) | ✅ Implemented | ✅ Container on `ai-net` |
+| `mcp_vision` | Image/video analysis via the configured matrix-main vision model (ffmpeg + yt-dlp) | ✅ Implemented | ✅ Container on `ai-net` |
 | `mcp_skills` | Skill-runner gateway (list/run/get skill jobs) | ✅ Implemented | ✅ Container on `ai-net` |
 | `mcp_memory` | Long-term memory (mem0/Qdrant, hybrid BM25+dense search since 2026-11-14) — memory_search, memory_list, memory_remember, memory_get_profile, memory_correct, memory_get_project, memory_explain (M6 G9, 2026-12-12) | ✅ Implemented | ✅ Container on `ai-net` |
 | `mcp_datahub` | Data-Hub ingest/ETL API (health, ingest_file, load_log, category review loop, dataset registry) — 10 tools | ✅ Implemented | ✅ Container on `ai-net` |
@@ -883,7 +883,7 @@ MCP server containers (separate Docker Compose project `ai-mcp`):
 - `mcp_homelab_status` — Infrastructure health (Docker API + Victoria Metrics)
 - `mcp_filesystem` — Read/write filesystem access (scoped to `/home/chuck/workspace`)
 - `mcp_media` — Media generation via the GPU-host media-pipeline on Matrix (storyboard, image gen/edit, I2V shots, TTS, music, SFX, upscale, assemble, fetch) + song transcription (`media_transcribe_song`: YouTube URL → guitar tab + timestamped lyrics, with transpose / target key / chord style / capo / shape-hint options)
-- `mcp_vision` — Image/video analysis via matrix-coder vision (ffmpeg + yt-dlp)
+- `mcp_vision` — Image/video analysis via the configured matrix-main vision model (ffmpeg + yt-dlp)
 - `mcp_skills` — Cross-client skill gateway: 3 meta-tools (list_skills, run_skill, get_skill_job) wrapping the skill-runner; forwards the caller's LiteLLM key for per-user attribution
 
 All run on `ai-net`. Accessed by the skill runner (via LiteLLM `/mcp-rest`) and any MCP client over SSE.
@@ -1212,8 +1212,9 @@ Potential future additions:
 - Google Analytics / Amplitude integration for `business_analyst`
 - More skill implementations (`code_review`, `repo_maintenance` — currently TODO placeholders)
 - Consider a faster model (e.g. `studio-inkling-mini`) for the slower
-  content/GTM skills — `matrix-coder` is slow (~110s/call) and intermittently
-  returns `content: None`
+  content/GTM skills — historical 2026-08 note: `matrix-coder` was slow
+  (~110s/call) and intermittently returned `content: None`; re-measure the
+  current `matrix-main` path before acting
 - CI/CD for MCP servers and skills
 - Remote client deployment patterns
 

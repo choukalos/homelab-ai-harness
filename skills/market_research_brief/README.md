@@ -14,7 +14,7 @@ LiteLLM (never direct MCP access):
    KB (`mcp_knowledge.kb_search`). Both non-fatal; scheduled runs (service
    identity) get no personal memory.
 
-An LLM (default alias `matrix-coder`) synthesizes a structured brief —
+An LLM (default alias `matrix-main`) synthesizes a structured brief —
 executive summary, market size & share, per-competitor scan (last month's
 moves + one-line trend), analyst watch, trends & outlook — with strict
 rules: only facts from the provided material, inline `[Publisher](url)`
@@ -173,7 +173,7 @@ publish:
 - **Standalone runs**: `.env` vars are not exported —
   `export LITELLM_API_KEY=$(grep '^LITELLM_API_KEY=' .env | cut -d= -f2)`
   (skill-runner runs get the env from the compose file).
-- **matrix-coder is a reasoning model** — extraction calls need
+- **matrix-main is a reasoning model** — extraction calls need
   `max_tokens=16000` (it burns the budget on internal reasoning); extraction
   is parallelized (3 workers); reference default max runtime 1800 s
   (`MARKET_RESEARCH_REFERENCE_MAX_RUNTIME`). `_synthesize` retries once at

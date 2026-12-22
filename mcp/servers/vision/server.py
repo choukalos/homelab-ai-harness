@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""MCP Vision Server — image/video analysis via matrix-coder vision.
+"""MCP Vision Server — image/video analysis via the configured vision model.
 
 Tools:
   - vision_analyze_image(source, prompt?, focus?)      image -> structured markdown
@@ -26,7 +26,7 @@ Access policy (guest-access plan 2026-12-10, rev 2 items 1-2):
 
 Pipeline (ported from the owner's video-analyze pi skill):
   probe (ffprobe) -> extract (ffmpeg scene/raw) -> batch (<=5 images)
-  -> per-batch vision call (matrix-coder via LiteLLM, thinking OFF)
+  -> per-batch vision call (configured model via LiteLLM; thinking OFF)
   -> text-only consolidation -> report + artifacts.
 
 Artifacts: VISION_OUTPUT_ROOT/<slug>/ (NOT public; cleaned via
@@ -66,7 +66,8 @@ LITELLM_API_BASE: str = os.environ.get(
     "LITELLM_API_BASE", "http://litellm-proxy:4000").rstrip("/")
 LITELLM_API_KEY: str = os.environ.get("LITELLM_API_KEY", "")
 # REST API takes the alias as-is (no provider prefix — A0 probe).
-VISION_MODEL: str = os.environ.get("VISION_MODEL", "matrix-coder")
+VISION_MODEL: str = (os.environ.get("VISION_MODEL")
+                     or os.environ.get("HARNESS_DEFAULT_MODEL") or "matrix-main")
 VISION_MAX_IMAGES: int = int(os.environ.get("VISION_MAX_IMAGES", "5"))
 VISION_OUTPUT_ROOT: Path = Path(
     os.environ.get("VISION_OUTPUT_ROOT", "/workspace/vision"))
@@ -584,7 +585,7 @@ def extract_gif_frames(gif: Path, out_dir: Path, max_frames: int,
         "-q:v", "2", str(out_dir / "frame_%04d.png"),
     ], timeout=600)
     return sorted(out_dir.glob("frame_*.png"))[:max_frames]# ---------------------------------------------------------------------------
-# Vision client (matrix-coder via LiteLLM REST)
+# Vision client (configured model via LiteLLM REST)
 # ---------------------------------------------------------------------------
 
 def _vision_call_sync(frames: list, prompt: str, max_tokens: int = 2000) -> str:
@@ -739,7 +740,7 @@ def _write_extraction_artifacts(out_root: Path, source: str, info: dict,
 mcp = FastMCP(
     name="mcp_vision",
     instructions=(
-        "Vision analysis of images and videos (matrix-coder via LiteLLM; "
+        f"Vision analysis of images and videos ({VISION_MODEL} via LiteLLM; "
         f"<= {VISION_MAX_IMAGES} images per model call — the server batches "
         "automatically). `source` = local path under an allowed root "
         "(media/, workspace/, ai-kb/raw) OR any http(s) URL (mp4/mov/gif/"
@@ -751,7 +752,7 @@ mcp = FastMCP(
         "If artifact saving fails with permission denied, the output dir "
         "ownership regressed (fix on thor: chown -R 1000:1000 "
         "/home/chuck/workspace/vision); workaround: call the LiteLLM proxy "
-        "directly — POST /v1/chat/completions, model=matrix-coder, "
+        f"directly — POST /v1/chat/completions, model={VISION_MODEL}, "
         "image_url content parts (base64 data URLs work). "
         "Guest keys: local-path and URL sources (incl. YouTube) are "
         "refused — guests analyze images by pasting them inline (base64 "
@@ -773,7 +774,7 @@ mcp = FastMCP(
         "saving fails with a permission error (output dir not writable), "
         "the fallback is to call the LiteLLM proxy directly: POST "
         "https://llm.choukalos.com/v1/chat/completions with model "
-        "matrix-coder and image_url content parts (base64 data URLs "
+        f"{VISION_MODEL} and image_url content parts (base64 data URLs "
         "work)."
     ),
 )
@@ -1134,7 +1135,7 @@ def _probe_output_root_writable() -> None:
             "will fail to save artifacts. Fix on the host: "
             "chown -R <uid>:<gid> <host-path-of-VISION_OUTPUT_ROOT> and "
             "restart mcp_vision. Workaround: call the LiteLLM proxy "
-            "directly (POST /v1/chat/completions, model=matrix-coder, "
+            f"directly (POST /v1/chat/completions, model={VISION_MODEL}, "
             "image_url content parts).",
             VISION_OUTPUT_ROOT, os.getuid(), exc)
 

@@ -53,14 +53,16 @@ from typing import Any, Optional
 ARTIFACT_DIR = Path(
     os.environ.get("CONTENT_WRITER_ARTIFACT_DIR", "/home/chuck/data/media/content")
 )
-# 3 sequential format calls (social/blog/video) with a reasoning model
-# (matrix-coder) run ~110s each -> ~340s total + research. 480s gives headroom.
-# Env-overridable via CONTENT_WRITER_MAX_RUNTIME.
+# Historical legacy-matrix-coder observation: 3 sequential format calls
+# ran ~110s each (~340s total + research). The active alias is now
+# HARNESS_DEFAULT_MODEL (normally matrix-main); 480s remains configurable
+# headroom, not a measured matrix-main runtime. Env-overridable via
+# CONTENT_WRITER_MAX_RUNTIME.
 MAX_RUNTIME_SECS = int(os.environ.get("CONTENT_WRITER_MAX_RUNTIME", "480"))
 
 LITELLM_BASE_URL = os.environ.get("LITELLM_BASE_URL", "http://localhost:4000")
 LITELLM_API_KEY = os.environ.get("LITELLM_API_KEY", "")
-MODEL_ALIAS = os.environ.get("CONTENT_WRITER_MODEL_ALIAS") or os.environ.get("HARNESS_DEFAULT_MODEL") or "matrix-coder"
+MODEL_ALIAS = os.environ.get("CONTENT_WRITER_MODEL_ALIAS") or os.environ.get("HARNESS_DEFAULT_MODEL") or "matrix-main"
 VALID_FORMATS = {"social", "blog", "video", "all"}
 DEFAULT_PLATFORMS = {
     "social": ["Twitter/X", "LinkedIn"],
@@ -483,8 +485,8 @@ def _generate_section(client: Any, fmt: str, topic: str, platforms: list[str],
     if not choices:
         return f"## {fmt}\n\n*(No content generated — LLM returned no content.)*\n"
     msg = choices[0].get("message") or {}
-    # Reasoning models (matrix-coder) sometimes return content=None with the
-    # actual output in reasoning_content. Fall back to it before giving up.
+    # Reasoning models can return content=None with the actual output in
+    # reasoning_content. Fall back to it before giving up.
     content = msg.get("content") or msg.get("reasoning_content")
     if not content:
         return f"## {fmt}\n\n*(No content generated — LLM returned empty content.)*\n"

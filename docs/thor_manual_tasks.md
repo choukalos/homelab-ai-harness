@@ -86,9 +86,9 @@ LiteLLM health works, existing model aliases work, Open WebUI can chat, and MCP 
 
 > **RESOLVED DIFFERENTLY (verified 2026-11-15)** — the `local/*` alias draft
 > was **never implemented** and was superseded by the live LiteLLM config
-> (see `docs/thor_model_alias_registry.md`: live aliases = `matrix-coder`,
-> `matrix-gemma4-moe`, `studio-gemma4-*`, `embeddings`, `homelab-embedding-v1`,
-> `hf-sd3`). Per-key restrictions landed via security Phase 2 (default-deny +
+> (see `docs/thor_model_alias_registry.md` for the current matrix-main target
+> alias set and rollback procedures; the aliases listed here are historical).
+> Per-key restrictions landed via security Phase 2 (default-deny +
 > `family-mcp-full` access group) + the model-scoped `memory-service` key.
 > Original task text below.
 

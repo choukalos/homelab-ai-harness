@@ -127,7 +127,7 @@ def main() -> int:
         "label": args.label,
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "extraction_model": os.environ.get("MEMORY_EXTRACTION_MODEL",
-                                           "matrix-coder (default)"),
+                                           "matrix-main (default)"),
         "score_threshold": cfg.score_threshold,
         "context_budget_tokens": cfg.max_context_tokens,
         "context_profile_tokens": cfg.context_profile_tokens,

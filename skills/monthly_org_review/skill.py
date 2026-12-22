@@ -65,7 +65,8 @@ to an honest "no data" line, never a failure):
     handled gracefully.
 
 LLM: ONE synthesis call (urllib to LITELLM_BASE_URL + LITELLM_API_KEY,
-model "matrix-coder" — the harness_reflection client-wrapper pattern:
+model from MONTHLY_ORG_REVIEW_MODEL_ALIAS/HARNESS_DEFAULT_MODEL —
+normally matrix-main; the harness_reflection client-wrapper pattern:
 tolerate a stray fence, strict JSON, degrade to a deterministic skeleton
 on any failure). Deterministic guardrails on the output (never trust it):
 KRs restricted to the goals.md list (domain+objective+num, or exact name
@@ -113,7 +114,7 @@ logger = logging.getLogger("skill.monthly_org_review")
 # ---------------------------------------------------------------------------
 
 REPO_ROOT = Path(os.environ.get("MONTHLY_ORG_REVIEW_REPO_ROOT", "/home/chuck/homelab"))
-MODEL_ALIAS = os.environ.get("MONTHLY_ORG_REVIEW_MODEL_ALIAS") or os.environ.get("HARNESS_DEFAULT_MODEL") or "matrix-coder"
+MODEL_ALIAS = os.environ.get("MONTHLY_ORG_REVIEW_MODEL_ALIAS") or os.environ.get("HARNESS_DEFAULT_MODEL") or "matrix-main"
 LITELLM_BASE_URL = os.environ.get("LITELLM_BASE_URL", "http://litellm-proxy:4000").rstrip("/")
 # 300s default (not 120s like the weekly skill): the monthly synthesis is
 # materially heavier — 12+ KRs scored with evidence, a FULL goals.md
@@ -702,7 +703,7 @@ def _kb_line(kb: dict) -> str:
 
 
 # ---------------------------------------------------------------------------
-# LLM synthesis (ONE call — urllib to LITELLM_BASE_URL, matrix-coder)
+# LLM synthesis (ONE call — urllib to LITELLM_BASE_URL, configured MODEL_ALIAS)
 # ---------------------------------------------------------------------------
 
 

@@ -19,7 +19,7 @@ brand-voice guidance plus per-format skill prompts.
 topic ──► [Phase 1] (Optional) research grounding (mcp_search.search_web)
               │
               ▼
-        [Phase 2] LLM generation per format (matrix-coder via LiteLLM)
+        [Phase 2] LLM generation per format (matrix-main via LiteLLM)
               │   - social: thread / LinkedIn / short-form
               │   - blog:   hook -> context -> sections -> CTA
               │   - video:  script + visual seeds
@@ -99,7 +99,7 @@ python3 skills/content_writer/skill.py \
 
 | Env var                      | Default                            |
 |------------------------------|------------------------------------|
-| `CONTENT_WRITER_MODEL_ALIAS` | `matrix-coder`                     |
+| `CONTENT_WRITER_MODEL_ALIAS` | `matrix-main`                      |
 | `CONTENT_WRITER_MAX_RUNTIME` | `300` (seconds)                    |
 | `CONTENT_WRITER_ARTIFACT_DIR`| `/home/chuck/data/media/content`   |
 | `LITELLM_BASE_URL`           | `http://localhost:4000`            |

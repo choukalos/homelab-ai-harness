@@ -9,8 +9,8 @@ backends, not just different prompts) and makes spend attributable.
 | Alias | Backend | Role | Notes |
 |---|---|---|---|
 | `matrix-copywriter` | gemma4:31b, matrix GPU 1 (Ollama) | **Writer** — S1, S3–S7, S9 | reasoning model; XOR-tenant with the media pipeline (below) |
-| `matrix-coder` | qwen3 27b, vLLM (matrix GPU 0) | **Critic** — S2, S8, S10 + reader personas | always loaded; different family from the writer |
-| `matrix-coder-fast` | same qwen3 backend, thinking off | Extraction, tagging, bible maintenance | cheap path |
+| `matrix-main` | nemo chonk 95B mxfp4, Basalt (matrix GPU 0) | **Critic** — S2, S8, S10 + reader personas | different family from the writer; verify reasoning budget at the v2 baseline |
+| `matrix-main-fast` | same Basalt backend, thinking off | Extraction, tagging, bible maintenance | cheap path |
 
 ## Usage
 
@@ -94,11 +94,11 @@ broken.
 
 Budget: a 3-act draft ≈ 3–6 chunks ≈ 30–60 min of wall-time at ~2.5 tok/s.
 Keep the run moving. Last resort only (a multi-hour render ahead and the
-stage too big to chunk within a sane budget): wait for a slot, or write on
-`matrix-coder` with a header note (slightly different voice — the critic
-needs to know).
+stage too big to chunk within a sane budget): wait for a slot. Do not fall
+back to `matrix-main` for writing: it is the critic and using it for both
+roles would violate the independent-critique rule.
 
-## Critic prompts (matrix-coder)
+## Critic prompts (matrix-main)
 
 The critic gets a **different system prompt** than the writer — critique
 stance, not creation stance:

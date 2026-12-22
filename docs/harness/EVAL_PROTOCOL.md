@@ -45,11 +45,11 @@ proposals — is measured before accept/dismiss:
 cd /home/chuck/homelab
 
 # 1. BASELINE: current config, model fixed
-python3 evals/golden.py run --tag baseline --live --model matrix-coder
+python3 evals/golden.py run --tag baseline --live --model matrix-main
 
 # 2. PROPOSED: apply the change (branch/worktree/config swap — ONE change),
 #    then re-run with the SAME model and tag it after the change
-python3 evals/golden.py run --tag post-change --live --model matrix-coder
+python3 evals/golden.py run --tag post-change --live --model matrix-main
 
 # 3. COMPARE (writes a verdict JSON)
 python3 evals/golden.py compare evals/results/<ts>-baseline.json \
@@ -59,7 +59,10 @@ python3 evals/golden.py compare evals/results/<ts>-baseline.json \
 Rules:
 
 - **Model fixed, one change at a time.** Both runs use the same
-  `--model`; a comparison that changes two things proves nothing.
+  `--model`; a comparison that changes two things proves nothing. For a
+  deliberate model-cutover measurement, record the old-model baseline and
+  new-model after run separately rather than calling that a fixed-model
+  behavior comparison.
 - **Flips are the signal**: a stable eval going pass→fail = regression
   (verdict `REGRESSION — do not apply`); fail→pass = the change fixed
   something. Pass-rate delta is the summary, flips are the evidence.

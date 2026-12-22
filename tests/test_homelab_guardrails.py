@@ -29,6 +29,11 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "litellm"))
 
+# Keep this legacy-upstream test independent of the production default scope.
+# The full matrix-main rollback runbook changes these env values explicitly.
+os.environ["HOMELAB_QWEN_VLLM_MODELS"] = "matrix-coder,matrix-coder-fast"
+os.environ["HOMELAB_QWEN_THINKING_OFF_MODELS"] = "matrix-coder-fast"
+
 import homelab_guardrails as hg  # noqa: E402
 
 

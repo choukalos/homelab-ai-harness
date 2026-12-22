@@ -98,7 +98,7 @@ The "cost" is just GPU time — adjust in `litellm/config.yml` if needed.
 | Model Name | Backend | Host | Description |
 |---|---|---|---|
 | `studio-gemma4-4b` | LMStudio | `macstudio:1234` | Gemma 4B on Mac Studio M1 |
-| `matrix-coder` | vLLM | `matrix:8000` | Qwen3.6-27B |
+| `matrix-main` | Basalt | `matrix:8000` | NemoChonk 95B MXFP4 |
 | `matrix-gemma4-moe` | Ollama | `matrix:11434` | Gemma 4 26B MoE |
 | `embeddings` | Ollama | `matrix:11434` | Nomic embed-text |
 
@@ -123,7 +123,7 @@ images ≈ $5.3e-5/mpix-step, audio ≈ $3.1e-5/s (placeholder defaults were
   this proxy with the caller's key (verified 2026-09-09).
 - **Media $** = `media_cost_usd_total{user, stage}` — work-unit pricing
   (steps×MP, frames×MP, audio-seconds) at full cost (electricity + GPU
-  amortization). Storyboard stage = real vLLM tokens at matrix-coder rates
+  amortization). Storyboard stage = real Basalt tokens at matrix-main rates
   ($0.75/M in, $4.50/M out — mirrors the live LiteLLM config; permanent rule:
   if the LiteLLM rate changes, `MEDIA_MATRIX_CODER_IN_USD`/`_OUT_USD` follow).
 - **Total work $ = LLM $ + Media ${stage != "storyboard"}** — the storyboard

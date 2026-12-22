@@ -68,7 +68,8 @@ ARTIFACT_DIR = Path(
 
 LITELLM_BASE_URL = os.environ.get("LITELLM_BASE_URL", "http://localhost:4000")
 LITELLM_API_KEY = os.environ.get("LITELLM_API_KEY", "")
-MODEL_ALIAS = os.environ.get("MARKET_RESEARCH_REFERENCE_MODEL_ALIAS", "matrix-coder")
+MODEL_ALIAS = (os.environ.get("MARKET_RESEARCH_REFERENCE_MODEL_ALIAS")
+               or os.environ.get("HARNESS_DEFAULT_MODEL") or "matrix-main")
 
 MAX_RUNTIME_SECS = int(os.environ.get("MARKET_RESEARCH_REFERENCE_MAX_RUNTIME", "1800"))
 

@@ -16,7 +16,7 @@ LLM (LiteLLM / any MCP client)
 mcp_knowledge (python:3.12-slim, :8000)
   ├─ Qdrant 1.18  ── kb_* collections (768-dim Cosine), JWT auth
   ├─ LiteLLM /v1/embeddings ── `embeddings` alias (nomic, 768-dim), batched
-  └─ LiteLLM /v1/chat/completions ── `matrix-coder` vision (≤5 img/call,
+  └─ LiteLLM /v1/chat/completions ── `matrix-main` vision (≤5 img/call,
                                      thinking OFF) for images + thin PDF pages
 ```
 
@@ -105,7 +105,7 @@ these MCP tools provide the deterministic scaffolding.
 - `kb_ingest_file` resolves the path and **rejects anything outside the
   allowlist** (symlinks resolved; traversal blocked).
 - PDF quality gate: pages with <200 chars of extracted text are rendered
-  to PNG (150 dpi) and described by `matrix-coder` (≤5 pages/call).
+  to PNG (150 dpi) and described by the configured vision model (≤5 pages/call).
 - Long files are fine (LiteLLM MCP timeout 7200 s); the 29 MB / 500-page
   GURPS Basic Set ingests in minutes.
 

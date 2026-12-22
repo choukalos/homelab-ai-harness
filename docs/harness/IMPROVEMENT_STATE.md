@@ -1686,3 +1686,56 @@ not runtime file reads — verified by grep).
 - Documentation updated in `skills/runner/README.md` and
   `docs/operations/kanban-capture-env.md`. The key-sync checker also now
   verifies repo `.env` bind-mount hashes to catch stale inode mounts.
+
+---
+
+## Addendum 2026-12-21 — matrix-main rollback/defaults follow-up (staged)
+
+- `scripts/litellm-config-rollback.sh` now derives active/blocked models from
+  the restored backup, verifies exact `/v1/models` reconciliation, optionally
+  probes the restored upstream, and prints a default-model recommendation;
+  it does not silently edit `.env` or Matrix state.
+- Wired runtime last-resort defaults and MCP standalone fallbacks now resolve
+  through `HARNESS_DEFAULT_MODEL` to `matrix-main`; the drift guard covers
+  those surfaces. Creative-regression v2 critic aliases are staged on
+  `matrix-main`; a fresh live baseline is still required.
+- `docs/basalt_daily_swap_runbook.md`, `docs/thor_model_alias_registry.md`,
+  the cost archive, and proposal state now distinguish normal proxy rollback
+  from a full legacy matrix-coder/qwen38 revert. The proposed blocked-alias
+  config and all consumer recreates remain unapplied pending Chuck's explicit
+  window.
+
+---
+
+## Addendum 2026-12-22 — rollback verification and staged cutover review
+
+- The literal full-legacy repo-side sequence was exercised in a disposable
+  worktree: `switch-default-model.sh matrix-coder`, the backed-up/idempotent
+  `.env` upsert, and the drift guard passed; restoring the recorded pre-cutover
+  SHA `60cb6acddca3064fe7d8c337110341f312639217` produced the v1 challenge set
+  (`16 challenges`) in a dry-run. No production files or live services were
+  changed by that test.
+- Offline regression evidence on the staged tree includes shell/Python
+  syntax, YAML parsing, drift/guardrail/context-sync tests, creative v2 dry-run,
+  Compose config validation, and Kanban **287 passed / 1 skipped**. The
+  knowledge suite remains **2 failed / 55 passed** because two pre-existing
+  `kb_recent_changes` fixtures use a hardcoded 2026-08-29 `now` against the
+  real 2026-12-22 clock; those unrelated tests were not changed.
+- The proposed `model_info.blocked: true` config is still unapplied. Chuck must
+  choose full blocking versus hide-only `discoverable: false` before apply;
+  the current apply/rollback verifiers implement full-block semantics. Live
+  proxy recreation, DB-backed reconciliation, Basalt reasoning/vision probes,
+  Matrix qwen38 rollback, and a fresh creative v2 baseline/spend measurement
+  remain unverified.
+
+---
+
+## Addendum 2026-12-22 — full-block decision selected
+
+- Chuck selected **full blocking** for `matrix-coder` and `matrix-coder-fast`
+  (`model_info.blocked: true`); hide-only `discoverable: false` was not
+  selected. This supersedes the pending-decision note above.
+- The proposed config is committed on the task branch but remains unapplied;
+  the live `litellm/config.yml` and running proxy are unchanged until the
+  explicit idle-window apply. The commit/push records the staged migration;
+  it does not mark the proposal applied.

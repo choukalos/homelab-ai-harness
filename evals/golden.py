@@ -65,7 +65,7 @@ RESULTS_DIR = HERE / "results"
 
 ENV_FILE = REPO_ROOT / ".env"
 LITELLM_URL = os.environ.get("LITELLM_PROXY_URL", "http://192.168.4.54:4000").rstrip("/")
-DEFAULT_EVAL_MODEL = os.environ.get("GOLDEN_EVAL_MODEL", "matrix-coder")
+DEFAULT_EVAL_MODEL = os.environ.get("GOLDEN_EVAL_MODEL", "matrix-main")
 CLIENT_TAG = "golden-suite"
 
 EVAL_ID_RE = re.compile(r"^f\d{2,3}$")

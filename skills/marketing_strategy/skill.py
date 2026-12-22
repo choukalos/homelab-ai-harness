@@ -55,7 +55,7 @@ MAX_RUNTIME_SECS = int(os.environ.get("MARKETING_STRATEGY_MAX_RUNTIME", "300"))
 # LiteLLM endpoint (set by skill runner or environment)
 LITELLM_BASE_URL = os.environ.get("LITELLM_BASE_URL", "http://localhost:4000")
 LITELLM_API_KEY = os.environ.get("LITELLM_API_KEY", "")
-MODEL_ALIAS = os.environ.get("MARKETING_STRATEGY_MODEL_ALIAS") or os.environ.get("HARNESS_DEFAULT_MODEL") or "matrix-coder"
+MODEL_ALIAS = os.environ.get("MARKETING_STRATEGY_MODEL_ALIAS") or os.environ.get("HARNESS_DEFAULT_MODEL") or "matrix-main"
 # Default research queries (refined at runtime with the product name)
 DEFAULT_RESEARCH_QUERIES = [
     "top competitors for {product} market",
@@ -432,8 +432,8 @@ def _synthesize_strategy(client: Any, brief: str, research: list[dict],
     if not choices:
         return "# GTM Strategy\n\n**No strategy generated.** LLM returned no content.\n"
     msg = choices[0].get("message") or {}
-    # Reasoning models (matrix-coder) sometimes return content=None with the
-    # actual output in reasoning_content. Fall back to it before giving up.
+    # Reasoning models can return content=None with the actual output in
+    # reasoning_content. Fall back to it before giving up.
     content = msg.get("content") or msg.get("reasoning_content")
     if not content:
         return "# GTM Strategy\n\n**No strategy generated.** LLM returned empty content.\n"

@@ -1,6 +1,6 @@
 {
-  "version": 1,
-  "note": "Fixed creative-regression challenge set (studio plan P5). v1 = 16 challenges: 8 writing (matrix-copywriter), 2 critic (matrix-coder), 4 visual + 2 music (media pipeline). Prompts are FIXED — do not edit an existing challenge's prompt/params without bumping version (the set is the measurement baseline; new challenges get new ids). Deterministic checks only in v1 — quality judgement is the optional vision-QC / reader-persona pass at run time.",
+  "version": 2,
+  "note": "Fixed creative-regression challenge set (studio plan P5). v2 = 16 challenges: 8 writing (matrix-copywriter), 2 critic (matrix-main), 4 visual + 2 music (media pipeline). v2 changes only the two critic model aliases from legacy matrix-coder; prompts and deterministic checks are unchanged. Prompts are FIXED — do not edit an existing challenge's prompt/params without bumping version (the set is the measurement baseline; new challenges get new ids). A fresh live baseline is required after the model cutover.",
   "challenges": [
     {
       "id": "w01-noir-opening",
@@ -110,7 +110,7 @@
     {
       "id": "c01-critique-specific",
       "category": "critic",
-      "model": "matrix-coder",
+      "model": "matrix-main",
       "temperature": 0.3,
       "max_tokens": 1500,
       "timeout_s": 300,
@@ -124,7 +124,7 @@
     {
       "id": "c02-continuity-report",
       "category": "critic",
-      "model": "matrix-coder",
+      "model": "matrix-main",
       "temperature": 0.3,
       "max_tokens": 1000,
       "timeout_s": 300,

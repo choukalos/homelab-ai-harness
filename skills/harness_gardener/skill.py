@@ -88,7 +88,7 @@ EVAL_RESULTS_DIR = Path(
 ABLATION_DOC = Path(
     os.environ.get("HARNESS_GARDENER_ABLATION_DOC", str(REPO / "docs" / "harness" / "ABLATION.md"))
 )
-MODEL_ALIAS = os.environ.get("HARNESS_GARDENER_MODEL_ALIAS") or os.environ.get("HARNESS_DEFAULT_MODEL") or "matrix-coder"
+MODEL_ALIAS = os.environ.get("HARNESS_GARDENER_MODEL_ALIAS") or os.environ.get("HARNESS_DEFAULT_MODEL") or "matrix-main"
 MAX_PROPOSALS = int(os.environ.get("HARNESS_GARDENER_MAX_PROPOSALS", "5"))
 MAX_LLM_PROPOSALS = int(os.environ.get("HARNESS_GARDENER_MAX_LLM_PROPOSALS", "2"))
 MAX_DETERMINISTIC_PROPOSALS = int(
