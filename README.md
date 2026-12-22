@@ -9,7 +9,20 @@ Personal homelab focused on:
 - CI/CD driven self-hosted services
 - Privacy-first architecture
 
-## Current state (2026-12-15)
+## Current state (2026-12-22)
+
+- Security baseline refreshed as root at `2026-12-22T20:56:26Z`; a read-only
+  comparison found no current container, timer, or listener drift.
+- Security monitoring repairs are implemented and locally verified; see the
+  [2026-12-22 closeout record](docs/operations/security-closeout-2026-12-22.md).
+  Commit/push and any further production operation remain subject to Chuck's
+  authorization.
+- Cloudflared and tunnel/ingress work is deferred, tracked by the open
+  [quiet-window proposal](proposals/2026-12-22-tier2-cloudflared-quiet-window-update.md);
+  no Cloudflare changes were applied.
+- Proposal file↔DB drift is `0` with the existing admin-key environment.
+
+## Previous current state (2026-12-15)
 
 - **Harness improvement plan P0–P3 complete** — per-phase dated log in
   `docs/harness/IMPROVEMENT_STATE.md` (authoritative state file; golden suite

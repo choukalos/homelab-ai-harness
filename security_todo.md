@@ -674,6 +674,11 @@ intentional change — silent drift is the signal.
         — verified: all ABSENT
   - [x] record capture timestamp; refresh only via explicit `--update` flag (auto-refresh would defeat the diff)
         — verified: plain run is status-only, baseline mtime unchanged
+  - [x] **2026-12-22 root refresh** — Chuck ran
+      `scripts/security-baseline.sh --update`; root capture at
+      `2026-12-22T20:56:26Z` has no unreadable entries. A read-only comparison
+      found no current container, timer, or listener drift. See
+      `docs/operations/security-closeout-2026-12-22.md`.
 - [x] **Daily scan** `scripts/security-scan.sh` + `scripts/systemd/security-scan-daily.{service,timer}` (mirror the `backup-nas-daily` pattern; root service, ~00:30 UTC off-peak) — **built + verified 2026-11-27** (units NOT installed — deploy step 1):
   - [x] **auth.log (last 24h):** failed passwords, invalid users, source IPs outside the known set (`10.8.0.2`, `192.168.4.0/22` — single /22 segment, D4 resolved 2026-11-28; `security-scan.conf` updated) → anomaly
   - [x] **port diff:** `ss -tlnp` vs baseline → new or removed listener = anomaly (a new listener is the classic implant signature)
@@ -830,12 +835,19 @@ Rollback: `systemctl disable --now security-scan-daily.timer` (+ weekly); script
       missing checks → note. Baseline captured 2026-12-06: **28/28 pass**
       (first run seeded via workflow_dispatch — GitHub's cron had not fired
       yet on the new repo; watch the next scheduled run at 06:43 UTC)
-- [ ] **Watch (2026-12-06 scan):** "deployed worktree unreadable" integrity
-      anomaly — worktree verified readable later same morning (transient
-      git-sync suspected); recurs in a later daily run = investigate. Also
-      standing: cloudflared drift 2026.10.7 → 2026.12.0 (weekly cadence
-      update). ~~CF_API_TOKEN unset~~ resolved 2026-12-06 (monitoring token
-      file wired — see 11.1 above) *(2026-12-15 triage: worktree anomaly did **NOT** recur — zero mentions in daily reports 2026-12-07→15, closed as transient; the cloudflared drift sub-item stays open — running 2026.10.7 (verified 2026-12-15 via `docker exec cloudflared cloudflared --version`), target 2026.12.0)*
+- [x] **Portal integrity + D8 ingestion follow-ups — implemented 2026-12-22**:
+      the recurring root Git ownership anomaly is addressed with per-command
+      scoped `safe.directory` handling; genuine dirty-worktree changes still
+      report tamper. D8 all-pass repeats now emit an explicit ingestion status
+      instead of a misleading empty-output finding. Five regression tests and
+      clean/dirty fixtures pass; a full live scan remains pending the quiet
+      window. See `docs/operations/security-closeout-2026-12-22.md`.
+- [ ] **Cloudflared drift / tunnel/ingress verification — DEFERRED 2026-12-22**:
+      the earlier `CF_API_TOKEN unset` item remains resolved (monitoring token
+      file wired — see 11.1 above). The December version notes are historical;
+      revalidate both versions at execution. Tracked in open proposal
+      `tier2-cloudflared-quiet-window-update`; no Cloudflare operation was
+      performed during this closeout.
 - [x] **HSTS — RESOLVED 2026-12-06:** chuck set the CF edge max-age to
       15552000 (6 mo, CF's recommendation) with includeSubDomains; verified
       live on probed domains (plus forced HTTPS 301 + TLS 1.2+ floor from
@@ -1130,7 +1142,7 @@ rotation runbooks (MySQL, Qdrant, app keys).
 
 ---
 
-## Remaining work (2026-12-15 triage)
+## Remaining work (2026-12-22 closeout)
 
 Genuine open items after triaging all 21 open checkboxes against shipped
 reality — one-liner kanban-idea candidates:
@@ -1153,9 +1165,11 @@ reality — one-liner kanban-idea candidates:
    lean: the latter). Re-open only after that decision.
 5. ~~**11.4 Hugo pin on the laptop**~~ — **DONE 2026-12-16 (chuck)**:
    laptop `~/bin/hugo` updated + pushed; §9 registry row refreshed.
-6. **cloudflared drift update** — 2026.10.7 → 2026.12.0 (weekly-cadence
-   standing item from the 2026-12-06 watch; still 2026.10.7 as of
-   2026-12-15).
+6. **cloudflared drift / tunnel/ingress verification** — **DEFERRED,
+   PROPOSED 2026-12-22**: open proposal
+   `tier2-cloudflared-quiet-window-update`; requires an explicit quiet window,
+   fresh version/configuration checks, and targeted-recreate approval. No
+   Cloudflare changes were made in the December 22 closeout.
 7. **Dylan-key E2E validation** — Dylan not participating; decide the
    alternate path (e.g. a second family key exercised off-LAN).
 8. **Mac Studio LAN E2E confirmation** — inline ✅ marks present; chuck to

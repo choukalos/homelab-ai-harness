@@ -114,18 +114,33 @@ one-command revert path. The log is flag-only: never auto-deleted.
 (personal keys auto-sync, household opt-in); decided BEFORE P2-3 builds
 the gateway extraction callback.
 
-## Current state (2026-12-21)
+## Current state (2026-12-22)
 
-> **2026-12-22 verification overlay:** the file-side proposal drift check
-> passed with 0 findings. A fresh file↔DB comparison could not be run because
-> no admin key/runner was available; the `File↔DB agree` statements below are
-> prior verification, not a new DB check. No proposal status was transitioned.
+- Added open proposal
+  [`tier2-cloudflared-quiet-window-update`](2026-12-22-tier2-cloudflared-quiet-window-update.md)
+  for the deferred Cloudflared upgrade and tunnel/ingress verification. Its
+  markdown file and MySQL row agree; no Cloudflare operation was performed.
+- Security closeout is recorded in
+  [`docs/operations/security-closeout-2026-12-22.md`](../docs/operations/security-closeout-2026-12-22.md):
+  the root baseline was refreshed at `2026-12-22T20:56:26Z`, and the portal
+  Git and D8 ingestion false-positive repairs have local regression coverage.
+- Proposal file↔DB drift is `0` with the existing admin-key environment.
+  Security scanner/dashboard edits remain uncommitted pending Chuck's review
+  and deployment authorization; unrelated dirty files were left untouched.
+
+## Previous current state (2026-12-21)
+
+> **Earlier 2026-12-22 verification overlay:** the file-side proposal drift
+> check passed with 0 findings. A fresh file↔DB comparison could not be run at
+> that time because no admin key/runner was available; the statements below
+> were prior verification. The fresh check recorded above now confirms file↔DB
+> drift `0`. No existing proposal status was transitioned.
 
 - **`tier1-litellm-matrix-main-alias`** — **open (staged, not applied) 2026-12-21** (chuck + matrix): the litellm side of the default-model switch to **matrix-main** (nemo chonk **95B mxfp4**, `openai/nemochonk-95b-mxfp4`, on **Basalt** at matrix:8000 — replaces vLLM qwen38-27b on that port; Basalt is API-key gated: `BASALT_API_KEY` is populated in `.env` by chuck (never via chat/git)). Staged: `config.proposed.yml` (matrix-main + **matrix-main-fast** (thinking-off, fast convention); **matrix-coder/-fast retained as full-block rollback material in the proposed config on the task branch (committed but not applied)** (`model_info.blocked: true`: hidden/403); Chuck selected full blocking on 2026-12-22; hide-only was not selected; the live config still has them deprecated/unblocked. Fallbacks `matrix-main → studio-inkling-mini`, `matrix-copywriter → matrix-main`; a full legacy revert requires an unblocked older backup + qwen38 restore, not a knob-only switch); costs **$3/M in, $15/M out** (Sonnet-4 frontier anchor, 4x the 27B — chuck: align to frontier); `litellm/model-cost-archive.md` (durable cost record — NEW convention: retired/deprecated entries archived verbatim); `.env` `HOMELAB_QWEN_VLLM_MODELS=matrix-main,matrix-main-fast` (reasoning-guard scope — matrix's ask); apply script future-proofed (verify derives exact active/blocked model sets from the config, rejects blocked fallback edges and unexpected DB models, checks direct blocked 403s; `APPLY_PROBE_MODEL` env; in-container PyYAML pre-check); rollback script derives its expected set from the restored backup; switch script refuses blocked aliases, gains a live completion test, and the creative-regression v2 critic migration is staged (registry's standard switch checklist). Audits (2026-12-21): crontabs + systemd timers clean (no model refs); Grafana dashboards work unchanged (one stale panel description fixed); `lib/litellm-keys.sh` fixed a latent consolidation bug (KANBAN_MODEL literal fallback → knob-driven). **Also found**: live vLLM max_model_len shrank 262144→196608 — the live matrix-coder over-declares its window by ~65k (2026-12-12 incident class); the proposed config's deprecated entries are synced to the honest 163840 and the next apply lands it live. **Preconditions pending**: Basalt live on 8000, probe checklist (tool calling / vision / reasoning_effort / json_schema / max_model_len). Then: `APPLY_PROBE_MODEL=matrix-main scripts/litellm-config-apply.sh` → `scripts/switch-default-model.sh matrix-main` → manual runbook. File↔DB agree (`open`).
 
 - **`tier2-harness-default-model-consolidation`** — **accepted + implemented 2026-12-21; matrix-main follow-up staged** (chuck originally asked to keep matrix-coder while implementing): the harness default model is now a **single knob** — `HARNESS_DEFAULT_MODEL` in `.env` (currently `matrix-main`; the remaining last-resort runtime defaults and MCP fallbacks now resolve to matrix-main). Wired: 20 `skills/*/skill.py` MODEL_ALIAS lines + `main.py` + `memory/config.py` fallback chains, 6 compose lines (nested defaults), 2 memory scripts; `DEMO_WORKFLOW_MODEL` (dead var — nothing read it) + 3 redundant `.env` model lines removed; the stale `MEMORY_EXTRACTION_MODEL` pass-through in compose.skill-runner.yml dropped (env_file covers it). New: `tests/test_default_model_drift.py` (standalone drift guard — verified to FAIL on an injected bad pin, green on the clean tree) + `scripts/switch-default-model.sh` (validated switch path: live-proxy + config check, knob rewrite, skill.yml catalog update, drift test, manual-step runbook; verified to REFUSE an unserved alias with zero mutation). Docs: alias-registry default-model section + README_SIRI. **Deploy window PENDING** (batched, explicit ask — may share the window with the nemo chonk / `matrix-main` switch): skill-runner rebuild + recreate, mcp_knowledge/vision/mysql/kanban recreate, presenton recreate; litellm untouched by this follow-up. The drift guard now covers MCP standalone fallbacks and rejects stale matrix-coder pins. File↔DB agree (`accepted`).
 
-## Current state (2026-12-17, afternoon)
+## Previous current state (2026-12-17, afternoon)
 
 - **Dreamer dedupe-detection recurrence #5 closed** —
   `tier2-dreamer-dedupe-detection-chuck-20261217` (filed by the FIRST dream
@@ -162,7 +177,7 @@ the gateway extraction callback.
     `workspace/dedupe-analysis-20261216/`). Post-clean duplication pass:
     32 findings → 0.
 
-## Current state (2026-12-16)
+## Previous current state (2026-12-16)
 
 - **Dedupe follow-up pair — BOTH APPLIED 2026-12-16** (chuck: "lets do 1
   then 2"), implemented + tested + deployed (skill-runner rebuild,
@@ -192,7 +207,7 @@ the gateway extraction callback.
   false-positive tuning** — observation window closed, suppressors added,
   `OBSERVATION_MODE=0` (commit `52b8ce5`; `security_todo.md` §Phase 10).
 
-## Current state (2026-12-13)
+## Previous current state (2026-12-13)
 
 - **2026-12-13 harness-plan batch (3 tier2 proposals, all decided by chuck
   after reviewing the audit reports):**

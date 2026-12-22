@@ -213,6 +213,14 @@ panel. This avoids displaying misleading zeroes for uncollected metrics. The
 remaining panels use the available node exporter/DCGM series; re-add an optional
 panel only after enabling and verifying its collector.
 
+The Security Status panels in `security-monitoring.json` and
+`homelab-overview.json` use a binary query: each condition is aggregated and
+compared with `> bool`, the boolean results are summed, and the final result is
+compared with `> bool 0`. Scan timestamps use `min()` so one stale host cannot
+be hidden by a newer host. Do not replace this with a bare `>`/`or` chain:
+that returns raw anomaly counts and can miss a true condition behind a false
+left operand.
+
 `harness-execution.json` uses a snapshot quantile for skill-job duration so an
 idle hour does not blank the panel. Its QA-round quantile panel is omitted until
 the live skill-runner exports cumulative `task_qa_rounds_histogram` buckets; the

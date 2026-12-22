@@ -637,6 +637,13 @@ PY
 # commit = files changed under the public file edge = tamper (P0 per
 # spec 11.4). Deploy-branch drift vs origin is normal git-sync lag
 # (note), not tamper.
+# The daily unit runs as root, while git-sync owns the worktree as chuck.
+# Trust only this exact worktree for these read-only commands; do not change
+# root's global safe.directory configuration.
+portal_git() {
+  git -c safe.directory="$INTEGRITY_WORKTREE" -C "$INTEGRITY_WORKTREE" "$@"
+}
+
 check_content_integrity() {
   command -v git >/dev/null 2>&1 || {
     add_finding note integrity "git unavailable — content integrity check skipped"
@@ -651,17 +658,19 @@ check_content_integrity() {
     return 0
   fi
   local head_sha dirty remote_sha
-  head_sha="$(git -C "$INTEGRITY_WORKTREE" rev-parse HEAD 2>/dev/null || true)"
+  head_sha="$(portal_git rev-parse HEAD 2>/dev/null || true)"
   if [[ -z "$head_sha" ]]; then
     add_finding anomaly integrity "deployed worktree unreadable as a git worktree: $INTEGRITY_WORKTREE" "git rev-parse failed"
     return 0
   fi
   INTEGRITY_SHA="$head_sha"
-  dirty="$(git -C "$INTEGRITY_WORKTREE" status --porcelain 2>/dev/null | head -20 || true)"
+  dirty="$(portal_git status --porcelain 2>/dev/null | head -20 || true)"
   if [[ -n "$dirty" ]]; then
     add_finding critical integrity "DEPLOYED CONTENT TAMPER: portal worktree differs from its checked-out commit ($head_sha) — files changed under the public file edge (P0 per spec 11.4)" "$dirty"
   fi
-  remote_sha="$(GIT_TERMINAL_PROMPT=0 timeout 20 git -C "$INTEGRITY_WORKTREE" ls-remote origin refs/heads/deploy 2>/dev/null | awk '{ print $1 }' || true)"
+  # timeout(1) cannot invoke portal_git (a shell function); repeat the
+  # scoped Git options directly for the remote comparison.
+  remote_sha="$(GIT_TERMINAL_PROMPT=0 timeout 20 git -c safe.directory="$INTEGRITY_WORKTREE" -C "$INTEGRITY_WORKTREE" ls-remote origin refs/heads/deploy 2>/dev/null | awk '{ print $1 }' || true)"
   if [[ -z "$remote_sha" ]]; then
     add_finding note integrity "deploy-branch remote compare skipped (ls-remote failed or unauthorized)" "git ls-remote origin refs/heads/deploy"
   elif [[ "$remote_sha" != "$head_sha" ]]; then
@@ -908,6 +917,8 @@ zpath, snap_path, run_id = sys.argv[1], sys.argv[2], sys.argv[3]
 try:
     with zipfile.ZipFile(zpath) as z:
         cur = json.loads(z.read("probe-results.json"))
+        if not isinstance(cur, dict) or not isinstance(cur.get("checks"), list):
+            raise ValueError("probe-results.json must contain an object with a checks list")
 except Exception as e:
     print("note\td8-probes\tartifact parse failed: %s" % e)
     sys.exit(0)
@@ -943,6 +954,11 @@ if first:
 os.makedirs(os.path.dirname(snap_path) or ".", exist_ok=True)
 with open(snap_path, "w") as f:
     json.dump(cur, f, indent=1)
+# A repeat all-pass run has no failure/recovery/missing-check lines to print.
+# Emit an acknowledgement so the shell does not mistake empty stdout for a
+# parser failure. The shell consumes this status line without adding a note.
+passed = sum(1 for c in checks if isinstance(c, dict) and c.get("status") == "pass")
+print("status\td8-probes\tingested %d/%d passing checks (run %s)" % (passed, len(checks), run_ts))
 PYEOF
 )"
   if [[ -z "$out" ]]; then
@@ -952,6 +968,7 @@ PYEOF
   local sev2 name2 detail2
   while IFS=$'\t' read -r sev2 name2 detail2; do
     [[ -n "$sev2" ]] || continue
+    [[ "$sev2" == "status" ]] && continue
     add_finding "$sev2" "$name2" "$detail2"
   done <<<"$out"
   return 0
