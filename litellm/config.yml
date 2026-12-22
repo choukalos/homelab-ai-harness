@@ -1,32 +1,30 @@
 # PROPOSED 2026-12-21 — matrix-main (nemo chonk 95B mxfp4 on Basalt, matrix:8000)
+# DECISION 2026-12-22 — Chuck selected full blocking for the legacy aliases.
 # (proposals/2026-12-21-tier1-litellm-matrix-main-alias.md).
 # REGENERATED from live config.yml (2026-12-15 state) + the switch diff:
 #   * ADD matrix-main — nemo chonk 95B mxfp4 (openai/nemochonk-95b-mxfp4)
 #     served by Basalt on matrix:8000 (replaces vLLM qwen38-27b on that
 #     port). Basalt requires an API key: os.environ/BASALT_API_KEY (entry
-#     in .env — chuck populates the value — passed by compose.ai-core.yml).
+#     in .env — populated by chuck — passed by compose.ai-core.yml).
 #   * ADD matrix-main-fast — same backend, supports_reasoning: false (the
 #     fast convention: matrix-coder-fast was the 27B with thinking off).
 #     NO fallback (convention: fast aliases hard-fail, main falls back).
-#   * DEPRECATE (kept, marked) matrix-coder + matrix-coder-fast —
-#     superseded by matrix-main/-fast. KEPT in the config per chuck
-#     2026-12-21 ("keep the old names but mark deprecated; clean up
-#     later"). Nothing routes to them (knob, skill defaults, and fallbacks
-#     all moved); their api_base is Basalt after the switch, so they 404
-#     upstream (qwen38-27b not found) until vLLM is re-homed — inert, not
-#     broken-in-use. Costs + windows archived in
-#     litellm/model-cost-archive.md. Cleanup pass: remove both entries +
-#     the HOMELAB_QWEN_VLLM_MODELS scope note + the creative-regression
-#     challenge-set version bump.
+#   * DEPRECATE (blocked, retained for rollback) matrix-coder + matrix-coder-fast —
+#     superseded by matrix-main/-fast. KEPT in the config with
+#     model_info.blocked: true so they disappear from /v1/models and reject
+#     direct requests. Nothing routes to them (knob, skill defaults, and
+#     fallbacks all moved). Costs + windows archived in
+#     litellm/model-cost-archive.md. Reviving either alias requires restoring
+#     a config with blocked: false (the knob alone is not a rollback path).
 #   * FALLBACKS — matrix-main -> studio-inkling-mini (as normal); the old
 #     matrix-copywriter -> matrix-coder leg moves to matrix-copywriter ->
 #     matrix-main (matrix-coder is deprecated and no longer a fallback
 #     target). matrix-copywriter itself is UNCHANGED (Ollama 11434 — not
 #     affected by the port-8000 swap).
 #   * GUARDRAIL SCOPE — .env gains HOMELAB_QWEN_VLLM_MODELS=
-#     matrix-main,matrix-main-fast (the reasoning_effort normalization
-#     scope; the code default matrix-coder,matrix-coder-fast no longer
-#     matches the live models — matrix asked for the new aliases in it).
+#     matrix-main,matrix-main-fast. The code default follows the staged
+#     aliases, but the legacy Qwen/vLLM effort remap MUST be probed against
+#     Basalt before apply; legacy aliases remain explicit rollback/test scopes.
 #   * UNCHANGED — studio-inkling-mini, matrix-copywriter, embeddings,
 #     homelab-embedding-v1, mcp_servers, general_settings, callbacks.
 # COST: matrix-main/-fast at $3/M input, $15/M output — the public Sonnet-4
@@ -81,11 +79,11 @@
 # litellm_settings.callbacks — a module change (homelab_guardrails.py is
 # file-mounted; the new callback INSTANCE lives in it). Rewrites
 # reasoning_effort before it reaches matrix's vLLM (Qwen4 template):
-#   - matrix-coder (thinking on): medium→high, minimal→low, off→none
+#   - Legacy matrix-coder (thinking on): medium→high, minimal→low, off→none
 #     (upstream 400s on medium/minimal; vLLM's deserializer rejects "off").
-#   - matrix-coder-fast (enable_thinking=false): ANY effort → none
+#   - Legacy matrix-coder-fast (enable_thinking=false): ANY effort → none
 #     (upstream rejects effort+thinking-off as "conflicting settings" —
-#     probed 2026-12-05).
+#     probed 2026-12-05). Basalt/matrix-main behavior is a separate probe.
 # Without this, a medium-effort request 400s AND the router silently
 # falls back to studio-inkling-mini (wrong model, invisible unless the
 # fallback also fails — which is how the matrix 400s surfaced).
@@ -207,7 +205,7 @@ model_list:
       supports_function_calling: true      # VERIFY — harness + pi agent depend on tool calling
       supports_parallel_function_calling: true  # VERIFY
       supports_vision: true                # on (runbook: 3.11 GiB vision tower in pack, verified) — probe at apply
-      supports_reasoning: true             # in HOMELAB_QWEN_VLLM_MODELS (effort remap)
+      supports_reasoning: true             # VERIFY Basalt effort vocabulary; legacy remap is not proof
       supports_response_schema: true       # VERIFY
       supports_prompt_caching: true        # VERIFY
       input_cost_per_token: 0.000003       # $3/M input (Sonnet-4 frontier anchor)
@@ -260,27 +258,18 @@ model_list:
       num_retries: 0
       timeout: 110
 
-  # ── DEPRECATED (2026-12-21) — qwen38-27b via vLLM (port 8000) ──────────
+  # ── DEPRECATED/BLOCKED (2026-12-21) — retained for config rollback ─────
   # matrix-coder + matrix-coder-fast are superseded by matrix-main /
-  # matrix-main-fast. KEPT in the config, marked deprecated (chuck
-  # 2026-12-21: "keep the old names but mark deprecated; clean up later";
-  # matrix: keeping them makes ROLLBACK easier). Nothing routes to them:
-  # the knob default, the skill defaults, and the router fallbacks all
-  # moved to matrix-main. ROLLBACK VALUE: if the new model misbehaves
-  # after the switch, the knob can go back to matrix-coder (one .env line
-  # + recreate window) WITHOUT a litellm config rollback — these entries
-  # are already live in the config. Precondition for that light rollback:
-  # vLLM must be serving qwen38-27b on matrix:8000 (if Basalt owns 8000
-  # and vLLM is re-homed elsewhere, re-point these two api_base lines —
-  # one line each — so the light rollback works while Basalt stays up).
-  # Their api_base is Basalt after the switch, so as written they 404
-  # upstream (model qwen38-27b not found) — inert, not broken-in-use.
-  # Costs + windows: litellm/model-cost-archive.md. CLEANUP PASS (only
-  # once the new model has proven itself): remove both entries, the
-  # HOMELAB_QWEN_VLLM_MODELS scope note, and this banner.
+  # matrix-main-fast. They remain here only with model_info.blocked: true:
+  # hidden from active /v1/models listings and rejected on direct requests.
+  # They must not appear as fallback sources or targets. To revive either
+  # alias, restore a config with blocked: false and re-home its qwen38-27b
+  # upstream if needed; changing only the harness knob is not sufficient.
+  # Costs + windows: litellm/model-cost-archive.md.
   - model_name: matrix-coder
     model_info:
       mode: chat
+      blocked: true
       max_input_tokens: 163840
       max_output_tokens: 32768
       supports_function_calling: true
@@ -307,6 +296,7 @@ model_list:
   - model_name: matrix-coder-fast
     model_info:
       mode: chat
+      blocked: true
       max_input_tokens: 163840
       max_output_tokens: 32768
       supports_function_calling: true
@@ -396,13 +386,13 @@ litellm_settings:
     # by compose.ai-core.yml; entry names the INSTANCE (cf_guard), not the
     # class. Model-agnostic: applies to every vision model in the harness.
     - homelab_guardrails.cf_guard
-    # reasoning_effort normalization (2026-12-05, 2nd proposal): matrix's
-    # vLLM (Qwen4 template, qwen38-27b behind matrix-coder / -fast)
-    # accepts only none/low/high/xhigh — clients sending medium/minimal/off
-    # got a 400 and a SILENT router fallback to studio-inkling-mini (or a
-    # hard 400 on -fast, which has no fallback). This guard rewrites
-    # medium→high / minimal→low / off→none on matrix-coder, and any effort
-    # →none on matrix-coder-fast (thinking-off: effort conflicts upstream).
+    # reasoning_effort normalization (2026-12-05, 2nd proposal): the legacy
+    # Qwen/vLLM qwen38-27b deployment accepted only none/low/high/xhigh;
+    # clients sending medium/minimal/off got a 400 and a SILENT router
+    # fallback to studio-inkling-mini (or a hard 400 on -fast). The legacy
+    # guard rewrote medium→high / minimal→low / off→none on matrix-coder,
+    # and any effort →none on matrix-coder-fast. The staged matrix-main scope
+    # requires a Basalt probe before apply; do not assume the legacy vocabulary.
     # Scoped by model name (HOMELAB_QWEN_VLLM_MODELS / _THINKING_OFF_MODELS);
     # OMLX/Ollama backends untouched. Unit-tested (31 tests in
     # tests/test_homelab_guardrails.py).
