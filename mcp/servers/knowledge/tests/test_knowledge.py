@@ -340,8 +340,9 @@ class TestToolLevelGate:
     async def test_kb_recent_changes_with_index(self):
         """order_by fast path: only points within the window, newest first."""
         from types import SimpleNamespace
-        now = "2026-08-29T00:00:00+00:00"
-        old = "2026-01-01T00:00:00+00:00"
+        now_dt = datetime.now(timezone.utc)
+        now = now_dt.isoformat()
+        old = (now_dt - timedelta(days=30)).isoformat()
         pts = [
             SimpleNamespace(id=1, payload={"kind": "doc", "source": "a", "ingested_at": now}),
             SimpleNamespace(id=2, payload={"kind": "doc", "source": "b", "ingested_at": old}),
@@ -363,7 +364,7 @@ class TestToolLevelGate:
         """Pre-migration collections have no ingested_at index: order_by
         fails and the tool must fall back to an unsorted scroll."""
         from types import SimpleNamespace
-        now = "2026-08-29T00:00:00+00:00"
+        now = datetime.now(timezone.utc).isoformat()
         pts = [
             SimpleNamespace(id=1, payload={"kind": "doc", "source": "a", "ingested_at": now}),
             SimpleNamespace(id=2, payload={"kind": "manifest", "ingested_at": now}),
