@@ -290,14 +290,16 @@ class TestHooks(TelemetryTestCase):
         asyncio.run(run())
         self.assertEqual(self.posted, [])
 
-    def test_failure_hook_reports_class_only(self):
+    def test_failure_hook_accepts_traceback_and_reports_class_only(self):
         self.record_post()
 
         async def run():
             guard = ht.HomelabTelemetry()
             await guard.async_post_call_failure_hook(
-                ValueError("body text with secrets"),
-                KeyDict(user_id="chuck"), data())
+                request_data=data(),
+                original_exception=ValueError("body text with secrets"),
+                user_api_key_dict=KeyDict(user_id="chuck"),
+                traceback_str="traceback with secrets")
             await asyncio.gather(*ht._pending_tasks(), return_exceptions=True)
 
         asyncio.run(run())

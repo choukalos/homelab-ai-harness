@@ -382,9 +382,12 @@ class HomelabTelemetry(CustomLogger):  # type: ignore[misc, valid-type]
 
     # -- failure hook (optional in the proxy build) ----------------------
     async def async_post_call_failure_hook(
-        self, original_exception: Exception, user_api_key_dict: Any,
-        request_data: dict
+        self, request_data: dict, original_exception: Exception,
+        user_api_key_dict: Any, traceback_str: Optional[str] = None
     ) -> None:
+        # LiteLLM v1.104 passes traceback_str by keyword. Accept it, but
+        # never log or include it: telemetry carries error class names only.
+        del traceback_str
         try:
             target = _telemetry_target(request_data, user_api_key_dict)
             if not target:
