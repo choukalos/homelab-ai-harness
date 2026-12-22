@@ -116,6 +116,10 @@ the gateway extraction callback.
 
 ## Current state (2026-12-22)
 
+- Dreamer dedupe-detection duplicate cleanup (2026-12-22): per Chuck's
+  keep-latest decision, recurrences dated 2026-12-18 through 2026-12-21 were
+  dismissed and moved to `archive/`; `tier2-dreamer-dedupe-detection-chuck-20261222`
+  remains the sole open copy. File↔DB drift rechecked: `0`.
 - Added open proposal
   [`tier2-cloudflared-quiet-window-update`](2026-12-22-tier2-cloudflared-quiet-window-update.md)
   for the deferred Cloudflared upgrade and tunnel/ingress verification. Its
