@@ -194,7 +194,12 @@ def _compute_metrics() -> Dict[str, Any]:
 def _build_histogram(values: List[float]) -> List[Tuple[float, int]]:
     """Build a histogram from a list of values.
 
-    Returns list of (bucket_upper_bound, count) tuples.
+    Returns cumulative (bucket_upper_bound, count) tuples.
+
+    Prometheus histogram buckets are cumulative: every observation belongs
+    to its first matching bucket and to every higher bucket, including
+    ``+Inf``.  Emitting only the first matching bucket makes
+    ``histogram_quantile`` invalid (and can produce an empty result).
     """
     if not values:
         return []
@@ -206,7 +211,8 @@ def _build_histogram(values: List[float]) -> List[Tuple[float, int]]:
     for value in values:
         for i, bucket in enumerate(buckets):
             if value <= bucket:
-                hist[i] = (bucket, hist[i][1] + 1)
+                for j in range(i, len(buckets)):
+                    hist[j] = (buckets[j], hist[j][1] + 1)
                 break
 
     return hist

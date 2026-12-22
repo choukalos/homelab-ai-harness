@@ -63,25 +63,19 @@ def test_build_histogram_empty():
 
 
 def test_build_histogram_single_value():
-    """Single value falls into the correct bucket."""
+    """Single value is counted in its bucket and every higher bucket."""
     hist = execution_metrics._build_histogram([5])
-    # Should have counts in buckets 0, 1, 2, 3, 5, 10, 20, 50, 100, 200, 500, 1000, inf
     assert len(hist) == 13
-    # Bucket 5 should have count 1
-    assert hist[4] == (5, 1)  # bucket=5, count=1
-    # All higher buckets should have count 0
-    for i in range(5, 13):
-        assert hist[i][1] == 0
+    assert [count for _, count in hist] == [0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1]
 
 
 def test_build_histogram_multiple_values():
-    """Multiple values distributed correctly across buckets."""
+    """Multiple values produce cumulative, monotonic bucket counts."""
     values = [0, 1, 2, 5, 10, 15, 50, 100, 500, 1000, 2000]
     hist = execution_metrics._build_histogram(values)
 
-    # Check that all values are accounted for (total count = len(values))
-    total_count = sum(count for _, count in hist)
-    assert total_count == len(values)
+    assert [count for _, count in hist] == [1, 2, 3, 3, 4, 5, 6, 7, 8, 8, 9, 10, 11]
+    assert hist[-1] == (float("inf"), len(values))
 
 
 def test_exposition_format():
@@ -89,8 +83,8 @@ def test_exposition_format():
     # Mock the metrics computation
     mock_metrics = {
         "outcome_counts": {"accepted": 10, "corrected": 2, "rejected": 1, "unknown": 5},
-        "qa_rounds_hist": [(0, 5), (1, 3), (2, 2), (float("inf"), 0)],
-        "time_to_accept_hist": [(60, 4), (300, 3), (float("inf"), 0)],
+        "qa_rounds_hist": [(0, 5), (1, 8), (2, 10), (float("inf"), 10)],
+        "time_to_accept_hist": [(60, 4), (300, 7), (float("inf"), 7)],
         "tokens_by_role": {"task": 50000, "qa": 10000},
     }
 
