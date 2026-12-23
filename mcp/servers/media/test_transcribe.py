@@ -312,11 +312,9 @@ def main() -> int:
             server.PIPELINE.transcribe(host_audio, non_blocking=True,
                                        **kwargs)
             ok(f"400: {kwargs}", False, "no error raised")
-        except urllib.error.HTTPError as e:
-            body = json.loads(e.read().decode())
+        except media_pipeline_client.PipelineError as e:
             ok(f"400: {kwargs}",
-               e.code == 400 and frag in body.get("error", ""),
-               f"({e.code} {body})")
+               "HTTP 400" in str(e) and frag in str(e), str(e))
 
     print("== client: poll_job (running -> done) ==")
     jid = server.PIPELINE.transcribe(host_audio, non_blocking=True)["job_id"]
