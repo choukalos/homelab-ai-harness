@@ -10,8 +10,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       fonts-dejavu-core poppler-utils \
     && rm -rf /var/lib/apt/lists/*
 
+# Build context is mcp/ so the shared egress guard comes from its single source.
 # Install Python dependencies from pyproject.toml
-COPY pyproject.toml .
+COPY servers/media/pyproject.toml .
 RUN pip install --no-cache-dir .
 
 # yt-dlp (YouTube audio ingest for media_transcribe_song) — pip, pinned
@@ -48,10 +49,16 @@ for name, url in fonts.items():
 EOF
 RUN fc-cache -f
 
-# Copy application code
-COPY server.py .
-COPY media_pipeline_client.py .
-COPY tab_pdf.py .
+# Copy application code.  Audiobook service/client modules are shared with
+# the authenticated Filebridge edge; Matrix remains the only worker.
+COPY servers/media/server.py .
+COPY servers/media/media_pipeline_client.py .
+COPY servers/media/tab_pdf.py .
+COPY servers/media/audiobook_pipeline_client.py .
+COPY servers/media/audiobook_service.py .
+COPY servers/media/audiobook_access.py .
+COPY servers/media/audiobook_tools.py .
+COPY egress_guard.py .
 
 EXPOSE 8000
 

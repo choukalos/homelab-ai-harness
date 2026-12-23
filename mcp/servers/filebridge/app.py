@@ -15,6 +15,15 @@ Face 1 (public HTTP, behind Caddy on siri.choukalos.com / choukalos.com):
                                  Matrix). The UPLOAD_MAX_MB cap is enforced
                                  at the relay too (Matrix enforces it as
                                  well — keep in sync).
+  POST /audiobook/upload       — raw book body, independently resolves the
+                                 caller through LiteLLM, allows chuck/dylan
+                                 only, and streams a capped upload to Matrix.
+                                 Returns an immediate job_id.
+  GET  /audiobook/history      — caller-owned book/preview history.
+  GET  /audiobook/status/{id}  — owner-checked bounded polling.
+  GET  /audiobook/{id}/artifact/{kind} — owner-checked streaming artifact.
+                                 All are behind Caddy's existing key-gated
+                                 /media/pipeline/audiobook/* mount.
   GET  /media/files/dl/{token} — 1b bridge-minted signed token (P12-B):
                                  path-bound, TTL'd (1-168 h), in-process
                                  store; the token IS the credential.
@@ -50,8 +59,10 @@ Face 3 (ai-net only — P12-C): the publish engine endpoint
 
 No public upload of work-area files (D10). No secrets in this container,
 ever: env is FILEBRIDGE_PORT, MEDIA_PIPELINE_URL, MEDIA_ROOT, UPLOAD_MAX_MB,
-PULL_MAX_MB, FILEBRIDGE_PUBLIC_URL, TZ — no LiteLLM / memory / master / API
-keys.
+PULL_MAX_MB, FILEBRIDGE_PUBLIC_URL, TZ, plus the non-secret
+LITELLM_PROXY_URL for audiobook identity checks and a fixed
+AUDIOBOOK_ALLOWED_USERS=chuck,dylan policy (validated at startup) — no LiteLLM
+/ memory / master / API credentials.
 
 Registry (filebridge.yaml): public_file_serving + work_areas +
 publish_targets — linted at boot (fail-fast) and standalone
@@ -75,6 +86,7 @@ import httpx
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 
+import audiobook_edge
 import fileops
 import mcp_face
 import publish_engine
@@ -90,6 +102,21 @@ MEDIA_PIPELINE_URL = os.environ.get("MEDIA_PIPELINE_URL", "http://192.168.4.55:8
 MEDIA_ROOT = Path(os.environ.get("MEDIA_ROOT", "/home/chuck/data/media"))
 UPLOAD_MAX_MB = int(os.environ.get("UPLOAD_MAX_MB", "500"))
 UPLOAD_MAX_BYTES = UPLOAD_MAX_MB * 1024 * 1024
+# Non-secret internal identity endpoint for the authenticated audiobook face.
+# No LiteLLM credential is stored in this container or forwarded to Matrix.
+LITELLM_PROXY_URL = os.environ.get(
+    "LITELLM_PROXY_URL", "http://litellm-proxy:4000"
+).rstrip("/")
+AUDIOBOOK_ALLOWED_USERS = frozenset({"chuck", "dylan"})
+_CONFIGURED_AUDIOBOOK_USERS = frozenset(
+    value.strip() for value in os.environ.get(
+        "AUDIOBOOK_ALLOWED_USERS", "chuck,dylan"
+    ).split(",") if value.strip()
+)
+if _CONFIGURED_AUDIOBOOK_USERS != AUDIOBOOK_ALLOWED_USERS:
+    # The audiobook boundary is a hard Chuck/Dylan policy, not a deployment-
+    # configurable family grant. Fail closed at startup on any drift.
+    raise RuntimeError("AUDIOBOOK_ALLOWED_USERS must be exactly chuck,dylan")
 # Policy file: next to this file in the image; overridable via env for tests.
 POLICY_FILE = Path(os.environ.get("FILEBRIDGE_POLICY", Path(__file__).parent / "filebridge.yaml"))
 
@@ -193,6 +220,20 @@ def _log_end(rlog: _RequestLog, status: int, bytes_in: int, bytes_out: int) -> N
     rlog.bytes_in = bytes_in
     rlog.bytes_out = bytes_out
     rlog.emit()
+
+
+# Authenticated audiobook intake/polling/artifacts.  These routes are registered
+# before the MCP mount and are reachable publicly only through Caddy's existing
+# key-gated /media/pipeline/audiobook/* mount.
+audiobook_edge.register_audiobook_routes(
+    app,
+    pipeline_url=MEDIA_PIPELINE_URL,
+    litellm_url=LITELLM_PROXY_URL,
+    allowed_users=AUDIOBOOK_ALLOWED_USERS,
+    max_bytes=UPLOAD_MAX_BYTES,
+    request_logger=_RequestLog,
+    log_end=_log_end,
+)
 
 
 # ---------------------------------------------------------------------------

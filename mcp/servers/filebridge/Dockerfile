@@ -8,6 +8,7 @@ RUN pip install --no-cache-dir .
 
 # Copy application code + registry config (P12-A + P12-B + P12-C)
 COPY app.py .
+COPY audiobook_edge.py .
 COPY registry.py .
 COPY tokens.py .
 COPY fileops.py .

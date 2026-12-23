@@ -45,6 +45,9 @@ Tools (GPU-host media-pipeline service, MEDIA_PIPELINE_URL, :8189 on Matrix):
   - media_download(url, ...)                      URL -> media_jobs (sync)
   - media_put(local_file, subdirectory)           Local staging file -> media_jobs (sync)
   - media_pull(path|job_id, ttl_hours, local_dir) Signed public URL (+ optional local copy)
+  - audiobook_submit/status/history/resume/preview/fetch/voices
+    Chuck/Dylan-only audiobook tools with owner-scoped state and artifacts.
+    Generic media tools never expose audiobook jobs or artifacts.
 
 All GPU work happens on the pipeline host (ComfyUI + VLLM + TTS/music/SFX
 workers); this container only POSTs jobs, polls, and downloads results.
@@ -84,6 +87,14 @@ from mcp.server import FastMCP
 from mcp.server.fastmcp import Context
 
 from media_pipeline_client import MediaPipelineClient, PipelineError, _JOB_PREFIX
+from audiobook_access import (
+    AUDIOBOOK_TOOL_PREFIX,
+    AudiobookAccessGuard,
+    audiobook_error_result,
+)
+from audiobook_pipeline_client import MatrixClient as AudiobookMatrixClient
+from audiobook_service import AudiobookService, ServiceError
+from audiobook_tools import register_audiobook_tools
 import tab_pdf
 
 logger = logging.getLogger("mcp_media")
@@ -130,6 +141,36 @@ MEDIA_USER: str = os.environ.get("MEDIA_USER", "unknown")
 MEDIA_CLIENT: str = os.environ.get("MEDIA_CLIENT", "pi")
 _USER_CACHE: dict[str, str] = {}
 
+# Audiobook state is lazy so importing the existing media server (including
+# its standalone tests) has no filesystem or network side effects.  The
+# service deliberately has no MEDIA_USER fallback: only a verified Chuck or
+# Dylan key can enter the audiobook namespace.
+AUDIOBOOK_SERVICE = None
+AUDIOBOOK_GUARD = None
+
+
+def _audiobook_service() -> AudiobookService:
+    global AUDIOBOOK_SERVICE
+    if AUDIOBOOK_SERVICE is None:
+        AUDIOBOOK_SERVICE = AudiobookService(
+            root=os.environ.get(
+                "AUDIOBOOK_WORKSPACE", "/home/chuck/workspace/audio-book"
+            ),
+            workspace_root=os.environ.get(
+                "AUDIOBOOK_WORKSPACE_ROOT", "/home/chuck/workspace"
+            ),
+            matrix=AudiobookMatrixClient(PIPELINE.base),
+            litellm_url=LITELLM_PROXY_URL,
+        )
+    return AUDIOBOOK_SERVICE
+
+
+def _audiobook_guard() -> AudiobookAccessGuard:
+    global AUDIOBOOK_GUARD
+    if AUDIOBOOK_GUARD is None:
+        AUDIOBOOK_GUARD = AudiobookAccessGuard(_audiobook_service)
+    return AUDIOBOOK_GUARD
+
 
 def _caller_key(ctx: Optional[Context]) -> Optional[str]:
     """Extract the caller's API key from the forwarded Authorization header."""
@@ -168,11 +209,70 @@ def _resolve_user(ctx: Optional[Context]) -> str:
                        exc, MEDIA_USER)
     return MEDIA_USER
 
+
+def _authorization_from_ctx(ctx: Optional[Context]) -> Optional[str]:
+    """Return the complete forwarded Authorization value, if one exists."""
+    try:
+        return ctx.request_context.request.headers.get("authorization")
+    except Exception:
+        return None
+
+
+def _http_request(ctx: Optional[Context]):
+    """Distinguish a real HTTP request from direct in-process test calls."""
+    try:
+        return ctx.request_context.request
+    except Exception:
+        return None
+
+
+class AudiobookMediaFastMCP(FastMCP):
+    """Filter audiobook discovery and close generic-media side doors.
+
+    Real HTTP discovery hides audiobook schemas unless the forwarded key is
+    verified as Chuck or Dylan.  Direct in-process discovery remains available
+    to standalone tests.  Generic media calls reject references to audiobook
+    jobs; list/queue responses filter those jobs unconditionally.
+    """
+
+    async def list_tools(self):
+        tools = await super().list_tools()
+        ctx = self.get_context()
+        request = _http_request(ctx)
+        if request is None:
+            return tools
+        authorization = request.headers.get("authorization")
+        if authorization:
+            try:
+                await asyncio.to_thread(_audiobook_service().authenticate, authorization)
+            except Exception:
+                # Identity unavailable, revoked, or non-family: hide the
+                # schemas rather than failing the whole multi-server listing.
+                pass
+            else:
+                return tools
+        return [tool for tool in tools if not tool.name.startswith(AUDIOBOOK_TOOL_PREFIX)]
+
+    async def call_tool(self, name: str, arguments: dict):
+        if not name.startswith(AUDIOBOOK_TOOL_PREFIX):
+            try:
+                await asyncio.to_thread(
+                    _audiobook_guard().check_generic_call, name, arguments or {}
+                )
+            except Exception as exc:
+                return audiobook_error_result(exc)
+            result = await super().call_tool(name, arguments)
+            if name in {"media_list_jobs", "media_queue_status"}:
+                return _audiobook_guard().filter_result(name, result)
+            return result
+        return await super().call_tool(name, arguments)
+
+
 # ---------------------------------------------------------------------------
 # FastMCP instance
 # ---------------------------------------------------------------------------
 
-mcp = FastMCP(
+mcp = AudiobookMediaFastMCP(
     name="mcp_media",
     instructions=(
         "Media operations via the GPU-host media-pipeline (blocking; jobs run "
@@ -228,6 +328,11 @@ mcp = FastMCP(
         "media_lipsync (no media_jobs round-trip needed).\n"
     ),
     host=MCPS_HOST,
+)
+register_audiobook_tools(
+    mcp,
+    service_getter=_audiobook_service,
+    authorization_getter=_authorization_from_ctx,
 )
 
 # ---------------------------------------------------------------------------
@@ -1324,6 +1429,7 @@ async def media_list_jobs(status: str = "running", client: Optional[str] = None,
         res = await asyncio.to_thread(
             PIPELINE.list_jobs, status=status, client=client, user=user,
             flow=flow, since=since, limit=max(1, min(int(limit), 200)))
+        res = _audiobook_guard().filter_result("media_list_jobs", res)
         logger.info("LIST_JOBS status=%s client=%s user=%s flow=%s since=%s "
                     "limit=%s -> count=%d",
                     status, client, user, flow, since, limit, res.get("count", 0))
@@ -1382,6 +1488,7 @@ async def media_queue_status(ctx: Context = None) -> dict:
     """GET /health -> queue summary (M3)."""
     try:
         res = await asyncio.to_thread(PIPELINE.queue_status)
+        res = _audiobook_guard().filter_result("media_queue_status", res)
         logger.info("QUEUE_STATUS ok=%s pending=%s running=%d queued=%d",
                     res.get("ok"), res.get("pending"),
                     len(res.get("running") or []),

@@ -239,10 +239,41 @@ picks up from the approved project store (`media_project_get` first).
 | `MEDIA_STAGING_DIR` | `/home/chuck/workspace/media` | Local-file input root for `media_put` / trim / freeze / caption (rw-mounted; scratch, cleaned by `scripts/cleanup-media-staging.sh`) |
 | `MEDIA_PUBLIC_URL` | `https://siri.choukalos.com/media/pipeline` | Public base for `media_pull` signed URLs (Caddy route → matrix `:8189`) |
 | `LITELLM_PROXY_URL` | `http://litellm-proxy:4000` | Proxy used to resolve caller key → user |
-| `MEDIA_USER` | `unknown` | Fallback user when no Authorization header (Thor: `chuck`) |
+| `MEDIA_USER` | `unknown` | Generic-media fallback user when no Authorization header (Thor: `chuck`); never used for audiobook identity |
 | `MEDIA_CLIENT` | `pi` | Calling-app label stamped on jobs |
 
 Transport: SSE on `0.0.0.0:8000` (`/sse`).
+
+## Audiobook tools (working tree; deployment gated)
+
+The shared server also registers `audiobook_submit`, `audiobook_status`,
+`audiobook_history`, `audiobook_resume`, `audiobook_preview`,
+`audiobook_fetch`, and `audiobook_voices`. These are not a second generic
+`media_*` interface:
+
+- Only a forwarded LiteLLM credential resolving to `chuck` or `dylan` exposes
+  the audiobook schemas or calls them. Missing, internal-service, kanban, and
+  other identities fail closed; `MEDIA_USER` is never an audiobook fallback.
+- Jobs, staged books, history, and fetched artifacts are owner-scoped. Generic
+  media tools reject audiobook job/path references, including nested and
+  durable-ledger references, and filter audiobook records from generic lists.
+- Submissions return immediately with a `job_id`; callers poll rather than wait
+  for a whole book. Remote raw uploads use the authenticated Caddy/Filebridge
+  `/media/pipeline/audiobook/*` edge, which assigns identity server-side and
+  does not forward caller credentials to Matrix.
+- XTTS-v2 does not apply `style_prompt`. Inspect `style_application`; never
+  infer that narration style was applied from request metadata. Public MCP and
+  HTTP responses use explicit metadata/artifact allowlists: book/preview text,
+  chapter content, payloads, source paths, upstream error bodies, and style
+  prompts are not returned.
+- Filebridge rejects any configured audiobook allowlist other than exactly
+  `chuck,dylan` at startup; there is no family or default-user fallback.
+- Matrix remains the OCR/ingestion/TTS worker. The MCP container does not mount
+  GPU devices, Matrix job directories, or media libraries.
+
+The live deployment still contains the older isolated `mcp_audiobooks`
+service until the authorized shared-server cutover. See
+`litellm/audiobooks-access-group.md` for the access-group and rollout gates.
 
 ## Public route (2026-09-07)
 
@@ -255,8 +286,13 @@ matrix `:8189` and exposes exactly two paths:
 |---|---|---|
 | `GET /media/pipeline/dl/<token>` | none (token IS the credential) | `GET /dl/<token>` |
 | `POST /media/pipeline/upload` | `X-Api-Key` (chuck/dylan LiteLLM key) | `POST /upload` |
+| `POST /media/pipeline/audiobook/upload` | `X-Api-Key` (chuck/dylan only) | authenticated Filebridge → Matrix audiobook ingestion |
+| `GET /media/pipeline/audiobook/history` | `X-Api-Key` (chuck/dylan only) | owner-scoped audiobook history |
+| `GET /media/pipeline/audiobook/status/{job_id}` | `X-Api-Key` (chuck/dylan only) | owner/namespace-checked status |
+| `GET /media/pipeline/audiobook/{job_id}/artifact/{artifact}` | `X-Api-Key` (chuck/dylan only) | owner-checked artifact stream |
 
-Everything else under `/media/pipeline/*` → 404. In particular
+Everything else under `/media/pipeline/*` → 404, apart from the explicitly
+key-gated audiobook routes above. In particular
 `/dl_token` (token minting) and the rest of the pipeline API stay
 **LAN-only**. Cloudflare cache rule for `/media/pipeline/dl/*` is in place
 (2026-09-07, dashboard): the edge does not cache (`cf-cache-status:
@@ -273,8 +309,10 @@ user (metered in the pipeline's `/metrics` + `jobs.jsonl`):
    mcp_media), the caller's LiteLLM API key is forwarded in the
    `Authorization` header (same pattern as `mcp_memory`).
 2. `server.py` resolves key → user via `GET {LITELLM_PROXY_URL}/key/info`
-   (`info.user_id`), cached in-process; falls back to `MEDIA_USER` on any
-   failure (a job is never blocked by identity resolution).
+   (`info.user_id`), cached in-process. Generic media retains its existing
+   `MEDIA_USER` fallback on identity-resolution failure; audiobook discovery
+   hides its schemas and audiobook calls fail closed instead of inheriting
+   that fallback.
 3. JSON endpoints carry `user`/`client` in the body; multipart endpoints
    (`/images/edit`, `/shots`, `/sfx`) carry them as form fields.
 

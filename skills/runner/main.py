@@ -722,6 +722,9 @@ class LiteLLMClient:
         timeout: float = 120.0,
     ) -> None:
         self.base_url = (base_url or LITELLM_BASE_URL).rstrip("/")
+        # Keep the caller credential separate from the master-key fallback.
+        # MCP media auth must never turn an internal/no-key call into Chuck.
+        self.caller_api_key = api_key
         self.api_key = api_key or LITELLM_API_KEY
         self.user_id = user_id
         self._timeout = Timeout(timeout)
@@ -742,6 +745,28 @@ class LiteLLMClient:
             headers["Authorization"] = f"Bearer {self.api_key}"
         if self.user_id:
             headers["LiteLLM-User-Id"] = self.user_id
+        return headers
+
+    def _mcp_headers(self) -> dict[str, str]:
+        """Bind the caller key to mcp_media for MCP fan-out.
+
+        LiteLLM deliberately withholds request-wide Authorization during
+        multi-server discovery.  The per-server form
+        x-mcp-mcp_media-authorization is the supported way to give that one
+        upstream its caller credential without replaying it to other servers.
+        It is added only to MCP requests, never to chat completions.
+        """
+        headers = self._auth_headers()
+        if self.caller_api_key:
+            headers["x-mcp-mcp_media-authorization"] = f"Bearer {self.caller_api_key}"
+        else:
+            # LiteLLM prefers this media-only credential over the request-wide
+            # master Authorization.  An invalid value hides audiobook tools and
+            # makes audiobook calls fail closed, while other MCP servers retain
+            # their existing master-key behavior.
+            headers["x-mcp-mcp_media-authorization"] = (
+                "Bearer __skill_runner_caller_key_required__"
+            )
         return headers
 
     async def close(self) -> None:
@@ -826,6 +851,7 @@ class LiteLLMClient:
         response = await client.post(
             "/mcp-rest/tools/call",
             json={"name": tool_name, "arguments": arguments, "server_id": server_id},
+            headers=self._mcp_headers(),
         )
         response.raise_for_status()
         data = response.json()
@@ -882,7 +908,9 @@ class LiteLLMClient:
     async def mcp_list_tools(self) -> dict[str, Any]:
         """Call /mcp-rest/tools/list to discover available MCP tools."""
         client = await self._get_client()
-        response = await client.get("/mcp-rest/tools/list")
+        response = await client.get(
+            "/mcp-rest/tools/list", headers=self._mcp_headers()
+        )
         response.raise_for_status()
         return response.json()
 
@@ -904,6 +932,7 @@ class _SyncLiteLLMWrapper:
     # Shared config from the original client
     _base_url: str = ""
     _api_key: str = ""
+    _caller_api_key: Optional[str] = None
 
     # Reusable thread pool for async execution
     _thread_pool: concurrent.futures.ThreadPoolExecutor = None
@@ -911,6 +940,7 @@ class _SyncLiteLLMWrapper:
     def __init__(self, client: LiteLLMClient) -> None:
         self._base_url = client.base_url
         self._api_key = client.api_key
+        self._caller_api_key = client.caller_api_key
         self._user_id = client.user_id
 
     @property
@@ -941,6 +971,9 @@ class _SyncLiteLLMWrapper:
                 user_id=self._user_id,
                 timeout=LLM_CALL_TIMEOUT,
             )
+            # The effective master key is still used for ordinary LLM calls;
+            # only the original caller credential is eligible for media MCP.
+            local_client.caller_api_key = self._caller_api_key
             try:
                 coro = coro_factory(local_client)
                 return loop.run_until_complete(coro)

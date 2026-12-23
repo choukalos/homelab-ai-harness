@@ -120,6 +120,10 @@
 	#                               TTL 1–168h). Range requests supported.
 	#   /media/pipeline/upload      local-file upload — authenticated
 	#                               (X-Api-Key = chuck/dylan LiteLLM key).
+	#   /media/pipeline/audiobook/* raw book intake + owner-checked history,
+	#                               polling and artifacts — same Chuck/Dylan
+	#                               key gate, with an independent LiteLLM
+	#                               identity check in Filebridge.
 	# Everything else under /media/pipeline/* -> 404: the rest of the
 	# pipeline API (jobs, /files/*, /dl_token, ...) stays LAN-only.
 	@siri_pipeline {
@@ -142,6 +146,14 @@
 		handle /upload {
 			@noAuth expression {http.request.header.X-Api-Key} != '{$LITELLM_KEY_CHUCK}' && {http.request.header.X-Api-Key} != '{$LITELLM_KEY_DYLAN}'
 			respond @noAuth "Unauthorized" 401
+			reverse_proxy http://mcp_filebridge:8000
+		}
+		# Audiobook raw-body intake and owner-scoped read APIs.  Filebridge
+		# repeats identity/ownership checks; Caddy never forwards X-Api-Key to
+		# Matrix.  No raw MCP or unauthenticated artifact route is exposed.
+		handle /audiobook/* {
+			@noAudiobookAuth expression {http.request.header.X-Api-Key} != '{$LITELLM_KEY_CHUCK}' && {http.request.header.X-Api-Key} != '{$LITELLM_KEY_DYLAN}'
+			respond @noAudiobookAuth "Unauthorized" 401
 			reverse_proxy http://mcp_filebridge:8000
 		}
 		respond "Not Found" 404

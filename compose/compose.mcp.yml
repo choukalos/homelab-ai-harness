@@ -153,7 +153,9 @@ services:
 
   mcp_media:
     build:
-      context: ../mcp/servers/media
+      # mcp/ context bundles the shared egress guard from its single source.
+      context: ../mcp
+      dockerfile: servers/media/Dockerfile
     container_name: mcp_media
     # Run as chuck (uid/gid 1000): writes land in data/media/generated +
     # workspace/media (staging) — outputs must be chuck-owned.
@@ -177,9 +179,15 @@ services:
       - LITELLM_PROXY_URL=http://litellm-proxy:4000
       - MEDIA_USER=chuck
       - MEDIA_CLIENT=pi
+      # Audiobook state is owner-scoped.  The parent workspace is read-only;
+      # only the audio-book and media staging roots are writable.
+      - AUDIOBOOK_WORKSPACE=/home/chuck/workspace/audio-book
+      - AUDIOBOOK_WORKSPACE_ROOT=/home/chuck/workspace
     volumes:
       - /home/chuck/data/media/generated:/home/chuck/data/media/generated
-      - /home/chuck/workspace/media:/home/chuck/workspace/media
+      - /home/chuck/workspace:/home/chuck/workspace:ro
+      - /home/chuck/workspace/media:/home/chuck/workspace/media:rw
+      - /home/chuck/workspace/audio-book:/home/chuck/workspace/audio-book:rw
     restart: unless-stopped
     networks:
       - ai-net
@@ -192,9 +200,10 @@ services:
     # publish-target mounts only (media staging, NAS store + published/,
     # blog public drop); the rest of data/media stays ro. P12-A/B/C
     # (SEC-12, 2026-11-26): the homelab's single public file edge. Minimal
-    # env by design — NO LiteLLM/memory/master/API keys (env check is a
-    # hard gate: docker inspect | grep -ciE 'litellm|memory|master|api_key'
-    # must be 0). No host port: Caddy reaches it on ai-net (debug: docker
+    # env by design — no LiteLLM/memory/master/API *credentials*. The
+    # non-secret LITELLM_PROXY_URL is used only to resolve caller identity for
+    # the authenticated audiobook HTTP edge; no key is stored or forwarded to
+    # Matrix. No host port: Caddy reaches it on ai-net (debug: docker
     # run --rm --network ai-net curlimages/curl -s
     # http://mcp_filebridge:8000/health). Kill switch: docker stop
     # mcp_filebridge kills the public file routes; Matrix untouched.
@@ -202,6 +211,10 @@ services:
     environment:
       - FILEBRIDGE_PORT=8000
       - MEDIA_PIPELINE_URL=http://192.168.4.55:8189
+      # Non-secret internal URL for /key/info; audiobook allowlist is fixed to
+      # Chuck/Dylan and missing/unverified identities fail closed.
+      - LITELLM_PROXY_URL=http://litellm-proxy:4000
+      - AUDIOBOOK_ALLOWED_USERS=chuck,dylan
       - MEDIA_ROOT=/home/chuck/data/media
       # Mirrors Matrix MEDIA_UPLOAD_MAX_MB (default 500) — keep in sync if
       # Matrix's cap changes.
