@@ -9,8 +9,15 @@ Personal homelab focused on:
 - CI/CD driven self-hosted services
 - Privacy-first architecture
 
-## Current state (2026-12-22)
+## Current state (2026-12-23)
 
+- Documentation cleanup archived the completed fast-video path plan at
+  `docs/operations/fast-video-path-plan-archive.md`; the genuinely active
+  `mcp_admin_todo.md` and `security_todo.md` plans remain open.
+- Media continuity source is published at `dcb9c6f`, but live Thor tool exposure
+  and Skill Hub registration remain pending. The transcribe mock suite passed
+  57 checks after correcting its stale HTTP-error assertion; no live render or
+  deployment was performed by that test cleanup.
 - Security baseline refreshed as root at `2026-12-22T20:56:26Z`; a read-only
   comparison found no current container, timer, or listener drift.
 - Security monitoring repairs are implemented and locally verified; see the
