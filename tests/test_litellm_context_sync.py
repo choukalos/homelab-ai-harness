@@ -146,7 +146,11 @@ class ResolutionTests(unittest.TestCase):
         class FakeResp:
             def __enter__(self): return self
             def __exit__(self, *a): return False
-            def read(self): return json.dumps({"data": [{"id": "m1", "max_model_len": 30000}]}).encode()
+            def read(self): return json.dumps({"data": [
+                {"id": "m1", "max_model_len": 30000},
+                {"id": "basalt-model", "context_length": 262144},
+                {"id": "nested-model", "meta": {"n_ctx": 131072}},
+            ]}).encode()
 
         orig_dns, orig_urlopen = socket.gethostbyname, sync_mod.urllib.request.urlopen
         try:
@@ -163,7 +167,9 @@ class ResolutionTests(unittest.TestCase):
                 {"macstudio": "192.168.4.56"}, {"OMLX_API_KEY": "sekrit"})
             self.assertEqual(captured["url"], "http://192.168.4.56:8000/v1/models")
             self.assertEqual(captured["auth"], "Bearer sekrit")
-            self.assertEqual(up, {"m1": 30000})
+            self.assertEqual(up, {
+                "m1": 30000, "basalt-model": 262144, "nested-model": 131072,
+            })
             self.assertEqual(errs, [])
         finally:
             socket.gethostbyname = orig_dns
@@ -171,9 +177,9 @@ class ResolutionTests(unittest.TestCase):
 
 
 class SyncEndToEndTests(unittest.TestCase):
-    def _write_sample(self):
+    def _write_sample(self, text=SAMPLE):
         fh = tempfile.NamedTemporaryFile("w", suffix=".yml", delete=False)
-        fh.write(SAMPLE)
+        fh.write(text)
         fh.close()
         self.addCleanup(os.unlink, fh.name)
         return fh.name
@@ -222,6 +228,24 @@ class SyncEndToEndTests(unittest.TestCase):
             self.assertEqual(second["errors"], [])
         finally:
             sync_mod.fetch_upstream_models = orig
+
+    def test_blocked_models_are_skipped(self):
+        blocked_sample = SAMPLE.replace(
+            "      mode: chat" + chr(10) + "      max_input_tokens: 196608",
+            "      mode: chat" + chr(10) + "      blocked: true" + chr(10) + "      max_input_tokens: 196608",
+        )
+        path = self._write_sample(blocked_sample)
+        orig = sync_mod.fetch_upstream_models
+        try:
+            sync_mod.fetch_upstream_models = fake_fetch
+            report = sync_mod.sync(path, env_file=None, fix=False)
+        finally:
+            sync_mod.fetch_upstream_models = orig
+        self.assertEqual(report["skipped_blocked"], ["matrix-coder"])
+        self.assertEqual(report["summary"]["checked"], 1)
+        by_name = {m["name"]: m for m in report["models"]}
+        self.assertNotIn("matrix-coder", by_name)
+        self.assertFalse(any("qwen38-27b" in e for e in report["errors"]))
 
     def test_upstream_error_leaves_values_untouched(self):
         path = self._write_sample()
@@ -275,6 +299,10 @@ class SyncEndToEndTests(unittest.TestCase):
         self.assertEqual(report["summary"]["rewritten"], 1)
         self.assertFalse(any("fix aborted" in e for e in report["errors"]))
         self.assertTrue(any("simulated outage" in e for e in report["errors"]))
+        by_name = {m["name"]: m for m in report["models"]}
+        self.assertEqual(by_name["studio-inkling-mini"]["status"], "upstream-unavailable")
+        self.assertEqual(len([e for e in report["errors"] if "simulated outage" in e]), 1)
+        self.assertFalse(any("Inkling-2-Mini-oQ4e-mtp' not found" in e for e in report["errors"]))
         text = open(path).read()
         self.assertIn("max_input_tokens: 229376", text)  # matrix-coder fixed
         self.assertIn("max_input_tokens: 128000", text)  # down model untouched

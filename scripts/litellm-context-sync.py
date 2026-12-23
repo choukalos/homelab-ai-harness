@@ -233,8 +233,17 @@ def fetch_upstream_models(api_base, api_key_raw, host_map, env, timeout=10):
     out = {}
     for item in doc.get("data", []):
         mid = item.get("id")
-        if mid and item.get("max_model_len"):
-            out[mid] = int(item["max_model_len"])
+        if not mid:
+            continue
+        # OMLX/vLLM use max_model_len; Basalt exposes the same window as
+        # context_length (and some responses nest it as meta.n_ctx).
+        length = item.get("max_model_len")
+        if length is None:
+            length = item.get("context_length")
+        if length is None:
+            length = (item.get("meta") or {}).get("n_ctx")
+        if length:
+            out[mid] = int(length)
     return out, []
 
 
@@ -268,7 +277,14 @@ def sync(config_path, env_file=None, fix=False, timeout=10):
 
     try:
         models = scan_models(text)
-        validate_shape(text, models)
+        doc = validate_shape(text, models)
+        blocked = {
+            entry.get("model_name")
+            for entry in doc.get("model_list", [])
+            if isinstance(entry, dict)
+            and (entry.get("model_info") or {}).get("blocked") is True
+        }
+        report["skipped_blocked"] = sorted(blocked)
     except Exception as exc:  # noqa: BLE001
         report["errors"].append("config parse/shape error: %s" % exc)
         return report
@@ -280,6 +296,7 @@ def sync(config_path, env_file=None, fix=False, timeout=10):
     syncable = [
         mo for mo in models
         if mo["max_input"] is not None
+        and mo["name"] not in blocked
         and (mo["model"] or "").startswith("openai/")
         and mo["api_base"]
     ]
@@ -289,10 +306,14 @@ def sync(config_path, env_file=None, fix=False, timeout=10):
         bases[mo["api_base"]][1].append(mo)
 
     upstream_cache = {}
+    upstream_failed = set()
     for base, (key_raw, members) in bases.items():
         up, errs = fetch_upstream_models(base, key_raw, host_map, env, timeout)
         for e in errs:
             report["errors"].append(e)
+        if errs:
+            upstream_failed.add(base)
+            report["summary"]["upstream_errors"] += 1
         upstream_cache[base] = up
 
     changes = []  # (model, old, new, clamped, upstream_len)
@@ -311,12 +332,15 @@ def sync(config_path, env_file=None, fix=False, timeout=10):
             "status": "ok",
         }
         if upstream_id not in up:
-            row["status"] = "upstream-model-missing"
-            report["errors"].append(
-                "%s: upstream model %r not found at %s (reported: %s)"
-                % (mo["name"], upstream_id, mo["api_base"], sorted(up) or "none")
-            )
-            report["summary"]["upstream_errors"] += 1
+            if mo["api_base"] in upstream_failed:
+                row["status"] = "upstream-unavailable"
+            else:
+                row["status"] = "upstream-model-missing"
+                report["errors"].append(
+                    "%s: upstream model %r not found at %s (reported: %s)"
+                    % (mo["name"], upstream_id, mo["api_base"], sorted(up) or "none")
+                )
+                report["summary"]["upstream_errors"] += 1
             report["models"].append(row)
             continue
         ulen = up[upstream_id]
@@ -338,6 +362,8 @@ def sync(config_path, env_file=None, fix=False, timeout=10):
 
     # Models that declare max_input but are not syncable (ollama etc.) — note.
     for mo in models:
+        if mo["name"] in blocked:
+            continue
         if mo["max_input"] is not None and mo not in syncable:
             report["warnings"].append(
                 "%s: declares max_input_tokens=%d but is not OpenAI-compatible "
@@ -403,10 +429,16 @@ def main():
         print(json.dumps(report, indent=1))
     else:
         print("litellm-context-sync [%s] %s" % (report["mode"], report["config"]))
+        for name in report.get("skipped_blocked", []):
+            print("  SKIP: %s (blocked; not synced)" % name)
         for row in report["models"]:
             if row["status"] == "upstream-model-missing":
                 print("  %-22s ERROR upstream model missing (%s @ %s)"
                       % (row["name"], row["upstream_id"], row["api_base"]))
+                continue
+            if row["status"] == "upstream-unavailable":
+                print("  %-22s UNAVAILABLE (upstream fetch failed; see error above)"
+                      % row["name"])
                 continue
             mark = "DRIFT" if row["drift"] else "ok   "
             extra = " [CLAMPED]" if row["status"] == "clamped" else ""
