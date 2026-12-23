@@ -56,6 +56,8 @@ COPY servers/media/media_pipeline_client.py .
 COPY servers/media/tab_pdf.py .
 COPY servers/media/audiobook_pipeline_client.py .
 COPY servers/media/audiobook_service.py .
+COPY servers/media/audiobook_workflow.py .
+COPY servers/media/filebridge_client.py .
 COPY servers/media/audiobook_access.py .
 COPY servers/media/audiobook_tools.py .
 COPY egress_guard.py .

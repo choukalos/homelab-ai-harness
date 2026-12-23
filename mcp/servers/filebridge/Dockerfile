@@ -3,18 +3,23 @@ FROM python:3.12-slim
 WORKDIR /app
 
 # Install Python dependencies from pyproject.toml
-COPY pyproject.toml .
+COPY servers/filebridge/pyproject.toml .
 RUN pip install --no-cache-dir .
 
 # Copy application code + registry config (P12-A + P12-B + P12-C)
-COPY app.py .
-COPY audiobook_edge.py .
-COPY registry.py .
-COPY tokens.py .
-COPY fileops.py .
-COPY publish_engine.py .
-COPY mcp_face.py .
-COPY filebridge.yaml .
+COPY servers/filebridge/app.py .
+COPY servers/filebridge/audiobook_edge.py .
+COPY servers/filebridge/registry.py .
+COPY servers/filebridge/tokens.py .
+COPY servers/filebridge/fileops.py .
+COPY servers/filebridge/publish_engine.py .
+COPY servers/filebridge/mcp_face.py .
+COPY servers/filebridge/filebridge.yaml .
+# Shared owner-scoped workflow and Matrix client.  These are copied, not
+# mounted: Filebridge must not gain access to Matrix job directories.
+COPY servers/media/audiobook_pipeline_client.py .
+COPY servers/media/audiobook_service.py .
+COPY servers/media/audiobook_workflow.py .
 
 EXPOSE 8000
 

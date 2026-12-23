@@ -114,7 +114,24 @@ one-command revert path. The log is flag-only: never auto-deleted.
 (personal keys auto-sync, household opt-in); decided BEFORE P2-3 builds
 the gateway extraction callback.
 
-## Current state (2026-12-22)
+## Current state (2026-12-23)
+
+- Updated open proposal [`tier2-filebridge-upload-cutover`](2026-12-23-tier2-filebridge-upload-cutover.md)
+  to Chuck's selected **Option B**: retire only the legacy audiobook upload
+  intake and use the dedicated Filebridge staged workflow. The generic
+  `/media/pipeline/upload` relay remains unchanged. The working-tree
+  implementation and isolated tests passed; the separately authorized
+  maintenance-window deployment and read-only live verification completed on
+  2026-12-23. The proposal remains open pending Chuck's lifecycle decision; no
+  lifecycle transition was performed.
+- Added open Tier 3 proposal [`tier3-filebridge-standardization`](2026-12-23-tier3-filebridge-standardization.md)
+  for standardizing all file handling/moving on Filebridge. It records Chuck's
+  report that an earlier attempt broke tooling and requires an inventory,
+  phased vertical slices, compatibility tests, and rollback gates. It is a
+  planning record only; no broad migration is authorized. The Markdown and
+  MySQL rows agree; proposal drift is `0`.
+
+## Previous current state (2026-12-22)
 
 - Dreamer dedupe-detection duplicate cleanup (2026-12-22): per Chuck's
   keep-latest decision, recurrences dated 2026-12-18 through 2026-12-21 were

@@ -45,8 +45,8 @@ Tools (GPU-host media-pipeline service, MEDIA_PIPELINE_URL, :8189 on Matrix):
   - media_download(url, ...)                      URL -> media_jobs (sync)
   - media_put(local_file, subdirectory)           Local staging file -> media_jobs (sync)
   - media_pull(path|job_id, ttl_hours, local_dir) Signed public URL (+ optional local copy)
-  - audiobook_submit/status/history/resume/preview/fetch/voices
-    Chuck/Dylan-only audiobook tools with owner-scoped state and artifacts.
+  - media_audiobook / media_audiobook_upload
+    Owner-scoped audiobook lifecycle, recovery, status, history, and fetch.
     Generic media tools never expose audiobook jobs or artifacts.
 
 All GPU work happens on the pipeline host (ComfyUI + VLLM + TTS/music/SFX
@@ -95,6 +95,7 @@ from audiobook_access import (
 from audiobook_pipeline_client import MatrixClient as AudiobookMatrixClient
 from audiobook_service import AudiobookService, ServiceError
 from audiobook_tools import register_audiobook_tools
+from filebridge_client import FilebridgeClient
 import tab_pdf
 
 logger = logging.getLogger("mcp_media")
@@ -143,10 +144,19 @@ _USER_CACHE: dict[str, str] = {}
 
 # Audiobook state is lazy so importing the existing media server (including
 # its standalone tests) has no filesystem or network side effects.  The
-# service deliberately has no MEDIA_USER fallback: only a verified Chuck or
-# Dylan key can enter the audiobook namespace.
+# service deliberately has no MEDIA_USER fallback: only verified family or
+# explicitly configured internal agent principals can enter the namespace.
 AUDIOBOOK_SERVICE = None
 AUDIOBOOK_GUARD = None
+FILEBRIDGE_URL = os.environ.get("FILEBRIDGE_URL", "http://mcp_filebridge:8000").rstrip("/")
+
+
+def _audiobook_agent_users() -> frozenset[str]:
+    return frozenset(
+        value.strip()
+        for value in os.environ.get("AUDIOBOOK_AGENT_USERS", "").split(",")
+        if value.strip()
+    )
 
 
 def _audiobook_service() -> AudiobookService:
@@ -161,6 +171,7 @@ def _audiobook_service() -> AudiobookService:
             ),
             matrix=AudiobookMatrixClient(PIPELINE.base),
             litellm_url=LITELLM_PROXY_URL,
+            agent_users=_audiobook_agent_users(),
         )
     return AUDIOBOOK_SERVICE
 
@@ -230,7 +241,8 @@ class AudiobookMediaFastMCP(FastMCP):
     """Filter audiobook discovery and close generic-media side doors.
 
     Real HTTP discovery hides audiobook schemas unless the forwarded key is
-    verified as Chuck or Dylan.  Direct in-process discovery remains available
+    verified as an allowed family or explicitly configured internal agent.
+    Direct in-process discovery remains available
     to standalone tests.  Generic media calls reject references to audiobook
     jobs; list/queue responses filter those jobs unconditionally.
     """
@@ -333,6 +345,7 @@ register_audiobook_tools(
     mcp,
     service_getter=_audiobook_service,
     authorization_getter=_authorization_from_ctx,
+    edge_getter=lambda: FilebridgeClient(FILEBRIDGE_URL),
 )
 
 # ---------------------------------------------------------------------------

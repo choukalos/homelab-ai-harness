@@ -185,6 +185,23 @@ Only two narrow paths are proxied. The Plausible admin login and dashboard are *
 - Off-LAN acceptance (device outside the LAN) is the remaining manual step
   for Chuck.
 
+#### Audiobook edge (deployed and verified 2026-12-23)
+
+These routes are live on `siri.choukalos.com`; host and container Caddy hashes
+match. The public surface is:
+
+| Route | Auth | Purpose |
+|---|---|---|
+| `POST /media/audiobook/upload` | `X-Api-Key` (Chuck/Dylan only) | Multipart staged-book intake through Filebridge → Matrix `/upload` |
+| `GET /media/audiobook/jobs/{job_id}/artifacts/{artifact}` | `X-Api-Key` (Chuck/Dylan only) | Owner-checked artifact bytes |
+| Other `/media/audiobook/*` paths | — | `404` publicly; actions/status/history/recovery are internal MCP-only |
+
+Legacy `/media/pipeline/audiobook/upload` is retired; only its artifact read
+route remains temporarily as a Chuck/Dylan-gated compatibility route. Legacy
+history/status are not public. No agent identity is added to public Caddy.
+The 2026-12-23 deployment was separately authorized and verified; future Caddy
+changes remain separate Chuck approval gates.
+
 ---
 
 ## Current Public Routes (As-Of Audit)

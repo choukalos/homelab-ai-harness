@@ -56,7 +56,7 @@ def _safe_relative_job_path(host_path: str) -> str:
     decoded = host_path
     for _ in range(3):
         decoded = urllib.parse.unquote(decoded)
-    if "\\" in decoded or any(ord(char) < 32 or ord(char) == 127 for char in decoded):
+    if "\\" in decoded or "://" in decoded or any(ord(char) < 32 or ord(char) == 127 for char in decoded):
         raise PipelineError("unsafe Matrix artifact path")
     if re.search(r"(?:^|/)\.\.(?:/|$)", decoded):
         raise PipelineError("unsafe Matrix artifact path")
@@ -90,9 +90,10 @@ class MatrixClient:
     def _url(self, path: str) -> str:
         return self.base + path
 
-    def _get_json(self, path: str, timeout: float | None = None) -> dict:
+    def _get_json(self, path: str, timeout: float | None = None, headers: dict | None = None) -> dict:
+        request = urllib.request.Request(self._url(path), headers=headers or {})
         try:
-            with urllib.request.urlopen(self._url(path), timeout=timeout or self.timeout) as response:
+            with urllib.request.urlopen(request, timeout=timeout or self.timeout) as response:
                 raw = response.read(8 * 1024 * 1024 + 1)
                 if len(raw) > 8 * 1024 * 1024:
                     raise PipelineError("Matrix JSON response exceeded 8 MiB")
@@ -109,12 +110,14 @@ class MatrixClient:
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
             raise PipelineError(f"GET {path} failed: {exc}") from exc
 
-    def _post_json(self, path: str, payload: dict, timeout: float | None = None) -> dict:
+    def _post_json(self, path: str, payload: dict, timeout: float | None = None, headers: dict | None = None) -> dict:
+        request_headers = {"Content-Type": "application/json"}
+        request_headers.update(headers or {})
         request = urllib.request.Request(
             self._url(path),
             data=json.dumps(payload).encode("utf-8"),
             method="POST",
-            headers={"Content-Type": "application/json"},
+            headers=request_headers,
         )
         try:
             with urllib.request.urlopen(request, timeout=timeout or self.timeout) as response:
@@ -135,7 +138,7 @@ class MatrixClient:
             raise PipelineError(f"POST {path} failed: {exc}") from exc
 
     # ------------------------------------------------------- streaming POST
-    def _post_multipart(self, path: str, filepath: str, fields: dict) -> dict:
+    def _post_multipart(self, path: str, filepath: str, fields: dict, headers: dict | None = None, filename: str | None = None) -> dict:
         """POST one file without reading the book into memory.
 
         A Content-Length is calculated from the file size and the small form
@@ -147,7 +150,10 @@ class MatrixClient:
             raise PipelineError(f"book source is not a file: {filepath}")
         size = source.stat().st_size
         boundary = "----audiobook" + uuid.uuid4().hex
-        filename = source.name.replace("\\", "_").replace('"', "_")
+        filename = filename or source.name
+        if not filename or any(ord(char) < 32 or ord(char) == 127 for char in filename):
+            raise PipelineError("unsafe upload filename")
+        filename = filename.replace("\\", "_").replace('"', "_")
         prefix = bytearray()
         for key, value in fields.items():
             if value is None:
@@ -177,6 +183,8 @@ class MatrixClient:
         request_path = (parsed.path.rstrip("/") if parsed.path else "") + path
         try:
             connection.putrequest("POST", request_path)
+            for key, value in (headers or {}).items():
+                connection.putheader(key, value)
             connection.putheader("Content-Type", f"multipart/form-data; boundary={boundary}")
             connection.putheader("Content-Length", str(len(prefix) + size + len(suffix)))
             connection.endheaders()
@@ -231,13 +239,15 @@ class MatrixClient:
             value["job_id"] = value.get("id")
         return value
 
-    def list_jobs(self, user: str | None, flow: str = "audiobook", limit: int = 200) -> dict:
+    def list_jobs(self, user: str | None, flow: str = "audiobook", limit: int = 200, client: str | None = None) -> dict:
         # Owner history always supplies a user.  The generic-media guard uses
         # an empty user deliberately: omitting the query parameter is required
         # to find finished jobs in the durable ledger when the live route 404s.
         filters = {"flow": flow, "limit": max(1, min(int(limit), 200))}
         if user:
             filters["user"] = user
+        if client:
+            filters["client"] = client
         query = urllib.parse.urlencode(filters)
         return self._get_json(f"/jobs?{query}", timeout=60)
 
@@ -250,6 +260,49 @@ class MatrixClient:
             if job.get("status") in TERMINAL_STATUSES or time.monotonic() >= deadline:
                 return job
             time.sleep(min(self.poll, max(0.0, deadline - time.monotonic())))
+
+    def stage_upload(self, source_path: str) -> dict:
+        """Stage through the same Matrix ``/upload`` relay target as Filebridge.
+
+        No caller credential is accepted or forwarded by this method.  The
+        returned path is private to the owner-scoped workflow journal.
+        """
+        value = self._post_multipart("/upload", source_path, {})
+        if not isinstance(value.get("path"), str) or not value["path"]:
+            raise PipelineError("Matrix upload returned no staged path")
+        return value
+
+    def submit_audiobook_source(
+        self,
+        source_path: str,
+        *,
+        user: str,
+        client: str,
+        voice: str = "default",
+        style_prompt: str = "",
+        max_chars: int = 6000,
+        retries: int = 2,
+        ocr: bool = True,
+        provider: str = "xtts-v2",
+    ) -> dict:
+        """Submit a previously staged source through canonical JSON /audiobook."""
+        payload = {
+            "source": source_path,
+            "user": user,
+            "client": client,
+            "voice": voice,
+            "style_prompt": style_prompt,
+            "max_chars": max_chars,
+            "retries": retries,
+            "ocr": ocr,
+            "provider": provider,
+        }
+        value = self._post_json("/audiobook", payload)
+        if not value.get("job_id") and value.get("id"):
+            value["job_id"] = value["id"]
+        if not value.get("job_id"):
+            raise PipelineError("Matrix /audiobook response has no job_id")
+        return value
 
     def submit_audiobook(
         self,
@@ -264,25 +317,19 @@ class MatrixClient:
         ocr: bool = True,
         provider: str = "xtts-v2",
     ) -> dict:
-        fields = {
-            "voice": voice,
-            "style_prompt": style_prompt,
-            "max_chars": max_chars,
-            "retries": retries,
-            "ocr": ocr,
-            "provider": provider,
-            "user": user,
-            "client": client,
-        }
-        value = self._post_multipart("/audiobook/upload", source_path, fields)
-        if not value.get("job_id"):
-            raise PipelineError("Matrix /audiobook/upload response has no job_id")
-        return value
+        """Retired compatibility shim; never submits through the legacy route."""
+        raise PipelineError(
+            "legacy audiobook submission is retired; use Filebridge staging and "
+            "submit_audiobook_source through the owner-scoped workflow",
+            410,
+        )
 
     def submit_preview(self, text: str, *, user: str, client: str, voice: str) -> dict:
         value = self._post_json(
             "/tts", {"text": text, "voice": voice, "user": user, "client": client}
         )
+        if not value.get("job_id") and value.get("id"):
+            value["job_id"] = value["id"]
         if not value.get("job_id"):
             raise PipelineError("Matrix /tts response has no job_id")
         return value
@@ -318,6 +365,8 @@ class MatrixClient:
             if value is not None:
                 payload[key] = value
         value = self._post_json("/audiobook", payload)
+        if not value.get("job_id") and value.get("id"):
+            value["job_id"] = value["id"]
         if not value.get("job_id"):
             raise PipelineError("Matrix /audiobook response has no job_id")
         return value

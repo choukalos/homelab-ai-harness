@@ -97,7 +97,7 @@ def _public_artifact_path(value) -> str | None:
     decoded = value
     for _ in range(3):
         decoded = urllib.parse.unquote(decoded)
-    if "\\" in decoded or any(ord(char) < 32 or ord(char) == 127 for char in decoded):
+    if "\\" in decoded or "://" in decoded or any(ord(char) < 32 or ord(char) == 127 for char in decoded):
         return None
     if re.search(r"(?:^|/)\.\.(?:/|$)", decoded):
         return None
@@ -213,7 +213,8 @@ def _safe_filename(value: str) -> str:
         raise ServiceError("book filename is required")
     # Both slash styles are treated as separators; never trust a client path.
     name = value.replace("\\", "/").rsplit("/", 1)[-1].strip()
-    name = "".join(char for char in name if ord(char) >= 32 and ord(char) != 127)
+    if any(ord(char) < 32 or ord(char) == 127 for char in name):
+        raise ServiceError("invalid book filename")
     if not name or name in (".", "..") or len(name) > 180:
         raise ServiceError("invalid book filename")
     return name
@@ -270,9 +271,12 @@ class IdentityResolver:
     key itself is never written to state, logs, or this file.
     """
 
-    def __init__(self, litellm_url: str, allowed_users=ALLOWED_USERS):
+    def __init__(self, litellm_url: str, allowed_users=ALLOWED_USERS, agent_users=()):
         self.base = litellm_url.rstrip("/")
-        self.allowed_users = frozenset(allowed_users)
+        self.family_users = frozenset(allowed_users)
+        # Agent access is opt-in and explicit.  Family/public policy remains
+        # Chuck/Dylan-only; internal agent principals must be configured by name.
+        self.allowed_users = self.family_users | frozenset(agent_users)
         self._cache: dict[str, tuple[str, float]] = {}
         self._lock = threading.Lock()
 
@@ -311,7 +315,7 @@ class IdentityResolver:
         info = value.get("info") if isinstance(value, dict) else None
         user = info.get("user_id") if isinstance(info, dict) else None
         if not isinstance(user, str) or user not in self.allowed_users:
-            raise ServiceError("this audiobook service is available only to chuck and dylan", 403, "forbidden")
+            raise ServiceError("caller is not authorized for audiobooks", 403, "forbidden")
         with self._lock:
             self._cache[digest] = (user, now + 300)
             # Bound the cache without ever retaining the token itself.
@@ -332,6 +336,7 @@ class AudiobookService:
         workspace_root: str | Path | None = None,
         max_book_bytes: int = MAX_BOOK_BYTES,
         egress=None,
+        agent_users=(),
     ):
         self.root = Path(root).resolve()
         self.workspace_root = Path(workspace_root or self.root.parent).resolve()
@@ -341,7 +346,7 @@ class AudiobookService:
         for directory in (self.state_root, self.incoming_root, self.outputs_root):
             directory.mkdir(parents=True, exist_ok=True)
         self.matrix = matrix or MatrixClient()
-        self.identity = identity or IdentityResolver(litellm_url)
+        self.identity = identity or IdentityResolver(litellm_url, agent_users=agent_users)
         self.max_book_bytes = max_book_bytes
         self.egress = egress if egress is not None else _load_egress_guard()
         self._lock = threading.RLock()
@@ -351,8 +356,9 @@ class AudiobookService:
         return self.identity.resolve(authorization)
 
     def _check_user(self, user: str) -> str:
-        if user not in ALLOWED_USERS:
-            raise ServiceError("this audiobook service is available only to chuck and dylan", 403, "forbidden")
+        allowed = getattr(self.identity, "allowed_users", ALLOWED_USERS)
+        if user not in allowed:
+            raise ServiceError("caller is not authorized for audiobooks", 403, "forbidden")
         return user
 
     def _user_dir(self, root: Path, user: str) -> Path:
@@ -658,71 +664,14 @@ class AudiobookService:
         provider: str | None = None,
         client: str | None = None,
     ) -> dict:
+        """Retired compatibility shim; use the staged Filebridge workflow."""
         self._check_user(user)
-        if bool(book_id) == bool(book):
-            raise ServiceError("provide exactly one of book_id or book")
-        if book is not None:
-            if "://" in book:
-                parsed = self._url_parts(book)
-                filename = Path(parsed.path).name or "downloaded-book"
-                record = self.create_book(user, filename=filename, source_url=book)
-            else:
-                source = Path(book)
-                record = self.create_book(user, filename=source.name, source_path=str(source))
-        else:
-            record = self._read_record(user, _safe_id(book_id, "book"))
-            if record is None:
-                raise ServiceError("staged book not found for this user", 404, "not_found")
-        base_settings = _settings() if book is not None else (record.get("settings") or _settings())
-        overrides = {
-            "voice": voice,
-            "style_prompt": style_prompt,
-            "max_chars": max_chars,
-            "retries": retries,
-            "ocr": ocr,
-            "provider": provider,
-        }
-        settings = _settings(**{
-            **base_settings,
-            **{key: value for key, value in overrides.items() if value is not None},
-        })
-        # A retry of the same submit is idempotent unless force is explicit.
-        if record.get("job_id") and not force:
-            return {
-                "book_id": record["book_id"],
-                "job_id": record["job_id"],
-                "status": _public_status(record.get("status", "queued")),
-                "already_submitted": True,
-                "style_application": _public_style(record.get("style_application")),
-            }
-        tag = _client_tag(client, f"audiobook/{record['book_id']}")
-        record.update({"status": "submitting", "settings": settings, "error": None})
-        record = self._write_record(user, record)
-        try:
-            result = self.matrix.submit_audiobook(
-                record["source_path"],
-                user=user,
-                client=tag,
-                **settings,
-            )
-        except (PipelineError, OSError) as exc:
-            record["status"] = "error"
-            record["error"] = "Matrix submission failed"
-            self._write_record(user, record)
-            raise ServiceError("Matrix submission failed", 502, "matrix_submit_failed") from exc
-        job_id = result.get("job_id")
-        if not isinstance(job_id, str) or not JOB_ID_RE.fullmatch(job_id):
-            raise ServiceError("Matrix returned an invalid job id", 502, "matrix_contract")
-        record.update({"job_id": job_id, "status": "queued", "submitted_at": _utc_now(), "error": None})
-        record = self._write_record(user, record)
-        return {
-            "book_id": record["book_id"],
-            "job_id": job_id,
-            "status": "queued",
-            "client": tag,
-            "voice": settings["voice"],
-            "note": "Submission is non-blocking; poll audiobook_status. style_prompt is metadata unless Matrix reports style_application.applied=true.",
-        }
+        raise ServiceError(
+            "legacy audiobook submission is retired; use media_audiobook_upload "
+            "and media_audiobook(action=submit)",
+            410,
+            "legacy_upload_removed",
+        )
 
     # -------------------------------------------------------------- status
     def _validate_job(
@@ -1004,7 +953,7 @@ class AudiobookService:
                 "supported": False,
                 "applied": False,
                 "status": "unsupported",
-                "reason": "The Matrix /tts preview endpoint has no style_prompt parameter; use audiobook_submit for the full-book style field and inspect style_application.",
+                "reason": "The Matrix /tts preview endpoint has no style_prompt parameter; use media_audiobook(action=submit) for the full-book style field and inspect style_application.",
             },
         }
         record = self._write_record(user, record)
@@ -1026,7 +975,7 @@ class AudiobookService:
             "status": "queued",
             "voice": settings["voice"],
             "style_application": _public_style(record["style_application"]),
-            "note": "Preview is non-blocking; poll audiobook_status then audiobook_fetch artifact=preview.",
+            "note": "Preview is non-blocking; poll media_audiobook(action=status), then fetch artifact=preview.",
         }
 
     # --------------------------------------------------------------- fetch

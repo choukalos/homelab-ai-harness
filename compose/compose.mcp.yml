@@ -179,22 +179,31 @@ services:
       - LITELLM_PROXY_URL=http://litellm-proxy:4000
       - MEDIA_USER=chuck
       - MEDIA_CLIENT=pi
-      # Audiobook state is owner-scoped.  The parent workspace is read-only;
-      # only the audio-book and media staging roots are writable.
+      # Audiobook state is owner-scoped.  The parent workspace and source
+      # books are read-only; only incoming/output/state subdirectories are
+      # writable, plus the existing media staging scratch root.
       - AUDIOBOOK_WORKSPACE=/home/chuck/workspace/audio-book
       - AUDIOBOOK_WORKSPACE_ROOT=/home/chuck/workspace
+      - FILEBRIDGE_URL=http://mcp_filebridge:8000
+      # Internal-only agent principals; empty means family-only audiobooks.
+      - AUDIOBOOK_AGENT_USERS=${AUDIOBOOK_AGENT_USERS:-}
     volumes:
       - /home/chuck/data/media/generated:/home/chuck/data/media/generated
       - /home/chuck/workspace:/home/chuck/workspace:ro
       - /home/chuck/workspace/media:/home/chuck/workspace/media:rw
-      - /home/chuck/workspace/audio-book:/home/chuck/workspace/audio-book:rw
+      # Nested rw mounts keep source books and the handoff read-only while
+      # allowing the audiobook service to stage and deliver artifacts.
+      - /home/chuck/workspace/audio-book/incoming:/home/chuck/workspace/audio-book/incoming:rw
+      - /home/chuck/workspace/audio-book/outputs:/home/chuck/workspace/audio-book/outputs:rw
+      - /home/chuck/workspace/audio-book/state:/home/chuck/workspace/audio-book/state:rw
     restart: unless-stopped
     networks:
       - ai-net
 
   mcp_filebridge:
     build:
-      context: ../mcp/servers/filebridge
+      context: ../mcp
+      dockerfile: servers/filebridge/Dockerfile
     container_name: mcp_filebridge
     # Run as chuck (uid/gid 1000): writes land in the rw work-area /
     # publish-target mounts only (media staging, NAS store + published/,
@@ -211,10 +220,13 @@ services:
     environment:
       - FILEBRIDGE_PORT=8000
       - MEDIA_PIPELINE_URL=http://192.168.4.55:8189
-      # Non-secret internal URL for /key/info; audiobook allowlist is fixed to
-      # Chuck/Dylan and missing/unverified identities fail closed.
+      # Non-secret internal URL for /key/info; public/family allowlist is
+      # fixed to Chuck/Dylan and missing/unverified identities fail closed.
       - LITELLM_PROXY_URL=http://litellm-proxy:4000
       - AUDIOBOOK_ALLOWED_USERS=chuck,dylan
+      # Internal-only agent principals are opt-in and default to empty.
+      - AUDIOBOOK_AGENT_USERS=${AUDIOBOOK_AGENT_USERS:-}
+      - AUDIOBOOK_STATE_ROOT=/home/chuck/workspace/audio-book/state
       - MEDIA_ROOT=/home/chuck/data/media
       # Mirrors Matrix MEDIA_UPLOAD_MAX_MB (default 500) — keep in sync if
       # Matrix's cap changes.
@@ -246,6 +258,8 @@ services:
       # in-container).
       - /home/chuck/data/media/public:/home/chuck/data/media/public
       - /home/chuck/workspace:/home/chuck/workspace:ro
+      # Recovery journal only; nested rw mount does not expose source books.
+      - /home/chuck/workspace/audio-book/state:/home/chuck/workspace/audio-book/state
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=4).status == 200 else 1)"]
       interval: 30s

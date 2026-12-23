@@ -75,6 +75,12 @@ class MatrixHandler(BaseHTTPRequestHandler):
         if parsed.path == "/voices":
             self.send_json(200, {"voices": [{"name": "default", "description": "Default"}]})
             return
+        if parsed.path == "/media/audiobook/jobs":
+            self.send_json(200, {"count": 1, "jobs": [{
+                "job_id": "job-1", "flow": "audiobook", "status": "done",
+                "client": "audiobook/book-1",
+            }]})
+            return
         if parsed.path == "/jobs":
             query = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
             user = query.get("user", [None])[0]
@@ -107,6 +113,7 @@ async def main():
     os.environ.update({
         "LITELLM_PROXY_URL": f"http://127.0.0.1:{lite.server_port}",
         "MEDIA_PIPELINE_URL": f"http://127.0.0.1:{matrix.server_port}",
+        "FILEBRIDGE_URL": f"http://127.0.0.1:{matrix.server_port}",
         "AUDIOBOOK_WORKSPACE": "/tmp/shared-audiobook-test",
         "AUDIOBOOK_WORKSPACE_ROOT": "/tmp",
         "MEDIA_USER": "chuck",
@@ -141,7 +148,7 @@ async def main():
                 await session.initialize()
                 listed = await session.list_tools()
                 names = {tool.name for tool in listed.tools}
-                result = await session.call_tool("audiobook_voices", {})
+                result = await session.call_tool("media_audiobook", {"action": "history"})
                 text = " ".join(getattr(item, "text", "") for item in (result.content or []))
                 try:
                     value = json.loads(text)
@@ -152,11 +159,12 @@ async def main():
     try:
         for token, expected in (("chuck-test", "chuck"), ("dylan-test", "dylan")):
             names, value = await call(token)
-            assert len([name for name in names if name.startswith("audiobook_")]) == 7
-            assert value.get("user") == expected and value.get("count") == 1, value
+            assert len([name for name in names if name.startswith("media_audiobook")]) == 2
+            assert not any(name.startswith("audiobook_") for name in names)
+            assert value.get("count") == 1, value
         for token, expected_status in ((None, 401), ("internal-test", 403)):
             names, value = await call(token)
-            assert not any(name.startswith("audiobook_") for name in names)
+            assert not any(name.startswith("media_audiobook") for name in names)
             assert value.get("status") == expected_status, value
 
         # Generic media cannot fetch or poll an audiobook job, even as Chuck.

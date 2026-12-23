@@ -1,156 +1,189 @@
 # Shared audiobook MCP cutover runbook
 
-_Status: source committed and pushed as `415e378`; not deployed. The running
-LiteLLM process still has the old isolated `mcp_audiobooks` configuration._
+_Status: deployed and live-verified on 2026-12-23 for the two-tool design. The
+targeted `mcp_media` and `mcp_filebridge` containers are running with the
+working-tree files, and Caddy host/container hashes match. The assistant did not
+perform a LiteLLM apply/recreate, skill-runner rebuild, cleanup deletion,
+commit/push, or real-book submission. Historical commits `415e378` and `27245b9`
+preserved the earlier shared-server/runbook work; they are not authorization for
+this redesign._
 
-This runbook is for the shared `mcp_media` design. It does **not** authorize a
-production apply. Chuck must confirm the LiteLLM apply window and the
-owner-scoped end-to-end test before any command below is run. Do not reboot
-the host, stop the whole stack, or recreate unrelated services.
+This runbook is for the two-tool `mcp_media` design. Chuck must authorize each
+production checkpoint separately. Do not reboot the host, stop the whole stack,
+or recreate unrelated services.
 
-## Why LiteLLM is involved
+## Approved contract
 
-There is no tracked LiteLLM YAML diff in commit `415e378`; `litellm/config.yml`
-and `litellm/config.proposed.yml` both contain 17 MCP servers and no
-`mcp_audiobooks` block. The running proxy nevertheless has the older in-memory
-configuration. This LiteLLM build has no config-file watcher, so the old
-isolated server remains discoverable until the proxy is force-recreated.
-Consequently this is a LiteLLM-affecting cutover even though the YAML files are
-unchanged.
+- `media_audiobook_upload` stages one owner-scoped book and returns an opaque
+  `staged_id`; `media_audiobook` handles `submit`, `resume`, `preview`, `fetch`,
+  `status`, and `history` through the internal Filebridge edge.
+- Matrix remains the only OCR/ingestion/TTS worker. It uses generic `POST
+  /upload` for staging, canonical JSON `POST /audiobook` for submit/resume, and
+  `POST /tts` for previews. The new Filebridge intake streams staged books to
+  Matrix `/upload`; the legacy `/media/pipeline/upload` relay remains a
+  compatibility route and is not the large-book path. Matrix ports and
+  job/file routes remain LAN-only.
+- The durable journal lives in Filebridge's separate recovery-state mount.
+  Upload and submission retry keys are owner-scoped. Unknown outcomes are
+  fail-closed; status reconciles both `audiobook` and `tts` flows against the
+  exact owner and server-generated client tag before any retry POST. A lost
+  upload stays `unknown`; reusing the same `upload_id` never rePOSTs it, and a
+  genuinely new attempt requires a new `upload_id`.
+- Public Caddy remains exactly Chuck/Dylan-only and exposes only upload and
+  owner-checked artifact bytes. Actions, history, status, and recovery are
+  MCP-only. Internal agent principals require an explicit
+  `AUDIOBOOK_AGENT_USERS` allowlist and LiteLLM verification; public Caddy is
+  never expanded for agents.
+- Preview style is metadata only. Submission style is forwarded as metadata;
+  never claim audible styling unless `style_application` confirms it.
 
-## Preflight (read-only)
+## Phase 0 — completed read-only audit
 
-Run from `/home/chuck/homelab`:
+The Matrix route audit matched the fetched workstation `origin/main` route set.
+`/health` was idle and no job was submitted. LiteLLM live/proposed/running
+configuration hashes matched during that audit. Matrix `/tts` rejects
+`style_prompt`; there is no Matrix `/audiobook/preview` route. The approved
+fail-closed lost-upload recovery contract was confirmed by Chuck before
+implementation began.
+
+## Phase 1 — implementation and isolated verification
+
+The working tree contains the shared workflow, Filebridge edge, MCP tools,
+owner checks, recovery journal, Caddy/compose prepare diffs, and Thor skill.
+Run only isolated loopback/fake-service tests while implementing. Do not run
+live acceptance scripts as a preflight; they can submit real Matrix/GPU work.
+
+Useful standalone checks from `/home/chuck/homelab` (with the repository's test
+`PYTHONPATH`) are:
+
+```bash
+python3 mcp/servers/media/test_audiobooks.py
+python3 mcp/servers/media/test_workflow.py
+python3 mcp/servers/media/test_audiobook_tools.py
+python3 mcp/servers/media/test_shared_audiobook.py
+python3 mcp/servers/filebridge/test_audiobook_edge.py
+python3 skills/runner/tests/test_mcp_auth_headers.py
+```
+
+The Filebridge pytest suite runs in a throwaway container mounting the working
+tree read-only; no production image rebuild is implied by that test command.
+
+## Phase 2 — manual Caddy checkpoint; no LiteLLM apply for this change
+
+The two tools use the existing `mcp_media` server, so there is no new MCP server
+entry or tool-schema YAML diff to apply. The live, proposed, and running
+LiteLLM configs were byte-identical in the fresh audit. **No LiteLLM apply or
+recreate is required for this cutover.** Do not run the apply merely to deploy
+these two tools. If a separate LiteLLM change is later approved, use only the
+sanctioned script after MacStudio is restored or Chuck explicitly retires
+`studio-inkling-mini`; MacStudio currently has a DNS resolution failure.
+If agent access-group changes are needed, enumerate and verify the live
+identities first and obtain a separate approval; do not infer audiobook
+authorization from `family-mcp-full` membership.
+
+The working-tree Caddyfile prepares only:
+
+- `POST /media/audiobook/upload` — Chuck/Dylan key gate;
+- `GET /media/audiobook/jobs/{job_id}/artifacts/{artifact}` — same gate;
+- legacy `/audiobook/{job_id}/artifact/{artifact}` — same gate, retained
+  temporarily for existing-job compatibility; legacy history/status are not public.
+- legacy `/audiobook/upload` is removed; the generic `/media/pipeline/upload`
+  relay is unchanged and remains available to non-audiobook media callers.
+
+Chuck performs Caddy changes with the assistant in the loop; the assistant does
+not independently apply/reload Caddy. The initial audit found different host and
+container inodes/hashes, so a plain reload could load stale content. The
+completed cutover recreated Caddy and verified matching host/container SHA-256
+values (`51eccd6b3258742f6d16f60200b23505be6892ba48b777e7af1fccb4fe21773d`).
+For any future Caddy file update, recreate Caddy to rebind the mount and compare
+hashes; stop and roll back on any mismatch.
+
+The sanctioned LiteLLM apply/rollback scripts remain the only LiteLLM apply
+paths for a separate, explicitly approved change:
+
+```bash
+scripts/litellm-config-apply.sh <reviewed-proposed-copy>
+scripts/litellm-config-rollback.sh <backup-from-apply-output>
+```
+
+They are documentation only and are not commands to run for this cutover.
+
+## Phase 3 — coordinated targeted MCP/Caddy deployment (completed/verified 2026-12-23)
+
+Chuck authorized the maintenance-window deployment. The targeted `mcp_media` and
+`mcp_filebridge` containers are running with the working-tree files, and Caddy is
+running with matching hashes. No LiteLLM apply/recreate or skill-runner rebuild
+was performed. Do not repeat the recreation unless a new change requires it.
+
+Record of the authorized cutover (do not rerun for this completed deployment):
 
 ```bash
 cd /home/chuck/homelab
-git status --short --branch
-docker compose -f compose/compose.mcp.yml config --quiet
-docker compose -f compose/compose.skill-runner.yml config --quiet
-docker compose -f compose/compose.core.yml config --quiet
-python3 - <<'PY'
-from pathlib import Path
-import yaml
-for name in ("litellm/config.yml", "litellm/config.proposed.yml"):
-    cfg = yaml.safe_load(Path(name).read_text())
-    servers = cfg.get("mcp_servers", {})
-    assert len(servers) == 17, (name, len(servers))
-    assert "mcp_media" in servers
-    assert "mcp_audiobooks" not in servers
-    print(name, "OK")
-PY
-docker ps --filter name=litellm-proxy --filter name=mcp_media \
-  --filter name=mcp_filebridge --filter name=mcp_audiobooks \
-  --filter name=skill-runner --filter name=caddy
+docker compose -f compose/compose.mcp.yml build mcp_media mcp_filebridge
+# Pause new audiobook submissions, then recreate the targeted services:
+docker compose -f compose/compose.mcp.yml up -d --no-build --force-recreate mcp_media mcp_filebridge
+docker compose -f compose/compose.core.yml up -d --force-recreate caddy
+# Verify that Caddy loaded the prepared file, not a stale bind mount:
+sha256sum caddy/Caddyfile
+docker exec caddy sha256sum /etc/caddy/Caddyfile
 ```
 
-Confirm that no OCR/audiobook/narration job, kanban worker, or long-lived proxy
-session needs to remain active. Do not run the live acceptance scripts as a
-preflight: they can submit real Matrix/GPU work. The unrelated untracked file
-`proposals/2026-12-23-tier2-dreamer-dedupe-detection-chuck-20261223.md` is not
-part of this cutover.
+The Filebridge build context is `../mcp` so it can copy the shared workflow
+modules. Its recovery-state mount is separate from read-only source books and
+media collections. No ComfyUI, GPU device, Matrix job directory, or new media
+library mount is granted. Check container health and logs without printing
+credentials, book text, paths, Matrix payloads, or raw upstream errors.
 
-## 1. Deploy the non-LiteLLM services (targeted only)
+## Phase 4 — verification, docs, cleanup, and Git gate
 
-These commands build and recreate only the three changed services. They do not
-recreate LiteLLM or the other MCP containers:
+Live verification completed 2026-12-23 (read-only; no upload or job submission):
 
-```bash
-cd /home/chuck/homelab
-docker compose -f compose/compose.mcp.yml up -d --build mcp_media mcp_filebridge
-docker compose -f compose/compose.skill-runner.yml up -d --build skill-runner
-docker exec caddy caddy validate --config /etc/caddy/Caddyfile
-docker exec caddy caddy reload --config /etc/caddy/Caddyfile
-```
+- Using `/mcp-rest/tools/list` with both `Authorization` and
+  `x-mcp-mcp_media-authorization`, Chuck and Dylan each discovered exactly
+  `media_audiobook` and `media_audiobook_upload`; no legacy `audiobook_*` tools
+  were listed.
+- Their `media_audiobook(action=history)` calls returned `count: 0` and
+  path-free responses. No real owner records existed, so live cross-owner
+  artifact isolation is not claimed; isolated owner tests remain the evidence.
+- `internal-service` and kanban returned 403; guest returned 403; missing and
+  invalid keys returned 401. None of those identities listed audiobook tools.
+- Public route checks returned 404 for legacy `POST /audiobook/upload`, 401 for
+  new upload intake without a key, 404 for public history, 401 for artifact
+  access without a key, and 401 for the generic relay without a key.
+- Targeted container files matched the working tree, Caddy hashes matched, and
+  Matrix health was idle.
 
-Check the targeted containers and Caddy logs. Do not proceed if any of them is
-unhealthy.
+The remaining write/E2E and agent-allowlist checks stay gated:
 
-## 2. Apply the already-mounted LiteLLM configuration (explicit window required)
+- [x] Chuck and Dylan each discover exactly `media_audiobook` and
+      `media_audiobook_upload`; live histories were empty (see above).
+- [ ] Explicitly authorized agent principals, after live enumeration, see only
+      their own jobs/artifacts. None are configured yet; missing,
+      `internal-service`, kanban, guest, and unknown keys were verified denied.
+- [ ] Skill-runner forwards only the caller key; no-key calls use the existing
+      fail-closed media credential and never substitute a master key.
+- [ ] Generic `media_*` tools expose no audiobook schemas, jobs, listings, or
+      artifacts, including nested and durable-ledger references.
+- [ ] Upload → submit → status/history → fetch → resume responses use safe
+      allowlists and generic errors; cross-owner and mismatched IDs fail closed.
+- [ ] Artifact paths reject decoded traversal, backslashes, controls, and
+      arbitrary URLs. Public HTTP has no action/history/status route.
+- [ ] Matrix remains the only worker; no new MCP mounts grant GPU or job data.
 
-The apply script refuses to use a proposed file whose path is the live path.
-At this commit the two YAML files are byte-identical. To use the sanctioned
-apply path without hand-editing the live file, pass it a temporary copy of the
-proposed file. The script still snapshots the live config, validates it,
-atomically swaps it, force-recreates **only** `litellm`, and performs its model,
-completion, blocked-alias, and image-guardrail checks:
+Chuck owns manual cleanup of stale apply/config/backup/log artifacts. The
+assistant deletes none of them. Preserve `litellm/config.proposed.yml`, required
+apply/rollback scripts, rollback backups, and audit material until Chuck's
+manual review and any required workflow/documentation updates.
 
-```bash
-cd /home/chuck/homelab
-PROPOSED_COPY="$(mktemp /tmp/audiobook-litellm-config.XXXXXX.yml)"
-cp litellm/config.proposed.yml "$PROPOSED_COPY"
-trap 'rm -f "$PROPOSED_COPY"' EXIT
-scripts/litellm-config-apply.sh "$PROPOSED_COPY"
-```
+After docs and QA, use the repository's normal branch/commit/security review and
+explicit deploy gate for any commit/push. Chuck's earlier push pre-approval does
+not bypass that gate. Skill Hub registration remains a separate one-time gate
+after the skill is finalized and isolated checks pass.
 
-The script prints the exact backup path and rollback command. Save that
-output. If it fails after the swap, run the printed rollback command; do not
-try to repair the live YAML by hand. If context sync changes model metadata,
-review `git diff -- litellm/config.yml` and reconcile the proposed file through
-the normal review before a later commit.
+## Phase 5 — separately approved real-book E2E
 
-**Rollback if needed** (use the backup path printed by the apply script):
-
-```bash
-cd /home/chuck/homelab
-scripts/litellm-config-rollback.sh \
-  litellm/backups/config.yml.<timestamp-from-apply-output>.bak
-```
-
-## 3. Remove the old isolated container (only after proxy verification)
-
-After LiteLLM verification confirms that `mcp_audiobooks` is no longer loaded,
-remove only the old client container. This is a separate destructive step and
-requires the same explicit cutover authorization:
-
-```bash
-docker rm -f mcp_audiobooks
-```
-
-Do not remove or edit `family-mcp-full`; its existing `mcp_media` membership is
-retained. Do not add shared `mcp_media` to `audiobooks-family`. Retiring the old
-access group is a separate authorized operation, not part of these commands.
-
-## 4. Verification checklist
-
-Use read-only discovery/history checks first. Never print credentials, book
-text, chapter text, narration, source paths, Matrix payloads, or raw upstream
-errors.
-
-- [ ] Chuck and Dylan each discover exactly the seven `audiobook_*` tools through
-      LiteLLM and can call read-only `audiobook_voices` and
-      `audiobook_history`; each history contains only that owner's records.
-- [ ] Missing, `internal-service`, kanban, and other non-Chuck/Dylan keys see no
-      audiobook schemas and receive 401/403 or an explicit tool error. No call
-      falls back to Chuck.
-- [ ] Skill-runner forwards only the caller's key. A no-key runner call uses the
-      fail-closed media credential and cannot become Chuck; other MCP traffic
-      retains its existing behavior.
-- [ ] Generic `media_*` discovery exposes no audiobook schemas, jobs, listings,
-      or artifacts. Generic media calls reject audiobook references, including
-      nested references and durable-ledger jobs.
-- [ ] Authenticated HTTP history is owner-scoped; missing credentials are 401.
-      Upload/status/fetch/resume responses contain no prompts, book text,
-      chapter text, private paths, arbitrary URLs, raw Matrix payloads, or raw
-      upstream errors.
-- [ ] A cross-owner job ID returns `404`/`job not found for this user`; a
-      mismatched requested job ID and ledger-recovered response fail closed.
-- [ ] Artifact paths are confined to the approved job root or simple filenames;
-      traversal, backslash, control-character, and arbitrary-URL cases fail.
-- [ ] Matrix remains the only OCR/ingestion/TTS worker. MCP containers have no
-      ComfyUI/GPU devices or Matrix job-directory/media-library mounts.
-- [ ] No narration job was submitted merely to verify deployment. If Chuck
-      separately authorizes owner-scoped E2E, perform upload -> submit -> poll
-      -> fetch -> resume with a Chuck or Dylan key and record only job IDs,
-      status, sizes, and artifact metadata—never book text.
-- [ ] Optional Skill Hub registration remains separately gated. The script is
-      `scripts/skill-hub-register.sh`; it registers/enables the skill catalog
-      and requires the LiteLLM master key. It was not run for this commit.
-
-## Current deployment commands for Chuck
-
-The exact targeted deploy sequence is sections 1 and 2 above, followed by
-section 3 only after verification. **No production deployment command has been
-run yet.** Commit/push/merge is complete; production apply, old-container
-removal, access-group changes, Skill Hub registration, and owner-scoped live
-E2E remain authorization-gated.
+No real book has been sent to Matrix. With separate approval of the book,
+owner, and formats, test MOBI, single-file EPUB, per-book EPUB folder, text PDF,
+and scanned PDF separately. Verify OCR dependencies and record only job IDs,
+statuses, sizes, and artifact metadata—never book text, narration, prompts,
+private paths, Matrix payloads, or raw upstream errors.

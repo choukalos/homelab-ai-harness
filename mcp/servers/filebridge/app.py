@@ -15,15 +15,15 @@ Face 1 (public HTTP, behind Caddy on siri.choukalos.com / choukalos.com):
                                  Matrix). The UPLOAD_MAX_MB cap is enforced
                                  at the relay too (Matrix enforces it as
                                  well — keep in sync).
-  POST /audiobook/upload       — raw book body, independently resolves the
-                                 caller through LiteLLM, allows chuck/dylan
-                                 only, and streams a capped upload to Matrix.
-                                 Returns an immediate job_id.
-  GET  /audiobook/history      — caller-owned book/preview history.
-  GET  /audiobook/status/{id}  — owner-checked bounded polling.
+  Legacy POST /audiobook/upload is retired. New staged audiobook intake is
+                                 POST /media/audiobook/upload; it streams through
+                                 Filebridge to Matrix /upload and returns an
+                                 opaque staged_id for later canonical submission.
+  GET  /audiobook/history      — internal owner-scoped history (not public).
+  GET  /audiobook/status/{id}  — internal owner-checked bounded polling.
   GET  /audiobook/{id}/artifact/{kind} — owner-checked streaming artifact.
-                                 All are behind Caddy's existing key-gated
-                                 /media/pipeline/audiobook/* mount.
+                                 Public Caddy exposes the new staged intake and
+                                 legacy artifact bytes; status/history are MCP-only.
   GET  /media/files/dl/{token} — 1b bridge-minted signed token (P12-B):
                                  path-bound, TTL'd (1-168 h), in-process
                                  store; the token IS the credential.
@@ -61,7 +61,8 @@ No public upload of work-area files (D10). No secrets in this container,
 ever: env is FILEBRIDGE_PORT, MEDIA_PIPELINE_URL, MEDIA_ROOT, UPLOAD_MAX_MB,
 PULL_MAX_MB, FILEBRIDGE_PUBLIC_URL, TZ, plus the non-secret
 LITELLM_PROXY_URL for audiobook identity checks and a fixed
-AUDIOBOOK_ALLOWED_USERS=chuck,dylan policy (validated at startup) — no LiteLLM
+AUDIOBOOK_ALLOWED_USERS=chuck,dylan policy (validated at startup). The optional
+AUDIOBOOK_AGENT_USERS policy is internal-only and empty by default — no LiteLLM
 / memory / master / API credentials.
 
 Registry (filebridge.yaml): public_file_serving + work_areas +
@@ -104,6 +105,8 @@ UPLOAD_MAX_MB = int(os.environ.get("UPLOAD_MAX_MB", "500"))
 UPLOAD_MAX_BYTES = UPLOAD_MAX_MB * 1024 * 1024
 # Non-secret internal identity endpoint for the authenticated audiobook face.
 # No LiteLLM credential is stored in this container or forwarded to Matrix.
+# Public Caddy remains Chuck/Dylan-only.  AUDIOBOOK_AGENT_USERS is an
+# opt-in internal-only principal allowlist; it is empty by default.
 LITELLM_PROXY_URL = os.environ.get(
     "LITELLM_PROXY_URL", "http://litellm-proxy:4000"
 ).rstrip("/")
@@ -114,9 +117,13 @@ _CONFIGURED_AUDIOBOOK_USERS = frozenset(
     ).split(",") if value.strip()
 )
 if _CONFIGURED_AUDIOBOOK_USERS != AUDIOBOOK_ALLOWED_USERS:
-    # The audiobook boundary is a hard Chuck/Dylan policy, not a deployment-
-    # configurable family grant. Fail closed at startup on any drift.
+    # The public/family boundary is a hard Chuck/Dylan policy, not a
+    # deployment-configurable grant. Fail closed at startup on any drift.
     raise RuntimeError("AUDIOBOOK_ALLOWED_USERS must be exactly chuck,dylan")
+AUDIOBOOK_AGENT_USERS = frozenset(
+    value.strip() for value in os.environ.get("AUDIOBOOK_AGENT_USERS", "").split(",")
+    if value.strip()
+)
 # Policy file: next to this file in the image; overridable via env for tests.
 POLICY_FILE = Path(os.environ.get("FILEBRIDGE_POLICY", Path(__file__).parent / "filebridge.yaml"))
 
@@ -222,9 +229,11 @@ def _log_end(rlog: _RequestLog, status: int, bytes_in: int, bytes_out: int) -> N
     rlog.emit()
 
 
-# Authenticated audiobook intake/polling/artifacts.  These routes are registered
-# before the MCP mount and are reachable publicly only through Caddy's existing
-# key-gated /media/pipeline/audiobook/* mount.
+# Authenticated audiobook intake/polling/artifacts. Legacy read/artifact routes
+# remain Chuck/Dylan-only; the legacy upload route is retired. The new
+# /media/audiobook routes additionally accept only explicitly configured
+# internal agent principals; Caddy does not expose action/history/status routes
+# publicly.
 audiobook_edge.register_audiobook_routes(
     app,
     pipeline_url=MEDIA_PIPELINE_URL,
@@ -233,6 +242,10 @@ audiobook_edge.register_audiobook_routes(
     max_bytes=UPLOAD_MAX_BYTES,
     request_logger=_RequestLog,
     log_end=_log_end,
+    agent_users=AUDIOBOOK_AGENT_USERS,
+    state_root=os.environ.get(
+        "AUDIOBOOK_STATE_ROOT", "/home/chuck/workspace/audio-book/state"
+    ),
 )
 
 

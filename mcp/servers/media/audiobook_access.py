@@ -16,7 +16,7 @@ from audiobook_pipeline_client import PipelineError
 from audiobook_service import ServiceError
 
 
-AUDIOBOOK_TOOL_PREFIX = "audiobook_"
+AUDIOBOOK_TOOL_PREFIX = "media_audiobook"
 AUDIOBOOK_CLIENT_PREFIXES = ("audiobook/", "preview/")
 JOB_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
 # Matches both media_jobs/<id>/... and an absolute path containing that root.
@@ -56,6 +56,25 @@ def _walk_refs(value: Any, key: str | None = None) -> Iterable[str]:
         yield match.group(1)
     if key in BARE_JOB_FIELDS and JOB_ID_RE.fullmatch(value):
         yield value
+
+
+def _without_nested_audiobook(value: Any) -> Any:
+    """Recursively remove audiobook job records from a generic result."""
+    if is_audiobook_job(value):
+        return None
+    if isinstance(value, dict):
+        filtered = {}
+        for key, child in value.items():
+            child = _without_nested_audiobook(child)
+            if child is not None:
+                filtered[key] = child
+        return filtered
+    if isinstance(value, list):
+        return [
+            filtered for child in value
+            if (filtered := _without_nested_audiobook(child)) is not None
+        ]
+    return value
 
 
 def generic_references(name: str, arguments: dict) -> list[str]:
@@ -129,7 +148,7 @@ class AudiobookAccessGuard:
             client = str((arguments or {}).get("client") or "")
             if flow == "audiobook" or client.startswith(AUDIOBOOK_CLIENT_PREFIXES):
                 raise ServiceError(
-                    "audiobook history is only available through audiobook_history",
+                    "audiobook history is only available through media_audiobook",
                     403, "audiobook_forbidden",
                 )
             return
@@ -139,7 +158,7 @@ class AudiobookAccessGuard:
             job = self._job(job_id)
             if is_audiobook_job(job):
                 raise ServiceError(
-                    "audiobook jobs and artifacts are only available through audiobook_* tools",
+                    "audiobook jobs and artifacts are only available through media_audiobook tools",
                     403, "audiobook_forbidden",
                 )
 
@@ -152,23 +171,37 @@ class AudiobookAccessGuard:
         """
         if not isinstance(result, dict):
             return result
-        value = copy.deepcopy(result)
+        value = _without_nested_audiobook(copy.deepcopy(result))
+        if value is None:
+            return {}
         if name == "media_list_jobs":
             jobs = value.get("jobs")
             if isinstance(jobs, list):
-                jobs[:] = [job for job in jobs if not is_audiobook_job(job)]
+                jobs[:] = [
+                    _without_nested_audiobook(job)
+                    for job in jobs
+                    if not is_audiobook_job(job)
+                ]
                 value["count"] = len(jobs)
             return value
         if name == "media_queue_status":
             for key in ("running", "queued"):
                 rows = value.get(key)
                 if isinstance(rows, list):
-                    rows[:] = [row for row in rows if not is_audiobook_job(row)]
+                    rows[:] = [
+                        _without_nested_audiobook(row)
+                        for row in rows
+                        if not is_audiobook_job(row)
+                    ]
             queue = value.get("queue")
             if isinstance(queue, dict):
                 rows = queue.get("queued_jobs")
                 if isinstance(rows, list):
-                    rows[:] = [row for row in rows if not is_audiobook_job(row)]
+                    rows[:] = [
+                        _without_nested_audiobook(row)
+                        for row in rows
+                        if not is_audiobook_job(row)
+                    ]
                 oldest = queue.get("oldest_queued")
                 if is_audiobook_job(oldest):
                     queue["oldest_queued"] = None

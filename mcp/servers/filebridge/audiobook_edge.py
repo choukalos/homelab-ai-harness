@@ -1,26 +1,27 @@
 """Authenticated audiobook HTTP face for the existing Filebridge edge.
 
-Public callers use the Caddy /media/pipeline/audiobook/* mount.  Caddy checks
-its Chuck/Dylan key gate; this module independently resolves the same key via
-LiteLLM /key/info and allows only chuck/dylan.  It never trusts a caller-provided
-user field and never forwards X-Api-Key or Authorization to Matrix.
+The legacy Caddy /media/pipeline/audiobook/* mount is retired except for
+owner-checked artifact bytes. Caddy checks its Chuck/Dylan key gate; this module
+independently resolves the same key via LiteLLM /key/info and allows only
+chuck/dylan on legacy reads. The new internal /media/audiobook/* routes
+additionally permit explicitly configured agent principals. It never trusts a
+caller-provided user field and never forwards X-Api-Key or Authorization to
+Matrix.
 
-Upload is a raw book body, not a multipart request from the public client.  It
-is spooled to a capped temporary file, then streamed as multipart to Matrix by
-a worker thread (httpx's multipart encoder reads the file in 64 KiB chunks).
-The response is an immediate {job_id}; callers poll the status route.
+The new staged upload is multipart through the Filebridge boundary and uses the
+durable owner-scoped workflow journal before canonical Matrix submission. Matrix
+remains the only OCR/ingestion/TTS worker; callers poll for job status.
 """
 from __future__ import annotations
 
 import asyncio
 import hashlib
 import json
-import mimetypes
 import re
 import tempfile
+import threading
 import time
 import urllib.parse
-import uuid
 from pathlib import Path
 from typing import Callable
 
@@ -28,10 +29,13 @@ import httpx
 from fastapi import Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
+from audiobook_pipeline_client import MatrixClient
+from audiobook_service import ServiceError
+from audiobook_workflow import WorkflowService
+
 
 JOB_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,80}$")
 CLIENT_RE = re.compile(r"^[A-Za-z0-9_./-]{1,120}$")
-BOOK_SUFFIXES = {".epub", ".mobi", ".pdf", ".txt", ".md"}
 TERMINAL = {"done", "error", "timeout", "killed"}
 ARTIFACTS = {"m4b", "manifest", "cover", "preview"}
 PASSTHROUGH = (
@@ -95,7 +99,7 @@ def _public_artifact_path(value) -> str | None:
     decoded = value
     for _ in range(3):
         decoded = urllib.parse.unquote(decoded)
-    if "\\" in decoded or any(ord(char) < 32 or ord(char) == 127 for char in decoded):
+    if "\\" in decoded or "://" in decoded or any(ord(char) < 32 or ord(char) == 127 for char in decoded):
         return None
     if re.search(r"(?:^|/)\.\.(?:/|$)", decoded):
         return None
@@ -130,9 +134,9 @@ def _public_output(value) -> dict:
     for key in _PUBLIC_OUTPUT_FIELDS:
         item = value.get(key)
         if key in _PUBLIC_OUTPUT_PATH_FIELDS:
-            path = _public_artifact_path(item)
-            if path is not None:
-                result[key] = path
+            # Artifact locations are private to the owner-checked download
+            # route; status/history never expose Matrix host paths.
+            continue
         elif key in _PUBLIC_OUTPUT_ID_FIELDS:
             if isinstance(item, str) and re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", item):
                 result[key] = item
@@ -175,64 +179,13 @@ def _job_view(job: dict) -> dict:
     return value
 
 
-def _safe_filename(request: Request) -> str:
-    raw = request.headers.get("x-book-filename", "")
-    if not raw:
-        disposition = request.headers.get("content-disposition", "")
-        match = re.search(r"filename=\"?([^\";]+)\"?", disposition)
-        raw = match.group(1).strip() if match else "uploaded-book.epub"
-    name = raw.replace("\\", "/").rsplit("/", 1)[-1].strip()
-    name = "".join(char for char in name if ord(char) >= 32 and ord(char) != 127)
-    if not name or name in {".", ".."} or len(name) > 180:
-        raise EdgeError(400, "invalid_filename", "invalid book filename")
-    if Path(name).suffix.lower() not in BOOK_SUFFIXES:
-        raise EdgeError(400, "unsupported_format", "use EPUB, MOBI, PDF, TXT, or MD")
-    return name
-
-
-def _integer_header(request: Request, name: str, default: int, low: int, high: int) -> int:
-    raw = request.headers.get(name)
-    if raw is None or raw == "":
-        return default
-    try:
-        value = int(raw)
-    except ValueError as exc:
-        raise EdgeError(400, "invalid_settings", f"{name} must be an integer") from exc
-    if not low <= value <= high:
-        raise EdgeError(400, "invalid_settings", f"{name} must be in {low}..{high}")
-    return value
-
-
-def _settings(request: Request) -> dict:
-    voice = request.headers.get("x-voice", "default").strip()
-    if not voice or len(voice) > 80:
-        raise EdgeError(400, "invalid_settings", "invalid voice")
-    style = request.headers.get("x-style-prompt", "")
-    if len(style) > 2000 or "\x00" in style:
-        raise EdgeError(400, "invalid_settings", "style_prompt is limited to 2000 chars")
-    provider = request.headers.get("x-provider", "xtts-v2")
-    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", provider):
-        raise EdgeError(400, "invalid_settings", "invalid provider")
-    ocr = request.headers.get("x-ocr", "true").lower()
-    if ocr not in {"true", "false", "1", "0"}:
-        raise EdgeError(400, "invalid_settings", "X-OCR must be true or false")
-    return {
-        "voice": voice,
-        "style_prompt": style,
-        "max_chars": _integer_header(request, "x-max-chars", 6000, 20, 100000),
-        "retries": _integer_header(request, "x-retries", 2, 0, 2),
-        "ocr": ocr in {"true", "1"},
-        "provider": provider,
-    }
-
-
 def _artifact_relative(host_path: str, job_id: str) -> str:
     if not isinstance(host_path, str) or not host_path:
         raise EdgeError(502, "matrix_contract", "Matrix returned an empty artifact path")
     decoded = host_path
     for _ in range(3):
         decoded = urllib.parse.unquote(decoded)
-    if "\\" in decoded or any(ord(char) < 32 or ord(char) == 127 for char in decoded):
+    if "\\" in decoded or "://" in decoded or any(ord(char) < 32 or ord(char) == 127 for char in decoded):
         raise EdgeError(502, "matrix_contract", "unsafe artifact path")
     if re.search(r"(?:^|/)\.\.(?:/|$)", decoded):
         raise EdgeError(502, "matrix_contract", "unsafe artifact path")
@@ -259,12 +212,30 @@ def register_audiobook_routes(
     max_bytes: int,
     request_logger: Callable,
     log_end: Callable,
+    agent_users=(),
+    state_root: str | None = None,
 ) -> None:
     """Register routes before app.mount('/', MCP), using existing edge logging."""
     pipeline_url = pipeline_url.rstrip("/")
     litellm_url = litellm_url.rstrip("/")
-    allowed_users = frozenset(allowed_users)
+    family_users = frozenset(allowed_users)
+    allowed_users = family_users | frozenset(agent_users)
     identity_cache: dict[str, tuple[str, float]] = {}
+    workflow_service = None
+    workflow_lock = threading.Lock()
+
+    def workflow() -> WorkflowService:
+        nonlocal workflow_service
+        if workflow_service is None:
+            with workflow_lock:
+                if workflow_service is None:
+                    workflow_service = WorkflowService(
+                        Path(tempfile.gettempdir()) / "audiobook-edge",
+                        state_root=state_root or "/home/chuck/workspace/audio-book/state",
+                        matrix=MatrixClient(pipeline_url),
+                        allowed_users=allowed_users,
+                    )
+        return workflow_service
 
     def token(request: Request) -> str:
         credential = request.headers.get("x-api-key")
@@ -274,14 +245,19 @@ def register_audiobook_routes(
         scheme, _, value = authorization.partition(" ")
         if scheme.lower() == "bearer" and value.strip():
             return value.strip()
-        raise EdgeError(401, "unauthorized", "Chuck or Dylan key required")
+        raise EdgeError(401, "unauthorized", "a verified caller key is required")
 
-    async def identity(request: Request) -> str:
+    async def identity(request: Request, allow_agents: bool = False) -> str:
         key = token(request)
         digest = hashlib.sha256(key.encode()).hexdigest()
         now = time.monotonic()
         cached = identity_cache.get(digest)
-        if cached and cached[1] > now and cached[0] in allowed_users:
+        if (
+            cached
+            and cached[1] > now
+            and cached[0] in allowed_users
+            and (allow_agents or cached[0] in family_users)
+        ):
             return cached[0]
         try:
             response = await request.app.state.client.get(
@@ -298,8 +274,8 @@ def register_audiobook_routes(
         except (ValueError, AttributeError) as exc:
             raise EdgeError(503, "identity_unavailable", "caller identity is invalid") from exc
         user = info.get("user_id") if isinstance(info, dict) else None
-        if user not in allowed_users:
-            raise EdgeError(403, "forbidden", "only chuck and dylan may use audiobooks")
+        if user not in allowed_users or (not allow_agents and user not in family_users):
+            raise EdgeError(403, "forbidden", "caller is not authorized for audiobooks")
         identity_cache[digest] = (user, now + 300)
         if len(identity_cache) > 256:
             oldest = min(identity_cache, key=lambda item: identity_cache[item][1])
@@ -356,89 +332,204 @@ def register_audiobook_routes(
         log_end(rlog, exc.status, 0, 0)
         return _error(exc.status, exc.code, exc.message)
 
-    @app.post("/audiobook/upload")
-    async def audiobook_upload(request: Request):
-        rlog = request_logger(request, "Matrix audiobook upload")
+    def workflow_error(exc: Exception) -> EdgeError:
+        if isinstance(exc, ServiceError):
+            return EdgeError(exc.status, exc.code, str(exc))
+        return EdgeError(502, "workflow_error", "audiobook workflow failed")
+
+    @app.post("/media/audiobook/upload")
+    async def edge_audiobook_upload(request: Request):
+        rlog = request_logger(request, "Audiobook staged upload")
+        upload = None
         try:
-            user = await identity(request)
-            filename = _safe_filename(request)
-            settings = _settings(request)
+            user = await identity(request, allow_agents=True)
             declared = request.headers.get("content-length")
             if declared is not None:
                 try:
-                    content_length = int(declared)
+                    length = int(declared)
                 except ValueError as exc:
                     raise EdgeError(400, "invalid_length", "Content-Length must be an integer") from exc
-                if content_length < 0:
-                    raise EdgeError(400, "invalid_length", "Content-Length cannot be negative")
-                if content_length > max_bytes:
+                # Multipart overhead is small; the workflow enforces the exact
+                # book-byte cap while streaming the parsed file.
+                if length < 0 or length > max_bytes + 1024 * 1024:
                     raise EdgeError(413, "too_large", "book exceeds the upload cap")
-            book_id = uuid.uuid4().hex[:12]
-            client_tag = "audiobook/" + book_id
-            fields = {
-                **settings,
-                "user": user,  # server-side identity; client cannot choose it
-                "client": client_tag,
-            }
-            fields = {
-                key: ("true" if value is True else "false" if value is False else str(value))
-                for key, value in fields.items()
-            }
-            with tempfile.TemporaryFile(prefix="audiobook-edge-") as temporary:
-                total = 0
-                async for chunk in request.stream():
-                    total += len(chunk)
-                    if total > max_bytes:
+            received = 0
+            original_receive = request.receive
+
+            async def limited_receive():
+                nonlocal received
+                message = await original_receive()
+                if message.get("type") == "http.request":
+                    received += len(message.get("body", b""))
+                    if received > max_bytes + 1024 * 1024:
                         raise EdgeError(413, "too_large", "book exceeds the upload cap")
-                    await asyncio.to_thread(temporary.write, chunk)
-                rlog.bytes_in = total
-                if total == 0:
-                    raise EdgeError(400, "empty_book", "uploaded book is empty")
-                temporary.seek(0)
+                return message
 
-                def post_matrix():
-                    # A sync client in a worker thread keeps large file reads off
-                    # the event loop.  No incoming headers/credentials are passed.
-                    with httpx.Client(
-                        timeout=httpx.Timeout(connect=10.0, read=None, write=None, pool=None)
-                    ) as client:
-                        return client.post(
-                            pipeline_url + "/audiobook/upload",
-                            data=fields,
-                            files={"file": (
-                                filename, temporary,
-                                mimetypes.guess_type(filename)[0] or "application/octet-stream",
-                            )},
-                        )
-
-                try:
-                    upstream = await asyncio.to_thread(post_matrix)
-                except httpx.HTTPError as exc:
-                    raise EdgeError(502, "matrix_unavailable", "Matrix upload failed") from exc
-                if upstream.status_code != 200:
-                    raise EdgeError(
-                        upstream.status_code, "matrix_rejected", "Matrix rejected the audiobook upload"
-                    )
-                try:
-                    value = upstream.json()
-                except ValueError as exc:
-                    raise EdgeError(502, "matrix_contract", "Matrix returned invalid JSON") from exc
-                job_id = value.get("job_id") if isinstance(value, dict) else None
-                if not isinstance(job_id, str) or not JOB_ID_RE.fullmatch(job_id):
-                    raise EdgeError(502, "matrix_contract", "Matrix returned no valid job_id")
-                log_end(rlog, 200, total, len(upstream.content))
-                return JSONResponse({
-                    "book_id": book_id,
-                    "job_id": job_id,
-                    "status": "queued",
-                    "client": client_tag,
-                    "note": "Submission is non-blocking; poll /audiobook/status/{job_id}.",
-                })
+            # Starlette's multipart parser spools files; wrap its receive
+            # channel so chunked bodies are capped before spooling as well.
+            request._receive = limited_receive
+            try:
+                form = await request.form()
+            except EdgeError:
+                raise
+            except Exception as exc:
+                raise EdgeError(400, "invalid_multipart", "invalid multipart upload") from exc
+            upload = form.get("file")
+            if upload is None or not hasattr(upload, "file"):
+                raise EdgeError(400, "invalid_multipart", "a book file is required")
+            upload_id = form.get("upload_id") or request.headers.get("x-upload-id")
+            filename = getattr(upload, "filename", None) or request.headers.get("x-book-filename") or "uploaded-book.epub"
+            result = await asyncio.to_thread(
+                workflow().stage_upload,
+                user,
+                upload_id=upload_id,
+                filename=filename,
+                stream=upload.file,
+                content_length=getattr(upload, "size", None),
+            )
+            rlog.bytes_in = getattr(upload, "size", 0) or 0
+            log_end(rlog, 202 if result.get("recovery_required") else 200, rlog.bytes_in, 0)
+            return JSONResponse(result, status_code=202 if result.get("recovery_required") else 200)
         except EdgeError as exc:
             return route_error(rlog, exc)
+        except ServiceError as exc:
+            return route_error(rlog, workflow_error(exc))
         except Exception:
             log_end(rlog, 500, 0, 0)
             return _error(500, "internal_error", "audiobook upload failed")
+        finally:
+            if upload is not None:
+                try:
+                    await upload.close()
+                except Exception:
+                    pass
+
+    @app.post("/media/audiobook/actions")
+    async def edge_audiobook_action(request: Request):
+        rlog = request_logger(request, "Audiobook action")
+        try:
+            user = await identity(request, allow_agents=True)
+            body = await request.body()
+            if len(body) > 64 * 1024:
+                raise EdgeError(413, "too_large", "action payload is too large")
+            try:
+                payload = json.loads(body)
+            except (ValueError, UnicodeDecodeError) as exc:
+                raise EdgeError(400, "invalid_json", "invalid JSON action") from exc
+            if not isinstance(payload, dict):
+                raise EdgeError(400, "invalid_json", "action must be a JSON object")
+            action = payload.get("action")
+            fields = {
+                "submit": {
+                    "staged_id", "submission_id", "voice", "style_prompt",
+                    "max_chars", "retries", "ocr", "provider",
+                },
+                "resume": {
+                    "resume_job_id", "submission_id", "voice", "style_prompt",
+                    "max_chars", "retries", "ocr", "provider",
+                },
+                "preview": {"text", "voice", "style_prompt", "submission_id"},
+            }
+            if action not in fields:
+                raise EdgeError(400, "invalid_action", "unknown audiobook action")
+            if set(payload) - fields[action] - {"action"}:
+                raise EdgeError(400, "invalid_payload", "action contains unsupported fields")
+            kwargs = {key: value for key, value in payload.items() if key != "action"}
+            if action == "submit":
+                result = await asyncio.to_thread(workflow().submit_staged, user, **kwargs)
+            elif action == "resume":
+                result = await asyncio.to_thread(workflow().resume_new, user, **kwargs)
+            else:
+                result = await asyncio.to_thread(workflow().preview_new, user, **kwargs)
+            log_end(rlog, 202 if result.get("recovery_required") else 200, 0, 0)
+            return JSONResponse(result, status_code=202 if result.get("recovery_required") else 200)
+        except EdgeError as exc:
+            return route_error(rlog, exc)
+        except ServiceError as exc:
+            return route_error(rlog, workflow_error(exc))
+        except Exception:
+            log_end(rlog, 500, 0, 0)
+            return _error(500, "internal_error", "audiobook action failed")
+
+    @app.get("/media/audiobook/jobs")
+    async def edge_audiobook_history(request: Request):
+        rlog = request_logger(request, "Audiobook history")
+        try:
+            user = await identity(request, allow_agents=True)
+            try:
+                limit = int(request.query_params.get("limit", 50))
+            except ValueError as exc:
+                raise EdgeError(400, "invalid_limit", "limit must be an integer") from exc
+            result = await asyncio.to_thread(workflow().history, user, limit)
+            log_end(rlog, 200, 0, 0)
+            return JSONResponse(result)
+        except EdgeError as exc:
+            return route_error(rlog, exc)
+        except ServiceError as exc:
+            return route_error(rlog, workflow_error(exc))
+        except Exception:
+            log_end(rlog, 500, 0, 0)
+            return _error(500, "internal_error", "audiobook history failed")
+
+    @app.get("/media/audiobook/jobs/{job_id}")
+    async def edge_audiobook_status(request: Request, job_id: str):
+        rlog = request_logger(request, "Audiobook status")
+        try:
+            user = await identity(request, allow_agents=True)
+            try:
+                wait = float(request.query_params.get("wait_seconds", 0))
+            except ValueError as exc:
+                raise EdgeError(400, "invalid_wait", "wait_seconds must be a number") from exc
+            result = await asyncio.to_thread(
+                workflow().status, user, job_id=job_id, wait_seconds=wait
+            )
+            log_end(rlog, 200, 0, 0)
+            return JSONResponse(result)
+        except EdgeError as exc:
+            return route_error(rlog, exc)
+        except ServiceError as exc:
+            return route_error(rlog, workflow_error(exc))
+        except Exception:
+            log_end(rlog, 500, 0, 0)
+            return _error(500, "internal_error", "audiobook status failed")
+
+    @app.get("/media/audiobook/submissions/{submission_id}")
+    async def edge_audiobook_submission_status(request: Request, submission_id: str):
+        rlog = request_logger(request, "Audiobook submission status")
+        try:
+            user = await identity(request, allow_agents=True)
+            try:
+                wait = float(request.query_params.get("wait_seconds", 0))
+            except ValueError as exc:
+                raise EdgeError(400, "invalid_wait", "wait_seconds must be a number") from exc
+            result = await asyncio.to_thread(
+                workflow().status, user, submission_id=submission_id, wait_seconds=wait
+            )
+            log_end(rlog, 200, 0, 0)
+            return JSONResponse(result)
+        except EdgeError as exc:
+            return route_error(rlog, exc)
+        except ServiceError as exc:
+            return route_error(rlog, workflow_error(exc))
+        except Exception:
+            log_end(rlog, 500, 0, 0)
+            return _error(500, "internal_error", "audiobook submission status failed")
+
+    @app.get("/media/audiobook/uploads/{upload_id}")
+    async def edge_audiobook_upload_status(request: Request, upload_id: str):
+        rlog = request_logger(request, "Audiobook upload status")
+        try:
+            user = await identity(request, allow_agents=True)
+            result = await asyncio.to_thread(workflow().upload_status, user, upload_id)
+            log_end(rlog, 200, 0, 0)
+            return JSONResponse(result)
+        except EdgeError as exc:
+            return route_error(rlog, exc)
+        except ServiceError as exc:
+            return route_error(rlog, workflow_error(exc))
+        except Exception:
+            log_end(rlog, 500, 0, 0)
+            return _error(500, "internal_error", "audiobook upload status failed")
 
     @app.get("/audiobook/history")
     async def audiobook_history(request: Request):
@@ -491,6 +582,74 @@ def register_audiobook_routes(
         except Exception:
             log_end(rlog, 500, 0, 0)
             return _error(500, "internal_error", "audiobook status failed")
+
+    @app.get("/media/audiobook/jobs/{job_id}/artifacts/{artifact}")
+    async def edge_audiobook_artifact(request: Request, job_id: str, artifact: str):
+        rlog = request_logger(request, "Audiobook artifact")
+        upstream = None
+        try:
+            user = await identity(request, allow_agents=True)
+            if artifact not in ARTIFACTS and artifact != "audiobook":
+                raise EdgeError(400, "invalid_artifact", "unknown artifact")
+            job = await asyncio.to_thread(workflow().job_for_user, user, job_id)
+            if job.get("status") != "done":
+                raise EdgeError(409, "job_not_done", "wait for done before fetching")
+            output = job.get("output") if isinstance(job.get("output"), dict) else {}
+            if artifact == "m4b":
+                host_path = output.get("m4b") or output.get("audiobook")
+            elif artifact == "preview":
+                host_path = output.get("audio") or output.get("m4b") or output.get("audiobook")
+            else:
+                host_path = output.get(artifact)
+            if not host_path:
+                raise EdgeError(404, "artifact_not_found", "job has no requested artifact")
+            rel = _artifact_relative(host_path, job_id)
+            url = pipeline_url + "/files/" + urllib.parse.quote(rel, safe="")
+            headers = {}
+            if request.headers.get("range"):
+                headers["range"] = request.headers["range"]
+            try:
+                upstream = await request.app.state.client.send(
+                    request.app.state.client.build_request("GET", url, headers=headers),
+                    stream=True,
+                )
+            except httpx.HTTPError as exc:
+                raise EdgeError(502, "matrix_unavailable", "Matrix artifact is unavailable") from exc
+            if upstream.status_code not in (200, 206):
+                await upstream.aclose()
+                upstream = None
+                raise EdgeError(404, "artifact_not_found", "artifact not found")
+            response_headers = {
+                key: value for key, value in upstream.headers.items()
+                if key.lower() in PASSTHROUGH
+            }
+
+            async def body():
+                nonlocal upstream
+                try:
+                    async for chunk in upstream.aiter_bytes(chunk_size=64 * 1024):
+                        rlog.bytes_out += len(chunk)
+                        yield chunk
+                finally:
+                    await upstream.aclose()
+                    log_end(rlog, upstream.status_code, 0, rlog.bytes_out)
+
+            return StreamingResponse(
+                body(), status_code=upstream.status_code, headers=response_headers
+            )
+        except EdgeError as exc:
+            if upstream is not None:
+                await upstream.aclose()
+            return route_error(rlog, exc)
+        except ServiceError as exc:
+            if upstream is not None:
+                await upstream.aclose()
+            return route_error(rlog, workflow_error(exc))
+        except Exception:
+            if upstream is not None:
+                await upstream.aclose()
+            log_end(rlog, 500, 0, 0)
+            return _error(500, "internal_error", "audiobook artifact failed")
 
     @app.get("/audiobook/{job_id}/artifact/{artifact}")
     async def audiobook_artifact(request: Request, job_id: str, artifact: str):

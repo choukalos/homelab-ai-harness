@@ -241,58 +241,72 @@ picks up from the approved project store (`media_project_get` first).
 | `LITELLM_PROXY_URL` | `http://litellm-proxy:4000` | Proxy used to resolve caller key → user |
 | `MEDIA_USER` | `unknown` | Generic-media fallback user when no Authorization header (Thor: `chuck`); never used for audiobook identity |
 | `MEDIA_CLIENT` | `pi` | Calling-app label stamped on jobs |
+| `FILEBRIDGE_URL` | `http://mcp_filebridge:8000` | Internal owner-checked audiobook edge |
+| `AUDIOBOOK_AGENT_USERS` | empty | Explicit internal-only agent principal allowlist; public family policy remains Chuck/Dylan-only |
 
 Transport: SSE on `0.0.0.0:8000` (`/sse`).
 
-## Audiobook tools (working tree; deployment gated)
+## Audiobook tools (deployed and live-verified 2026-12-23)
 
-The shared server also registers `audiobook_submit`, `audiobook_status`,
-`audiobook_history`, `audiobook_resume`, `audiobook_preview`,
-`audiobook_fetch`, and `audiobook_voices`. These are not a second generic
-`media_*` interface:
+The shared server registers exactly two audiobook tools:
+`media_audiobook` and `media_audiobook_upload`. The versioned
+`media_audiobook` action is `submit`, `resume`, `preview`, `fetch`, `status`,
+or `history`; upload intake/recovery is the separate upload tool. These are
+not a second generic `media_*` interface:
 
-- Only a forwarded LiteLLM credential resolving to `chuck` or `dylan` exposes
-  the audiobook schemas or calls them. Missing, internal-service, kanban, and
-  other identities fail closed; `MEDIA_USER` is never an audiobook fallback.
-- Jobs, staged books, history, and fetched artifacts are owner-scoped. Generic
-  media tools reject audiobook job/path references, including nested and
-  durable-ledger references, and filter audiobook records from generic lists.
-- Submissions return immediately with a `job_id`; callers poll rather than wait
-  for a whole book. Remote raw uploads use the authenticated Caddy/Filebridge
-  `/media/pipeline/audiobook/*` edge, which assigns identity server-side and
-  does not forward caller credentials to Matrix.
-- XTTS-v2 does not apply `style_prompt`. Inspect `style_application`; never
-  infer that narration style was applied from request metadata. Public MCP and
-  HTTP responses use explicit metadata/artifact allowlists: book/preview text,
-  chapter content, payloads, source paths, upstream error bodies, and style
+- Only a forwarded LiteLLM credential resolving to Chuck/Dylan or an explicitly
+  configured internal agent principal exposes the schemas or calls them.
+  Missing, internal-service, kanban, and unknown identities fail closed;
+  `MEDIA_USER` is never an audiobook fallback. Agent access is opt-in and
+  owner-scoped; `family-mcp-full` membership is not an audiobook grant.
+- Filebridge owns the durable owner-scoped upload/submission journal and
+  Matrix access. Generic media tools reject audiobook job/path references,
+  including nested and durable-ledger references, and recursively filter
+  audiobook records from generic lists.
+- Upload returns an opaque `staged_id`; submit/resume/preview return
+  immediately with a verified `job_id` when available. Callers poll with
+  `media_audiobook(action="status")` or recover by `upload_id`/`submission_id`.
+  Unknown outcomes are fail-closed and never cause a blind duplicate POST;
+  reusing an uncertain `upload_id` returns its record, while a genuinely new
+  upload attempt requires a new `upload_id`.
+- XTTS-v2 does not apply preview `style_prompt`. Inspect
+  `style_application`; never infer audible style application from metadata.
+  MCP and HTTP responses use explicit allowlists: book/preview/chapter text,
+  payloads, Matrix/source paths, upstream errors, arbitrary URLs, and style
   prompts are not returned.
-- Filebridge rejects any configured audiobook allowlist other than exactly
-  `chuck,dylan` at startup; there is no family or default-user fallback.
-- Matrix remains the OCR/ingestion/TTS worker. The MCP container does not mount
-  GPU devices, Matrix job directories, or media libraries.
+- Public Caddy remains exactly Chuck/Dylan-only and exposes only upload and
+  owner-checked artifact bytes. Actions, history, status, and recovery are
+  MCP-only. Matrix remains the OCR/ingestion/TTS worker; no MCP container is
+  granted ComfyUI, GPU devices, Matrix job directories, or new media mounts.
 
-The live deployment still contains the older isolated `mcp_audiobooks`
-service until the authorized shared-server cutover. See
-`litellm/audiobooks-access-group.md` for the access-group and rollout gates.
+See `litellm/audiobooks-access-group.md` and
+`docs/operations/audiobook-shared-mcp-cutover.md` for the deployment record and
+remaining approval gates. Live multi-server discovery requires both caller
+`Authorization` and `x-mcp-mcp_media-authorization`; caller-wide authorization
+alone is insufficient for audiobook schema discovery.
 
 ## Public route (2026-09-07)
 
 `media_pull` URLs are served by the Caddy public route
 (`caddy/Caddyfile`, `@siri_pipeline`) — option C: under
 `siri.choukalos.com`, no new Cloudflare DNS record. The route proxies to
-matrix `:8189` and exposes exactly two paths:
+matrix `:8189` (with the prepared Filebridge audiobook edge) and exposes these
+paths:
 
 | Public path | Auth | Proxied to |
 |---|---|---|
 | `GET /media/pipeline/dl/<token>` | none (token IS the credential) | `GET /dl/<token>` |
 | `POST /media/pipeline/upload` | `X-Api-Key` (chuck/dylan LiteLLM key) | `POST /upload` |
-| `POST /media/pipeline/audiobook/upload` | `X-Api-Key` (chuck/dylan only) | authenticated Filebridge → Matrix audiobook ingestion |
-| `GET /media/pipeline/audiobook/history` | `X-Api-Key` (chuck/dylan only) | owner-scoped audiobook history |
-| `GET /media/pipeline/audiobook/status/{job_id}` | `X-Api-Key` (chuck/dylan only) | owner/namespace-checked status |
 | `GET /media/pipeline/audiobook/{job_id}/artifact/{artifact}` | `X-Api-Key` (chuck/dylan only) | owner-checked artifact stream |
+| `POST /media/audiobook/upload` | `X-Api-Key` (chuck/dylan only) | staged Filebridge → Matrix `/upload` intake |
+| `GET /media/audiobook/jobs/{job_id}/artifacts/{artifact}` | `X-Api-Key` (chuck/dylan only) | owner-checked artifact stream |
 
-Everything else under `/media/pipeline/*` → 404, apart from the explicitly
-key-gated audiobook routes above. In particular
+Legacy `/media/pipeline/audiobook/upload` is retired; only its artifact read
+route remains temporarily. Everything else under `/media/pipeline/*` or
+`/media/audiobook/*` → 404, including action, history, status, and
+submission-recovery routes. The new
+routes are prepared in the working-tree Caddyfile and require Chuck's manual
+Caddy checkpoint before deployment. In particular
 `/dl_token` (token minting) and the rest of the pipeline API stay
 **LAN-only**. Cloudflare cache rule for `/media/pipeline/dl/*` is in place
 (2026-09-07, dashboard): the edge does not cache (`cf-cache-status:

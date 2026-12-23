@@ -120,10 +120,10 @@
 	#                               TTL 1–168h). Range requests supported.
 	#   /media/pipeline/upload      local-file upload — authenticated
 	#                               (X-Api-Key = chuck/dylan LiteLLM key).
-	#   /media/pipeline/audiobook/* raw book intake + owner-checked history,
-	#                               polling and artifacts — same Chuck/Dylan
-	#                               key gate, with an independent LiteLLM
-	#                               identity check in Filebridge.
+	#   /media/pipeline/audiobook/{job_id}/artifact/* — legacy artifact bytes;
+	#                               Chuck/Dylan-gated compatibility read route;
+	#                               legacy upload intake is retired; history/status
+	#                               are not public.
 	# Everything else under /media/pipeline/* -> 404: the rest of the
 	# pipeline API (jobs, /files/*, /dl_token, ...) stays LAN-only.
 	@siri_pipeline {
@@ -148,15 +148,42 @@
 			respond @noAuth "Unauthorized" 401
 			reverse_proxy http://mcp_filebridge:8000
 		}
-		# Audiobook raw-body intake and owner-scoped read APIs.  Filebridge
-		# repeats identity/ownership checks; Caddy never forwards X-Api-Key to
-		# Matrix.  No raw MCP or unauthenticated artifact route is exposed.
-		handle /audiobook/* {
-			@noAudiobookAuth expression {http.request.header.X-Api-Key} != '{$LITELLM_KEY_CHUCK}' && {http.request.header.X-Api-Key} != '{$LITELLM_KEY_DYLAN}'
-			respond @noAudiobookAuth "Unauthorized" 401
+		# Legacy audiobook artifact bytes remain temporarily for existing jobs.
+		# Upload intake has moved to /media/audiobook/upload; history/status
+		# remain MCP-only. Filebridge never forwards caller credentials to Matrix.
+		@legacyAudiobookArtifact path /audiobook/*/artifact/* method GET
+		handle @legacyAudiobookArtifact {
+			@noAudiobookArtifactAuth expression {http.request.header.X-Api-Key} != '{$LITELLM_KEY_CHUCK}' && {http.request.header.X-Api-Key} != '{$LITELLM_KEY_DYLAN}'
+			respond @noAudiobookArtifactAuth "Unauthorized" 401
 			reverse_proxy http://mcp_filebridge:8000
 		}
 		respond "Not Found" 404
+	}
+
+	# Owner-scoped audiobook edge.  Only intake and artifact bytes are public;
+	# actions, status, history, and submission recovery stay internal MCP-only.
+	# This is a prepared config change; it is not applied until the manual
+	# LiteLLM/Caddy checkpoint.
+	@siri_audiobook_media {
+		host siri.choukalos.com
+		path /media/audiobook/*
+	}
+	handle @siri_audiobook_media {
+		@audiobookUpload path /media/audiobook/upload method POST
+		handle @audiobookUpload {
+			@noAudiobookMediaAuth expression {http.request.header.X-Api-Key} != '{$LITELLM_KEY_CHUCK}' && {http.request.header.X-Api-Key} != '{$LITELLM_KEY_DYLAN}'
+			respond @noAudiobookMediaAuth "Unauthorized" 401
+			reverse_proxy http://mcp_filebridge:8000
+		}
+		@audiobookArtifact path /media/audiobook/jobs/*/artifacts/* method GET
+		handle @audiobookArtifact {
+			@noAudiobookArtifactAuth expression {http.request.header.X-Api-Key} != '{$LITELLM_KEY_CHUCK}' && {http.request.header.X-Api-Key} != '{$LITELLM_KEY_DYLAN}'
+			respond @noAudiobookArtifactAuth "Unauthorized" 401
+			reverse_proxy http://mcp_filebridge:8000
+		}
+		handle /media/audiobook/* {
+			respond "Not Found" 404
+		}
 	}
 
 	# Presenton is LAN-only (family use, passwordless): http://thor.local:5000

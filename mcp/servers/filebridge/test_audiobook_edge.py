@@ -21,7 +21,7 @@ import httpx
 
 class State:
     def __init__(self):
-        self.uploads = []
+        self.post_paths = []
         self.file_requests = []
         self.live = True
         self.jobs = {
@@ -60,7 +60,7 @@ class LiteHandler(BaseHTTPRequestHandler):
             self.end_headers()
             return
         token = self.headers.get("Authorization", "").removeprefix("Bearer ")
-        users = {"chuck-test": "chuck", "dylan-test": "dylan"}
+        users = {"chuck-test": "chuck", "dylan-test": "dylan", "agent-test": "agent-one"}
         if token not in users and token != "internal-test":
             self.send_response(401)
             self.end_headers()
@@ -87,22 +87,34 @@ class MatrixHandler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self):
-        if self.path != "/audiobook/upload":
-            self.send_json(404, {"error": "not found"})
-            return
         length = int(self.headers.get("Content-Length") or 0)
         body = self.rfile.read(length)
-        fields = {}
-        for name in ("user", "client", "voice", "max_chars", "retries", "ocr", "provider"):
-            match = re.search(
-                rb"name=\"" + name.encode() + rb"\"\r\n\r\n([^\r]*)", body
+        STATE.post_paths.append(self.path)
+        if self.path == "/upload":
+            # Synthetic staging response; never echo the uploaded bytes.
+            self.send_json(200, {"path": "/home/chuck/data/comfyui/run/media_jobs/uploads/synthetic.epub"})
+            return
+        if self.path == "/audiobook":
+            payload = json.loads(body)
+            jid = "job-new-" + str(len(STATE.jobs))
+            STATE.jobs[jid] = State.job(
+                jid, payload.get("user"), payload.get("client"), "audiobook"
             )
-            if match:
-                fields[name] = match.group(1).decode()
-        STATE.uploads.append({"headers": dict(self.headers), "fields": fields})
-        jid = "job-upload"
-        STATE.jobs[jid] = State.job(jid, fields.get("user"), fields.get("client"), "audiobook")
-        self.send_json(200, {"job_id": jid})
+            STATE.jobs[jid]["status"] = "done"
+            STATE.jobs[jid]["output"] = {
+                "m4b": f"/home/chuck/data/comfyui/run/media_jobs/{jid}/audiobook.m4b"
+            }
+            # Exercise the Matrix id/job_id-null compatibility shape.
+            self.send_json(200, {"id": jid, "job_id": None})
+            return
+        if self.path == "/tts":
+            payload = json.loads(body)
+            jid = "job-new-preview-" + str(len(STATE.jobs))
+            STATE.jobs[jid] = State.job(jid, payload.get("user"), payload.get("client"), "tts")
+            STATE.jobs[jid]["status"] = "done"
+            self.send_json(200, {"id": jid, "job_id": None})
+            return
+        self.send_json(404, {"error": "not found"})
 
     def do_GET(self):
         parsed = urllib.parse.urlparse(self.path)
@@ -149,6 +161,8 @@ async def main():
         "MEDIA_PIPELINE_URL": f"http://127.0.0.1:{matrix.server_port}",
         "LITELLM_PROXY_URL": f"http://127.0.0.1:{lite.server_port}",
         "AUDIOBOOK_ALLOWED_USERS": "chuck,dylan",
+        "AUDIOBOOK_AGENT_USERS": "agent-one",
+        "AUDIOBOOK_STATE_ROOT": str(root / "recovery-state"),
         "MEDIA_ROOT": str(root),
         "FILEBRIDGE_POLICY": str(policy),
         "UPLOAD_MAX_MB": "1",
@@ -166,22 +180,19 @@ async def main():
         return value
 
     try:
-        # Raw upload returns immediately and never forwards caller credentials.
-        response = await client.post(
+        # The retired raw intake returns 404 and never reaches Matrix.
+        legacy = await client.post(
             "/audiobook/upload", content=b"synthetic book bytes",
             headers=headers("chuck-test", **{
                 "X-Book-Filename": "remote.txt", "X-User": "dylan",
             }),
         )
-        assert response.status_code == 200, response.text
-        submitted = response.json()
-        assert submitted["job_id"] == "job-upload"
-        assert "synthetic book bytes" not in response.text
-        upload = STATE.uploads[-1]
-        assert upload["fields"]["user"] == "chuck"
-        assert "x-api-key" not in {k.lower() for k in upload["headers"]}
-        assert "authorization" not in {k.lower() for k in upload["headers"]}
-        job = STATE.jobs["job-upload"]
+        assert legacy.status_code == 404, legacy.text
+        assert "/audiobook/upload" not in STATE.post_paths
+        # Seed a synthetic job for the retained owner-scoped read/artifact routes.
+        job_id = "job-upload"
+        STATE.jobs[job_id] = State.job(job_id, "chuck", "audiobook/book-upload", "audiobook")
+        job = STATE.jobs[job_id]
         job["status"] = "done"
         job["payload"] = {"text": "synthetic private payload"}
         job["error"] = "synthetic private job error"
@@ -241,22 +252,87 @@ async def main():
         assert "synthetic private" not in chuck_history.text
         assert "private style reason" not in chuck_history.text
 
-        # Declared over-cap upload is rejected before Matrix sees it.
-        before = len(STATE.uploads)
+        # Retired intake stays 404 even with an oversized declared body; the
+        # generic relay's cap tests remain separate and unchanged.
+        before = len(STATE.post_paths)
         too_big = await client.post(
             "/audiobook/upload", content=b"x",
             headers=headers("chuck-test", **{
                 "X-Book-Filename": "large.txt", "Content-Length": str(1024 * 1024 + 1),
             }),
         )
-        assert too_big.status_code == 413 and len(STATE.uploads) == before
+        assert too_big.status_code == 404 and len(STATE.post_paths) == before
 
         # Finished jobs are recovered from both durable ledger flows.
         STATE.live = False
         assert (await client.get("/audiobook/status/job-upload", headers=headers("chuck-test"))).status_code == 200
         assert (await client.get("/audiobook/status/job-preview", headers=headers("chuck-test"))).status_code == 200
         STATE.live = True
-        print("audiobook edge identity/upload/owner/history/cap/ledger tests: PASS")
+        # New staged/action/read routes use the same owner boundary.
+        staged_response = await client.post(
+            "/media/audiobook/upload",
+            data={"upload_id": "up-new"},
+            files={"file": ("synthetic.txt", b"synthetic staged book", "text/plain")},
+            headers=headers("chuck-test"),
+        )
+        assert staged_response.status_code == 200, staged_response.text
+        staged = staged_response.json()
+        assert staged["status"] == "staged" and "matrix_path" not in staged
+        action_response = await client.post(
+            "/media/audiobook/actions",
+            json={
+                "action": "submit", "staged_id": staged["staged_id"],
+                "submission_id": "sub-new", "style_prompt": "private-style-text",
+            },
+            headers=headers("chuck-test"),
+        )
+        assert action_response.status_code == 200, action_response.text
+        submitted_new = action_response.json()
+        new_job_id = submitted_new["job_id"]
+        assert new_job_id and "private-style-text" not in action_response.text
+        assert "matrix_path" not in action_response.text and "output" not in action_response.text
+        recovered = await client.get(
+            "/media/audiobook/submissions/sub-new", headers=headers("chuck-test")
+        )
+        assert recovered.status_code == 200 and recovered.json()["job_id"] == new_job_id
+        assert "private-style-text" not in recovered.text
+        artifact = await client.get(
+            f"/media/audiobook/jobs/{new_job_id}/artifacts/m4b",
+            headers=headers("chuck-test"),
+        )
+        assert artifact.status_code == 200 and artifact.content == b"synthetic-audiobook-artifact"
+        assert (await client.get(
+            f"/media/audiobook/jobs/{new_job_id}/artifacts/m4b", headers=headers("dylan-test")
+        )).status_code == 404
+        new_history = await client.get("/media/audiobook/jobs", headers=headers("chuck-test"))
+        assert new_history.status_code == 200
+        assert new_job_id in {row["job_id"] for row in new_history.json()["jobs"]}
+        assert "output" not in new_history.text and "private-style-text" not in new_history.text
+
+        # Internal agent keys are opt-in for the new routes only; legacy family
+        # routes and all missing/unknown identities remain fail-closed.
+        agent_upload = await client.post(
+            "/media/audiobook/upload",
+            data={"upload_id": "up-agent"},
+            files={"file": ("agent.txt", b"synthetic agent book", "text/plain")},
+            headers=headers("agent-test"),
+        )
+        assert agent_upload.status_code == 200, agent_upload.text
+        assert (await client.get(
+            "/audiobook/status/job-1", headers=headers("agent-test")
+        )).status_code == 403
+        assert (await client.post(
+            "/media/audiobook/upload",
+            data={"upload_id": "up-missing"},
+            files={"file": ("missing.txt", b"x", "text/plain")},
+        )).status_code == 401
+        assert (await client.post(
+            "/media/audiobook/upload",
+            data={"upload_id": "up-internal"},
+            files={"file": ("internal.txt", b"x", "text/plain")},
+            headers=headers("internal-test"),
+        )).status_code == 403
+        print("audiobook edge legacy-retirement/identity/upload/owner/history/ledger tests: PASS")
     finally:
         await client.aclose()
         await appmod.app.state.client.aclose()

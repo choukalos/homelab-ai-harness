@@ -44,9 +44,7 @@ class FakeMatrix:
         return job_id
 
     def submit_audiobook(self, source_path, *, user, client, **settings):
-        self.uploads.append({"source_path": source_path, "user": user, "client": client, **settings})
-        job_id = self._new_job("audiobook", user, client, settings)
-        return {"job_id": job_id}
+        raise AssertionError("legacy audiobook submission was attempted")
 
     def submit_preview(self, text, *, user, client, voice):
         self.preview_calls.append({"text": text, "user": user, "client": client, "voice": voice})
@@ -111,17 +109,29 @@ class ServiceTests(unittest.TestCase):
     def tearDown(self):
         self.temp.cleanup()
 
-    def test_submit_status_fetch_and_idempotency(self):
-        result = self.service.submit_book("chuck", book=str(self.source), voice="narrator_f", style_prompt="calm")
+    def _submit_fixture(self, user="chuck", source=None, **settings):
+        """Create an owner-scoped synthetic job without using the retired API."""
+        source = Path(source or self.source)
+        record = self.service.create_book(
+            user, filename=source.name, source_path=str(source), settings=settings
+        )
+        tag = "audiobook/" + record["book_id"]
+        job_id = self.matrix._new_job("audiobook", user, tag, settings)
+        self.matrix.uploads.append({
+            "source_path": str(source), "user": user, "client": tag, **settings
+        })
+        record.update({"job_id": job_id, "status": "queued", "settings": settings})
+        self.service._write_record(user, record)
+        return {"book_id": record["book_id"], "job_id": job_id, "status": "queued"}
+
+    def test_submit_status_fetch_and_public_fields(self):
+        result = self._submit_fixture("chuck", voice="narrator_f", style_prompt="calm")
         self.assertEqual(result["status"], "queued")
         self.assertNotIn("style_prompt", result)
         self.assertNotIn("calm", json.dumps(result))
         job_id = result["job_id"]
         self.assertEqual(self.matrix.uploads[0]["voice"], "narrator_f")
         self.assertEqual(self.matrix.uploads[0]["style_prompt"], "calm")
-        again = self.service.submit_book("chuck", book_id=result["book_id"])
-        self.assertTrue(again["already_submitted"])
-        self.assertEqual(again["job_id"], job_id)
         self.assertEqual(len(self.matrix.uploads), 1)
 
         job = self.matrix.jobs[job_id]
@@ -148,7 +158,7 @@ class ServiceTests(unittest.TestCase):
             self.service.status("chuck", job_id=generic)
         self.assertEqual(caught.exception.status, 404)
 
-        submitted = self.service.submit_book("chuck", book=str(self.source))
+        submitted = self._submit_fixture("chuck")
         job = self.matrix.jobs[submitted["job_id"]]
         job["status"] = "done"
         job["payload"] = {"text": "private preview text"}
@@ -194,7 +204,7 @@ class ServiceTests(unittest.TestCase):
         self.assertNotIn("source_path", result["record"])
 
     def test_finished_ledger_fallback_and_cross_job_fetch_guard(self):
-        submitted = self.service.submit_book("chuck", book=str(self.source))
+        submitted = self._submit_fixture("chuck")
         job_id = submitted["job_id"]
         job = self.matrix.jobs[job_id]
         job["status"] = "done"
@@ -228,32 +238,19 @@ class ServiceTests(unittest.TestCase):
         finally:
             self.matrix.job_status = original
 
-    def test_settings_match_matrix_contract(self):
-        submitted = self.service.submit_book(
-            "chuck", book=str(self.source), max_chars=20, retries=2,
-            style_prompt="x" * 2000,
-        )
-        upload = self.matrix.uploads[-1]
-        self.assertEqual(upload["max_chars"], 20)
-        self.assertEqual(upload["retries"], 2)
-        self.assertEqual(len(upload["style_prompt"]), 2000)
-        for overrides in (
-            {"max_chars": 19},
-            {"retries": 3},
-            {"style_prompt": "x" * 2001},
-            {"style_prompt": "bad\x00style"},
-        ):
-            with self.subTest(overrides=overrides):
-                with self.assertRaises(ServiceError):
-                    self.service.submit_book(
-                        "chuck", book_id=submitted["book_id"], force=True, **overrides
-                    )
+    def test_legacy_submit_fails_closed(self):
+        with self.assertRaises(ServiceError) as caught:
+            self.service.submit_book("chuck", book=str(self.source))
+        self.assertEqual(caught.exception.status, 410)
+        self.assertEqual(caught.exception.code, "legacy_upload_removed")
+        self.assertEqual(self.matrix.jobs, {})
+        self.assertEqual(self.matrix.uploads, [])
 
     def test_user_isolation_and_history(self):
-        chuck = self.service.submit_book("chuck", book=str(self.source))
+        chuck = self._submit_fixture("chuck")
         other_source = self.workspace / "other.txt"
         other_source.write_text("Dylan book", encoding="utf-8")
-        dylan = self.service.submit_book("dylan", book=str(other_source))
+        dylan = self._submit_fixture("dylan", source=other_source)
         with self.assertRaises(ServiceError) as caught:
             self.service.status("chuck", job_id=dylan["job_id"])
         self.assertEqual(caught.exception.status, 404)
@@ -262,7 +259,7 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(history["jobs"][0]["job_id"], chuck["job_id"])
 
     def test_resume_preserves_settings_and_overrides(self):
-        submitted = self.service.submit_book("chuck", book=str(self.source), voice="default", style_prompt="warm")
+        submitted = self._submit_fixture("chuck", voice="default", style_prompt="warm")
         old = self.matrix.jobs[submitted["job_id"]]
         old["status"] = "done"
         old["output"] = {"m4b": f"/home/chuck/data/comfyui/run/media_jobs/{submitted['job_id']}/audiobook.m4b"}
@@ -308,16 +305,16 @@ class ServiceTests(unittest.TestCase):
         outside = Path(self.temp.name) / "outside.txt"
         outside.write_text("no", encoding="utf-8")
         with self.assertRaises(ServiceError) as caught:
-            self.service.submit_book("chuck", book=str(outside))
+            self.service.create_book("chuck", filename=outside.name, source_path=str(outside))
         self.assertEqual(caught.exception.code, "source_outside_workspace")
 
     def test_url_sources_use_egress_guard_and_fail_closed(self):
         with self.assertRaises(ServiceError) as caught:
-            self.service.submit_book("chuck", book="http://127.0.0.1/book.txt")
+            self.service.create_book("chuck", filename="book.txt", source_url="http://127.0.0.1/book.txt")
         self.assertEqual(caught.exception.code, "upload_failed")
         self.service.egress = None
         with self.assertRaises(ServiceError) as caught:
-            self.service.submit_book("chuck", book="https://example.com/book.txt")
+            self.service.create_book("chuck", filename="book.txt", source_url="https://example.com/book.txt")
         self.assertEqual(caught.exception.code, "upload_failed")
 
 
@@ -362,10 +359,15 @@ class MatrixHTTPTests(unittest.TestCase):
                 outer.received["path"] = self.path
                 outer.received["length"] = length
                 outer.received["body"] = body
+                if self.path == "/upload":
+                    data = b'{"path":"media_jobs/uploads/staged-book.txt"}'
+                else:
+                    data = b'{"job_id":"matrix-job"}'
                 self.send_response(200)
                 self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(data)))
                 self.end_headers()
-                self.wfile.write(b'{"job_id":"matrix-job"}')
+                self.wfile.write(data)
 
             def do_GET(self):
                 outer.received["path"] = self.path
@@ -398,19 +400,24 @@ class MatrixHTTPTests(unittest.TestCase):
         job = self.client.job_status("matrix-job")
         self.assertEqual(job["job_id"], "matrix-job")
 
-    def test_streaming_multipart_and_fetch(self):
+    def test_staged_upload_canonical_submission_and_fetch(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "book.txt"
             source.write_bytes(b"synthetic book contents")
-            result = self.client.submit_audiobook(
-                str(source), user="chuck", client="audiobook/test", voice="default", style_prompt="calm"
-            )
-            self.assertEqual(result["job_id"], "matrix-job")
+            staged = self.client.stage_upload(str(source))
+            self.assertEqual(self.received["path"], "/upload")
             body = self.received["body"]
             self.assertIn(b"synthetic book contents", body)
-            self.assertIn(b'name="voice"', body)
-            self.assertIn(b"calm", body)
             self.assertEqual(self.received["length"], len(body))
+            result = self.client.submit_audiobook_source(
+                staged["path"], user="chuck", client="audiobook/test",
+                voice="default", style_prompt="calm",
+            )
+            self.assertEqual(result["job_id"], "matrix-job")
+            self.assertEqual(self.received["path"], "/audiobook")
+            payload = json.loads(self.received["body"])
+            self.assertEqual(payload["source"], staged["path"])
+            self.assertEqual(payload["style_prompt"], "calm")
             output = self.client.fetch_file(
                 "/home/chuck/data/comfyui/run/media_jobs/matrix-job/audiobook.m4b", directory
             )
@@ -420,6 +427,14 @@ class MatrixHTTPTests(unittest.TestCase):
                 "/home/chuck/data/comfyui/run/media_jobs/matrix-job/audiobook.m4b", directory
             )
             self.assertNotEqual(output, second)
+
+    def test_legacy_client_submit_is_retired_without_http(self):
+        with self.assertRaises(PipelineError) as caught:
+            self.client.submit_audiobook(
+                "unused", user="chuck", client="audiobook/test"
+            )
+        self.assertEqual(caught.exception.status, 410)
+        self.assertEqual(self.received, {})
 
 
 if __name__ == "__main__":

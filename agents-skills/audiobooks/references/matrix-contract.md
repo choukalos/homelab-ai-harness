@@ -4,11 +4,14 @@ Read this when debugging a narration result or resume. These are observations
 from the LAN-only Matrix pipeline, not a claim that a style-capable TTS provider
 has been selected.
 
-- `POST /audiobook/upload` accepts multipart field `file` plus `voice`,
+- Historical Matrix worker observation (not an approved shared-tool route):
+  `POST /audiobook/upload` accepted multipart field `file` plus `voice`,
   `style_prompt`, `max_chars`, `retries`, `ocr`, `provider`, `user`, and
   `client`; it returns `job_id` asynchronously. Source-confirmed limits are
   `max_chars=20..100000`, `retries=0..2`, and `style_prompt` at most 2000
   characters without NUL; supported suffixes are EPUB, MOBI, PDF, TXT, and MD.
+  Shared Filebridge/media tooling retires this route; use Filebridge staged
+  intake followed by canonical `POST /audiobook` instead.
 - `POST /audiobook` accepts `resume_job_id` instead of a new source for resume.
 - `GET /jobs/{job_id}` returns `flow`, `user`, `client`, `payload`, `status`,
   and `output`. `GET /jobs?user=...&flow=audiobook` is the durable ledger.
