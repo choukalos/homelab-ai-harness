@@ -1,6 +1,6 @@
 ---
 name: media-film
-description: "Orchestrate a multi-shot short film through the mcp_media GPU pipeline — keyframes (Qwen-Image 2.1), I2V clips (Wan 2.2 / LTXV), TTS/music/SFX, assembly, vision QC, and publish. Crash-proof by design: on-disk state file written after every submit, retried MCP calls, timeboxed codemode chunks, and a resume protocol built on the durable job ledger (media_list_jobs). Film projects (2026-11-27): starts from the NAS-durable project store (media_project_get), enforces the approve gate, and runs the 4-tier flow — keyframes → animatic gate → drafts (high-risk only) → heroes (FLF2V + frame-chaining) — with takes, audio-first dialogue timing, and the editorial finish (in/out trims, J-cut SFX, LUT + grain)."
+description: "Orchestrate a multi-shot short film through the mcp_media GPU pipeline — keyframes (Qwen-Image 2.1), I2V clips (Wan 2.2 / LTXV), resumable continuity windows, TTS/music/SFX, assembly, vision QC, and publish. Crash-proof by design: on-disk state file written after every submit, retried MCP calls, timeboxed codemode chunks, and a resume protocol built on the durable job ledger (media_list_jobs). Film projects (2026-11-27): starts from the NAS-durable project store (media_project_get), enforces the approve gate, and runs the 4-tier flow — keyframes → animatic gate → drafts (high-risk only) → heroes (FLF2V + frame-chaining) — with takes, audio-first dialogue timing, and the editorial finish (in/out trims, J-cut SFX, LUT + grain)."
 ---
 
 # media-film — multi-shot film orchestration
@@ -477,6 +477,40 @@ lip-sync pass comes in P4.
 
 **C6 — bounded fix-forward:** I2V clip = 2 attempts, then accept the best
 clip (record why in `qc`).
+
+### Fast continuity windows — `media_continuity`
+
+Use this wrapper when a scene needs several windows rendered as one resumable
+parent job, rather than manually chaining independent `media_generate_shot`
+calls. For a **film project**, F2 remains a hard gate: no continuity/I2V spend
+until `media_project_approve` has landed. A standalone synthetic QA render still
+requires an explicit owner request; it is not project approval.
+
+- Pin the render for repeatability: `model="wan14b_fast"`, `width=832`,
+  `height=480`, `frames=81`, `fps=16`, and a fixed `seed`. Use
+  `overlap_frames=1` for the duplicate-boundary handoff. `ltxv2b` is a weaker
+  draft path and does not support FLF2V/`early_object_hold`.
+- The first window needs `reference_keyframe` or `start_keyframe` under
+  `media_jobs`; staging-local keyframes are uploaded by the wrapper. Later
+  windows omit `start_keyframe` to use the previous raw last frame. An explicit
+  `end_keyframe` uses Wan FLF2V. These are approximations, not a latent join or
+  a guarantee of seamless motion.
+- Submit with `non_blocking=true` and a stable `client` tag. Write the parent
+  `job_id` and manifest to the state file immediately, then poll
+  `media_job_result`. If the call is lost, find the exact tag with
+  `media_list_jobs(flow="continuity")` and call `media_continuity` with
+  `resume_job_id`; never blindly submit the same manifest again.
+- Keep `polish.enabled=false` (the continuity phase rejects it). A separate
+  `media_polish` pass may follow visual review; it is not a one-click
+  continuity fix.
+- A done result contains `path`, `qc.windows`, `qc.seams[].image`,
+  `qc.final.image`, and technical probe checks. Recovery ledger/poll responses
+  retain job metadata but suppress saved manifests, source videos, and raw
+  upstream errors. Fetch/inspect the seam and final montages for identity,
+  screen direction, motion continuity, object pop, and cut/fade.
+  `qc.technical.status="passed"` proves only technical timing / dimensions /
+  frame count; `visual_review` remains pending until a human or vision review
+  explicitly approves it.
 
 ### P4 — Audio
 

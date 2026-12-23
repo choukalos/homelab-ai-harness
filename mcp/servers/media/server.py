@@ -6,6 +6,7 @@ Tools (GPU-host media-pipeline service, MEDIA_PIPELINE_URL, :8189 on Matrix):
   - media_generate_image(prompt, ...)              Text -> keyframe image
   - media_edit_image(image, prompt, ...)           Image + text -> edited image
   - media_generate_shot(keyframe, prompt, ...)     Keyframe -> I2V clip (model: wan14b quality | wan14b_fast fast-quality | ltxv2b draft)
+  - media_continuity(manifest|resume_job_id, ...)  Resumable multi-window continuity + QC
   - media_text_to_speech(text, voice)              Script -> voice-over wav (voice = library name or ref wav path)
   - media_list_voices()                            TTS voice library (sync)
   - media_add_voice(name, source, ...)             Register voice from reference wav (job)
@@ -71,8 +72,10 @@ Transport: SSE (HTTP, default 0.0.0.0:8000, path /sse)
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -338,6 +341,12 @@ mcp = AudiobookMediaFastMCP(
         "media_projects/) are accepted directly by media_animatic / "
         "media_extract_frame / media_qc_montage / media_montage / "
         "media_lipsync (no media_jobs round-trip needed).\n"
+        "CONTINUITY: media_continuity wraps Matrix's resumable /continuity "
+        "parent job. Pass a schema-1 manifest (or resume_job_id after ledger "
+        "recovery), non_blocking=true, and a stable client tag. Its result "
+        "includes the final path plus allowlisted QC montage references; "
+        "technical QC never marks visual continuity approved. Polish is a "
+        "separate post-pass, not part of this phase.\n"
     ),
     host=MCPS_HOST,
 )
@@ -391,6 +400,303 @@ def _non_blocking_result(res: dict) -> dict:
             "note": _NON_BLOCKING_NOTE}
 
 
+_CONTINUITY_JOB_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
+_CONTINUITY_JOB_STATUSES = frozenset(
+    {"queued", "running", "done", "error", "timeout", "killed"})
+_CONTINUITY_QC_STATUSES = frozenset({"done", "error", "disabled", "running"})
+_CONTINUITY_TECH_STATUSES = frozenset({"passed", "failed"})
+# Only Matrix's pending/not-run states are trusted here.  A visual approval
+# must come from an explicit human/vision review record, not raw job output.
+_CONTINUITY_REVIEW_STATES = frozenset({"pending_visual_review", "not_run"})
+_CONTINUITY_REVIEW_CHECKS = frozenset({
+    "identity", "screen_direction", "motion_continuity", "object_pop",
+    "cut_or_fade",
+})
+_CONTINUITY_PROBE_FIELDS = (
+    "duration_s", "width", "height", "fps", "frames", "video_codec",
+    "audio_codecs", "size_bytes", "bitrate_bps",
+)
+_CONTINUITY_TIMELINE_FIELDS = ("frames", "duration_s", "width", "height", "fps")
+
+
+def _continuity_artifact_path(value):
+    """Return only a confined media_jobs artifact reference, never a raw path."""
+    if not isinstance(value, str) or not value or any(
+            ord(char) < 32 or ord(char) == 127 for char in value):
+        return None
+    if value.startswith(_JOB_PREFIX):
+        relative = value[len(_JOB_PREFIX):]
+    elif value.startswith("media_jobs/"):
+        relative = value[len("media_jobs/"):]
+    else:
+        return None
+    parts = relative.split("/")
+    if len(parts) < 2 or not _CONTINUITY_JOB_ID_RE.fullmatch(parts[0]):
+        return None
+    if any(part in ("", ".", "..") for part in parts):
+        return None
+    return value
+
+
+def _continuity_enum(value, allowed):
+    return value if isinstance(value, str) and value in allowed else None
+
+
+def _continuity_number(value, integer=False):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    if isinstance(value, float) and not math.isfinite(value):
+        return None
+    if integer and (not isinstance(value, int) or value < 0):
+        return None
+    return value
+
+
+def _continuity_probe_map(value, fields, boolean=False):
+    """Copy only scalar QC values from an upstream probe/expectation map."""
+    if not isinstance(value, dict):
+        return {}
+    out = {}
+    for key in fields:
+        item = value.get(key)
+        if boolean:
+            if isinstance(item, bool):
+                out[key] = item
+        elif key == "video_codec":
+            if isinstance(item, str) and len(item) <= 64:
+                out[key] = item
+        elif key == "audio_codecs":
+            if isinstance(item, list) and all(
+                    isinstance(codec, str) and len(codec) <= 64 for codec in item):
+                out[key] = item
+        else:
+            number = _continuity_number(item)
+            if number is not None:
+                out[key] = number
+    return out
+
+
+def _continuity_result(output: dict) -> dict:
+    """Shape a continuity result without exposing manifests, state, or errors."""
+    if not isinstance(output, dict):
+        return {"error": "Continuity returned an invalid result"}
+    review = _continuity_enum(
+        output.get("visual_review"), _CONTINUITY_REVIEW_STATES) \
+        or "pending_visual_review"
+    resumed = output.get("resumed_windows")
+    if not isinstance(resumed, int) or isinstance(resumed, bool) or resumed < 0:
+        resumed = 0
+    result = {
+        "status": "done",
+        "location": "gpu_host",
+        "resumed_windows": resumed,
+        "assembly_reused": output.get("assembly_reused") is True,
+        "visual_review": review,
+        "note": _HOST_PATH_NOTE + " Technical QC is not visual approval; "
+                "review the seam and final montages.",
+    }
+    video = _continuity_artifact_path(output.get("video"))
+    if video:
+        result["path"] = video
+    else:
+        result["error"] = "Continuity result did not include a valid final video"
+    qc = output.get("qc")
+    if not isinstance(qc, dict):
+        return result
+    qc_out = {}
+    qc_status = _continuity_enum(qc.get("status"), _CONTINUITY_QC_STATUSES)
+    if qc_status:
+        qc_out["status"] = qc_status
+    review_status = _continuity_enum(
+        qc.get("review_status"), _CONTINUITY_REVIEW_STATES)
+    if review_status:
+        qc_out["review_status"] = review_status
+    windows = []
+    rows = qc.get("windows") if isinstance(qc.get("windows"), list) else []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        item = {}
+        window_id = row.get("window_id")
+        if isinstance(window_id, str) and _CONTINUITY_JOB_ID_RE.fullmatch(window_id):
+            item["window_id"] = window_id
+        image = _continuity_artifact_path(row.get("image"))
+        if image:
+            item["image"] = image
+        for key in ("expected_generated_frames", "expected_retained_frames"):
+            number = _continuity_number(row.get(key), integer=True)
+            if number is not None:
+                item[key] = number
+        if item:
+            windows.append(item)
+    if windows:
+        qc_out["windows"] = windows
+    seams = []
+    rows = qc.get("seams") if isinstance(qc.get("seams"), list) else []
+    for row in rows:
+        if not isinstance(row, dict):
+            continue
+        item = {}
+        for key in ("previous_window_id", "window_id"):
+            window_id = row.get(key)
+            if isinstance(window_id, str) and _CONTINUITY_JOB_ID_RE.fullmatch(window_id):
+                item[key] = window_id
+        trim = _continuity_number(row.get("trim_frames"), integer=True)
+        if trim is not None:
+            item["trim_frames"] = trim
+        image = _continuity_artifact_path(row.get("image"))
+        if image:
+            item["image"] = image
+        checks = row.get("review_checks")
+        if isinstance(checks, list):
+            safe_checks = [check for check in checks
+                           if isinstance(check, str)
+                           and check in _CONTINUITY_REVIEW_CHECKS]
+            if safe_checks:
+                item["review_checks"] = safe_checks
+        if item:
+            seams.append(item)
+    if seams:
+        qc_out["seams"] = seams
+    final = qc.get("final")
+    if isinstance(final, dict):
+        image = _continuity_artifact_path(final.get("image"))
+        if image:
+            qc_out["final"] = {"image": image}
+    technical = qc.get("technical")
+    if isinstance(technical, dict):
+        tech = {}
+        tech_status = _continuity_enum(
+            technical.get("status"), _CONTINUITY_TECH_STATUSES)
+        if tech_status:
+            tech["status"] = tech_status
+        expected = _continuity_probe_map(
+            technical.get("expected"), _CONTINUITY_TIMELINE_FIELDS)
+        if expected:
+            tech["expected"] = expected
+        checks = _continuity_probe_map(
+            technical.get("checks"), _CONTINUITY_TIMELINE_FIELDS, boolean=True)
+        if checks:
+            tech["checks"] = checks
+        if isinstance(technical.get("frame_count_verified"), bool):
+            tech["frame_count_verified"] = technical["frame_count_verified"]
+        tech_review = _continuity_enum(
+            technical.get("visual_review"), _CONTINUITY_REVIEW_STATES)
+        if tech_review:
+            tech["visual_review"] = tech_review
+        actual = _continuity_probe_map(
+            technical.get("actual"), _CONTINUITY_PROBE_FIELDS)
+        if actual:
+            tech["actual"] = actual
+        if tech:
+            qc_out["technical"] = tech
+    result["qc"] = qc_out
+    return result
+
+
+def _continuity_job_view(job: dict) -> dict:
+    """Keep recovery metadata while removing continuity payloads and raw errors."""
+    out = {}
+    for key in ("job_id", "flow", "status", "client", "user", "created",
+                "done", "model", "duration_s", "cost_usd"):
+        value = job.get(key)
+        if isinstance(value, str) and len(value) <= 256 and not any(
+                ord(char) < 32 or ord(char) == 127 for char in value):
+            out[key] = value
+        elif isinstance(value, (int, float)) and not isinstance(value, bool) \
+                and (not isinstance(value, float) or math.isfinite(value)):
+            out[key] = value
+    job_id = out.get("job_id")
+    if not isinstance(job_id, str) or not _CONTINUITY_JOB_ID_RE.fullmatch(job_id):
+        return {"flow": "continuity", "status": "unknown",
+                "error": "Continuity job metadata is invalid"}
+    status = _continuity_enum(out.get("status"), _CONTINUITY_JOB_STATUSES)
+    if status is None:
+        out["status"] = "unknown"
+        status = "unknown"
+    if status == "done" and isinstance(job.get("output"), dict):
+        out["output"] = _continuity_result(job["output"])
+    elif status in ("error", "timeout", "killed"):
+        out["error"] = f"Continuity job {status}; upstream details are not exposed"
+    return out
+
+
+def _continuity_safe_result(value):
+    """Recursively shape continuity job records in list/queue responses."""
+    if isinstance(value, dict):
+        if value.get("flow") == "continuity":
+            return _continuity_job_view(value)
+        return {key: _continuity_safe_result(child)
+                for key, child in value.items()}
+    if isinstance(value, list):
+        return [_continuity_safe_result(child) for child in value]
+    return value
+
+
+def _continuity_error(exc: Exception, context: dict | None = None) -> dict:
+    """Return a generic continuity error without relaying upstream details."""
+    out = {}
+    resume = (context or {}).get("resume_job_id")
+    if isinstance(resume, str) and _CONTINUITY_JOB_ID_RE.fullmatch(resume):
+        out["resume_job_id"] = resume
+    status = exc.code if isinstance(exc, urllib.error.HTTPError) else None
+    if status is None:
+        match = re.search(r"HTTP (\d{3})", str(exc))
+        status = int(match.group(1)) if match else None
+    if status == 503:
+        out["error"] = "Continuity queue full; wait and retry the same recovery call"
+        out["hint"] = ("Do not submit a fresh manifest; recover by client tag "
+                       "or resume_job_id.")
+        retry = getattr(exc, "retry_after_seconds", None)
+        if isinstance(retry, (int, float)) and not isinstance(retry, bool) \
+                and (not isinstance(retry, float) or math.isfinite(retry)) \
+                and retry >= 0:
+            out["retry_after_seconds"] = retry
+    else:
+        out["error"] = ("Continuity request failed; upstream details are not "
+                        "exposed")
+    out["code"] = "continuity_error"
+    return out
+
+
+async def _prepare_continuity_manifest(manifest: dict) -> dict:
+    """Copy a manifest and upload staging-local keyframes to media_jobs.
+
+    Matrix continuity accepts only artifacts below media_jobs.  Existing
+    GPU-host/media_jobs references pass through; thor-local files must be in
+    the normal staging root and are uploaded with the same /upload contract
+    as media_put.  The caller's manifest is never mutated.
+    """
+    prepared = copy.deepcopy(manifest)
+
+    async def stage(ref, label):
+        if not isinstance(ref, str):
+            raise PipelineError(f"{label} must be a path string")
+        if _continuity_artifact_path(ref):
+            return ref
+        if ref.startswith(_JOB_PREFIX) or ref.startswith("media_jobs/"):
+            raise PipelineError(f"{label} has an invalid media_jobs reference")
+        err = _staging_error(ref, label)
+        if err:
+            raise PipelineError(err["error"])
+        return await asyncio.to_thread(PIPELINE.put, ref, "continuity")
+
+    reference = prepared.get("reference_keyframe")
+    if reference is not None:
+        prepared["reference_keyframe"] = await stage(reference, "reference_keyframe")
+    windows = prepared.get("windows")
+    if isinstance(windows, list):
+        for index, window in enumerate(windows):
+            if not isinstance(window, dict):
+                continue
+            for key in ("start_keyframe", "end_keyframe"):
+                ref = window.get(key)
+                if ref is not None:
+                    window[key] = await stage(
+                        ref, f"windows[{index}].{key}")
+    return prepared
+
+
 def _job_logger(kind: str, client_tag: Optional[str]):
     """T1 (2026-11-04): one container-log line per submit and per final
     result, so `docker logs mcp_media` is a job-id recovery path.
@@ -402,7 +708,7 @@ def _job_logger(kind: str, client_tag: Optional[str]):
                         kind, client_tag or "-", job_id)
             return
         path = None
-        if isinstance(output, dict):
+        if kind != "media_continuity" and isinstance(output, dict):
             for k in ("path", "video", "image", "audio", "storyboard"):
                 if output.get(k):
                     path = output[k]
@@ -823,6 +1129,83 @@ async def media_generate_shot(
     if non_blocking:
         return _non_blocking_result(res)
     return {"path": res, "location": "gpu_host", "note": _HOST_PATH_NOTE}
+
+
+@mcp.tool(
+    name="media_continuity",
+    description=(
+        "Run Matrix's resumable multi-window video-continuity workflow as one "
+        "parent job. Pass exactly one of `manifest` (schema_version=1) or "
+        "`resume_job_id`; `retries` is 0..4 and `run_qc` defaults true. "
+        "The manifest pins model/width/height/frames/fps/seed/overlap_frames "
+        "and windows. Use `model='wan14b_fast'`, 832x480, 81 frames at 16 fps "
+        "for the fast-quality path; the first window needs a media_jobs "
+        "reference/start keyframe. Later windows without start_keyframe use "
+        "the previous window's exact last frame; explicit end_keyframe uses "
+        "Wan FLF2V. Local keyframes must be under the media staging dir and "
+        "are uploaded first. `polish.enabled=true` is rejected in this phase; "
+        "use media_polish separately after review. "
+        "non_blocking defaults true: persist the returned parent job_id "
+        "immediately and poll media_job_result. After a lost call, recover "
+        "the exact client tag with media_list_jobs(flow='continuity') and "
+        "resume by job_id — never blindly submit a fresh manifest. The done "
+        "result contains the final path and allowlisted QC montage/probe "
+        "fields. List/poll/error responses suppress saved manifests, source "
+        "videos, and raw upstream errors. Technical QC is not visual approval: "
+        "review seam/final "
+        "montages for identity, direction, motion, object pop, and cut/fade."
+        + _CLIENT_NOTE + _TIMEOUT_NOTE
+    ),
+)
+async def media_continuity(
+    manifest: Optional[dict] = None,
+    resume_job_id: Optional[str] = None,
+    retries: int = 1,
+    run_qc: bool = True,
+    client: Optional[str] = None,
+    non_blocking: bool = True,
+    ctx: Context = None,
+) -> dict:
+    """Submit/resume a continuity manifest; default to submit-and-poll."""
+    has_manifest = manifest is not None
+    has_resume = bool(resume_job_id)
+    if has_manifest == has_resume:
+        return {"error": "provide exactly one of manifest or resume_job_id"}
+    if has_manifest and not isinstance(manifest, dict):
+        return {"error": "continuity manifest must be an object"}
+    if has_resume and (not isinstance(resume_job_id, str) or not re.fullmatch(
+            r"[A-Za-z0-9_-]{1,64}", resume_job_id)):
+        return {"error": "resume_job_id must be a Matrix job id"}
+    if isinstance(retries, bool) or not isinstance(retries, int) \
+            or not 0 <= retries <= 4:
+        return {"error": "retries must be an integer in 0..4"}
+    if not isinstance(run_qc, bool):
+        return {"error": "run_qc must be boolean"}
+    if has_manifest:
+        polish = manifest.get("polish")
+        if isinstance(polish, dict) and polish.get("enabled") is True:
+            return {"error": "polish execution is deferred; set polish.enabled=false "
+                             "and use media_polish separately after review"}
+    user = await asyncio.to_thread(_resolve_user, ctx)
+    tag = client or MEDIA_CLIENT
+    try:
+        prepared = await _prepare_continuity_manifest(manifest) \
+            if has_manifest else None
+        res = await asyncio.to_thread(
+            PIPELINE.continuity, prepared, resume_job_id, retries, run_qc,
+            user=user, client=tag,
+            on_job=_job_logger("media_continuity", tag),
+            non_blocking=non_blocking,
+        )
+    except Exception as exc:
+        context = {"resume_job_id": resume_job_id} if has_resume else {}
+        return _continuity_error(exc, context)
+    if non_blocking:
+        return _non_blocking_result(res)
+    result = _continuity_result(res)
+    if res.get("job_id"):
+        result["job_id"] = res["job_id"]
+    return result
 
 
 @mcp.tool(
@@ -1389,15 +1772,24 @@ async def media_job_result(job_id: str, wait_seconds: float = 20.0,
                "status": "running", "waited_s": r.get("waited_s"),
                "note": "Still running — call media_job_result again to keep "
                        "polling (the job continues on the GPU host)."}
-        if job.get("progress"):  # M5: in-flight assemble progress
+        if job.get("flow") != "continuity" and job.get("progress"):
+            # M5: in-flight assemble progress; continuity progress may contain
+            # saved manifest/state and is intentionally not exposed.
             out["progress"] = job["progress"]
         return out
     if r["status"] in ("error", "timeout"):
         logger.info("DONE job_id=%s status=%s path=-", job_id, r["status"])
+        if job.get("flow") == "continuity":
+            return {"job_id": job_id, "flow": "continuity",
+                    "status": r["status"],
+                    "error": f"Continuity job {r['status']}; upstream details are not exposed"}
         return {"job_id": job_id, "flow": job.get("flow"),
                 "status": r["status"], "error": job.get("error")}
     try:
-        payload = await asyncio.to_thread(PIPELINE.finalize_job, job)
+        if job.get("flow") == "continuity":
+            payload = _continuity_result(job.get("output"))
+        else:
+            payload = await asyncio.to_thread(PIPELINE.finalize_job, job)
     except Exception as exc:
         return _pipeline_error(exc, {"job_id": job_id})
     out = {"job_id": job_id, "flow": job.get("flow"), "status": "done"}
@@ -1407,8 +1799,8 @@ async def media_job_result(job_id: str, wait_seconds: float = 20.0,
         out["result"] = payload
     if "path" in out:
         out["note"] = _HOST_PATH_NOTE
-    logger.info("DONE job_id=%s status=done path=%s",
-                job_id, out.get("path") or "-")
+    logger.info("DONE job_id=%s status=done path=%s", job_id,
+                "-" if job.get("flow") == "continuity" else out.get("path") or "-")
     return out
 
 
@@ -1443,11 +1835,14 @@ async def media_list_jobs(status: str = "running", client: Optional[str] = None,
             PIPELINE.list_jobs, status=status, client=client, user=user,
             flow=flow, since=since, limit=max(1, min(int(limit), 200)))
         res = _audiobook_guard().filter_result("media_list_jobs", res)
+        res = _continuity_safe_result(res)
         logger.info("LIST_JOBS status=%s client=%s user=%s flow=%s since=%s "
                     "limit=%s -> count=%d",
                     status, client, user, flow, since, limit, res.get("count", 0))
         return res
     except Exception as exc:
+        if flow == "continuity":
+            return _continuity_error(exc)
         return _pipeline_error(exc, {"status": status, "client": client})
 
 
@@ -1502,6 +1897,7 @@ async def media_queue_status(ctx: Context = None) -> dict:
     try:
         res = await asyncio.to_thread(PIPELINE.queue_status)
         res = _audiobook_guard().filter_result("media_queue_status", res)
+        res = _continuity_safe_result(res)
         logger.info("QUEUE_STATUS ok=%s pending=%s running=%d queued=%d",
                     res.get("ok"), res.get("pending"),
                     len(res.get("running") or []),

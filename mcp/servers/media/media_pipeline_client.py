@@ -605,6 +605,43 @@ class MediaPipelineClient:
             return {"job_id": jid}
         return self._wait(jid, timeout, on_job)["video"]
 
+    def continuity(self, manifest: dict | None = None,
+                   resume_job_id: str | None = None, retries: int = 1,
+                   run_qc: bool = True, user: str | None = None,
+                   client: str | None = None, on_job: OnJob | None = None,
+                   non_blocking: bool = False, timeout: float = 7200) -> dict:
+        """Submit or resume a resumable multi-window continuity manifest.
+
+        A new submission always starts fresh.  After a lost/timeout submit,
+        recover the parent id with list_jobs() and pass it as resume_job_id;
+        do not blindly submit the manifest again.  Blocking results retain the
+        Matrix output (including QC artifact references) and the parent job id.
+        """
+        has_manifest = manifest is not None
+        has_resume = bool(resume_job_id)
+        if has_manifest == has_resume:
+            raise PipelineError("provide exactly one of manifest or resume_job_id")
+        if has_manifest and not isinstance(manifest, dict):
+            raise PipelineError("continuity manifest must be an object")
+        if has_resume and not isinstance(resume_job_id, str):
+            raise PipelineError("resume_job_id must be a Matrix job id")
+        if isinstance(retries, bool) or not isinstance(retries, int) \
+                or not 0 <= retries <= 4:
+            raise PipelineError("retries must be an integer in 0..4")
+        if not isinstance(run_qc, bool):
+            raise PipelineError("run_qc must be boolean")
+        payload = {"retries": retries, "run_qc": run_qc}
+        if has_resume:
+            payload["resume_job_id"] = resume_job_id
+        else:
+            payload["manifest"] = manifest
+        jid = self._post_json("/continuity", payload, user, client, on_job)
+        if non_blocking:
+            return {"job_id": jid}
+        result = dict(self._wait(jid, timeout, on_job))
+        result["job_id"] = jid
+        return result
+
     def text_to_speech(self, text: str, voice: str = "trailer",
                        user: str | None = None, client: str | None = None,
                        on_job: Callable[[str, str, dict | None], None] | None = None,
