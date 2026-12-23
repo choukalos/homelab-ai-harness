@@ -17,6 +17,7 @@ Tools (GPU-host media-pipeline service, MEDIA_PIPELINE_URL, :8189 on Matrix):
   - media_sfx(video, description, duration)        Video -> synced SFX bed
   - media_upscale_video(video, pipeline, ...)      Video -> upscaled (SeedVR2 / 4xUltrasharp)
   - media_polish(video, fps_in, multiplier, scale, ...)  Video -> RTX finish: frame interpolation + super-res (2026-12-13)
+  - media_continuity(manifest|resume_job_id, ...)  Resumable multi-window fast-video continuity (Matrix /continuity)
   - media_assemble(shots, vo, music, sfx, ...)     Concat + mix -> final mp4 (lut/.cube grade + grain, Films B2)
   - media_animatic(manifest, audio, ...)           Storyboard keyframes -> preview cut + zoompan moves (Films B2)
   - media_extract_frame(video, frame|time|positions|n)  Frame(s) for chaining/QC (Films B2)
@@ -360,7 +361,7 @@ _HOST_PATH_NOTE = (
 
 _NON_BLOCKING_NOTE = (
     "Job submitted — it runs on the GPU host (serial queue). Poll "
-    "media_job_result(job_id, wait_seconds=20) until status is done/error; "
+    "media_job_result(job_id, wait_seconds=20) until status is done/error/timeout/killed; "
     "each poll blocks up to wait_seconds (max 25s) and returns the final "
     "result when the job finishes (same shape as the blocking tool)."
 )
@@ -395,7 +396,7 @@ def _job_logger(kind: str, client_tag: Optional[str]):
     """T1 (2026-11-04): one container-log line per submit and per final
     result, so `docker logs mcp_media` is a job-id recovery path.
     Hook signature (see MediaPipelineClient.on_job): (job_id, status,
-    output) with status in {submitted, done, error, timeout}."""
+    output) with status in {submitted, done, error, timeout, killed}."""
     def _log(job_id: str, status: str, output: Optional[dict]) -> None:
         if status == "submitted":
             logger.info("SUBMIT kind=%s tag=%s job_id=%s",
@@ -1266,6 +1267,64 @@ async def media_polish(
 
 
 @mcp.tool(
+    name="media_continuity",
+    description=(
+        "Submit or resume a schema-1 multi-window fast-video continuity job "
+        "through the existing Matrix /continuity FIFO. New submissions provide "
+        "manifest (reference keyframe plus ordered windows); recovery provides "
+        "only resume_job_id and loads the saved manifest. The Matrix job owns "
+        "frame handoff, Wan/Wan-fast rendering, assembly, QC, durable resume, "
+        "and execution fingerprints. Returns the full continuity output when "
+        "blocking, including video, assembly, qc, manifest, and "
+        "visual_review. visual_review remains pending_human_review; technical "
+        "probes are not visual approval. non_blocking=true returns {job_id} "
+        "immediately; poll media_job_result(job_id). Matrix currently rejects "
+        "polish.enabled=true; use media_polish separately after review."
+        + _CLIENT_NOTE + _TIMEOUT_NOTE
+    ),
+)
+async def media_continuity(
+    manifest: Optional[dict] = None,
+    resume_job_id: Optional[str] = None,
+    retries: int = 1,
+    run_qc: bool = True,
+    client: Optional[str] = None,
+    non_blocking: bool = False,
+    ctx: Context = None,
+) -> dict:
+    """Submit or resume Matrix continuity without exposing manifest prompts in logs."""
+    user = await asyncio.to_thread(_resolve_user, ctx)
+    tag = client or MEDIA_CLIENT
+    try:
+        res = await asyncio.to_thread(
+            PIPELINE.continuity, manifest=manifest, resume_job_id=resume_job_id,
+            retries=retries, run_qc=run_qc, user=user, client=tag,
+            on_job=_job_logger("media_continuity", tag),
+            non_blocking=non_blocking,
+        )
+    except Exception as exc:
+        context = {"resume_job_id": resume_job_id}
+        # Matrix validation can echo manifest prompts. Keep the useful local
+        # validation errors, but do not return raw upstream continuity bodies.
+        message = str(exc)
+        local_validation = (
+            "provide exactly one of manifest or resume_job_id",
+            "retries must be", "run_qc must be", "client must contain",
+            "manifest must be an object", "resume_job_id must be",
+            "continuity payload is not JSON serializable",
+            "continuity request exceeds 8 MiB",
+        )
+        if not (isinstance(exc, PipelineError)
+                and message.startswith(local_validation)):
+            return {**context, "error": "Matrix continuity request failed; "
+                                        "check media_list_jobs before retrying"}
+        return _pipeline_error(exc, context)
+    if non_blocking:
+        return _non_blocking_result(res)
+    return res
+
+
+@mcp.tool(
     name="media_assemble",
     description=(
         "Concat video shots and mix VO + music + SFX into a final mp4 via the "
@@ -1392,7 +1451,7 @@ async def media_job_result(job_id: str, wait_seconds: float = 20.0,
         if job.get("progress"):  # M5: in-flight assemble progress
             out["progress"] = job["progress"]
         return out
-    if r["status"] in ("error", "timeout"):
+    if r["status"] in ("error", "timeout", "killed"):
         logger.info("DONE job_id=%s status=%s path=-", job_id, r["status"])
         return {"job_id": job_id, "flow": job.get("flow"),
                 "status": r["status"], "error": job.get("error")}

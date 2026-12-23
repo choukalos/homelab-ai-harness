@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import mimetypes
 import os
+import re
 import time
 import urllib.error
 import urllib.parse
@@ -29,7 +30,7 @@ from typing import Callable
 
 # Hook signature for the job-logging callback (2026-11-04, thor handoff T1):
 # on_job(job_id, status, output) with status in
-# {"submitted", "done", "error", "timeout"}; output = the job's output dict
+# {"submitted", "done", "error", "timeout", "killed"}; output = the job's output dict
 # (done) or None. Lets the MCP server log SUBMIT/DONE lines with the exact
 # tool name + client tag, so `docker logs` is a job-id recovery path.
 OnJob = Callable[[str, str, dict | None], None]
@@ -268,7 +269,7 @@ class MediaPipelineClient:
             with urllib.request.urlopen(f"{self.base}/jobs/{jid}", timeout=30) as r:
                 j = json.loads(r.read())
             st = j.get("status")
-            if st in ("done", "error", "timeout"):
+            if st in ("done", "error", "timeout", "killed"):
                 if on_job:
                     on_job(jid, st, j.get("output") if st == "done" else None)
                 if st == "done":
@@ -300,7 +301,7 @@ class MediaPipelineClient:
     def poll_job(self, job_id: str, wait_seconds: float = 20.0) -> dict:
         """Long-poll a job for up to `wait_seconds` (non-raising while the
         job is merely still running). Returns:
-          {"status": "done"|"error"|"timeout", "job": <job dict>}
+          {"status": "done"|"error"|"timeout"|"killed", "job": <job dict>}
           {"status": "running", "job": <job dict>, "waited_s": <float>}
         Raises PipelineError only for unknown/evicted jobs (404)."""
         t0 = time.time()
@@ -308,7 +309,7 @@ class MediaPipelineClient:
         while True:
             j = self.job_status(job_id)
             st = j.get("status")
-            if st in ("done", "error", "timeout"):
+            if st in ("done", "error", "timeout", "killed"):
                 return {"status": st, "job": j}
             if time.time() >= deadline:
                 return {"status": "running", "job": j,
@@ -321,6 +322,10 @@ class MediaPipelineClient:
         shot list; transcribe -> all artifact paths; other flows (e.g.
         add_voice) -> the raw output mapping."""
         out = job.get("output") or {}
+        # Continuity is a multi-artifact result, not a single video path.
+        # Preserve assembly/QC/manifest/visual-review fields when polling.
+        if "assembly" in out and "qc" in out and "manifest" in out:
+            return dict(out)
         if "storyboard" in out:
             local = self.fetch(out["storyboard"], "/tmp")
             return json.loads(Path(local).read_text())
@@ -366,7 +371,7 @@ class MediaPipelineClient:
 
         Finished jobs come from the pipeline's jobs.jsonl ledger (they
         SURVIVE pipeline restarts); live in-flight jobs are included.
-        Filters: status (comma-separated: queued,running,done,error,timeout
+        Filters: status (comma-separated: queued,running,done,error,timeout,killed
         or 'all'), client, user, flow, since (ISO-8601), limit (1..200,
         default 50). Use it to RECOVER lost job_ids (match by client tag
         and/or time).
@@ -733,6 +738,59 @@ class MediaPipelineClient:
         if non_blocking:
             return {"job_id": jid}
         return self._wait(jid, timeout, on_job)["video"]
+
+    def continuity(self, manifest: dict | None = None,
+                   resume_job_id: str | None = None, retries: int = 1,
+                   run_qc: bool = True, user: str | None = None,
+                   client: str | None = None, on_job: OnJob | None = None,
+                   non_blocking: bool = False, timeout: float = 7200) -> dict:
+        """Submit or resume a schema-1 Matrix continuity manifest.
+
+        New submissions provide ``manifest``; recovery provides only
+        ``resume_job_id``. The parent job runs on Matrix's existing FIFO and
+        persists its manifest after each stage. Blocking calls return the full
+        continuity output mapping (video, assembly, QC, manifest, visual
+        review); non-blocking calls return ``{"job_id": ...}`` for polling.
+        Matrix remains responsible for manifest validation, artifact path
+        confinement, prompt-contract fingerprints, and visual-review status.
+        """
+        if (manifest is None) == (resume_job_id is None):
+            raise PipelineError("provide exactly one of manifest or resume_job_id")
+        if isinstance(retries, bool) or not isinstance(retries, int) \
+                or not 0 <= retries <= 4:
+            raise PipelineError("retries must be an integer in 0..4")
+        if not isinstance(run_qc, bool):
+            raise PipelineError("run_qc must be boolean")
+        if client is not None and (
+                not isinstance(client, str)
+                or (client and not re.fullmatch(r"[A-Za-z0-9_./-]{1,128}", client))):
+            raise PipelineError(
+                "client must contain only letters, digits, _, ., /, or - (max 128)")
+        if manifest is not None:
+            if not isinstance(manifest, dict):
+                raise PipelineError("manifest must be an object")
+            payload = {"manifest": manifest, "retries": retries, "run_qc": run_qc}
+        else:
+            if not isinstance(resume_job_id, str) \
+                    or not re.fullmatch(r"[a-f0-9]{12}", resume_job_id):
+                raise PipelineError("resume_job_id must be a 12-character media job ID")
+            payload = {"resume_job_id": resume_job_id,
+                       "retries": retries, "run_qc": run_qc}
+        sized = dict(payload)
+        if user:
+            sized["user"] = user
+        if client:
+            sized["client"] = client
+        try:
+            body_size = len(json.dumps(sized).encode("utf-8"))
+        except (TypeError, ValueError) as exc:
+            raise PipelineError(f"continuity payload is not JSON serializable: {exc}") from exc
+        if body_size > 8 * 1024 * 1024:
+            raise PipelineError("continuity request exceeds 8 MiB")
+        jid = self._post_json("/continuity", payload, user, client, on_job)
+        if non_blocking:
+            return {"job_id": jid}
+        return self._wait(jid, timeout, on_job)
 
     def assemble(self, shots: list, vo: str | None = None, music: str | None = None,
                  sfx: str | None = None, width: int = 1920, height: int = 1080,
