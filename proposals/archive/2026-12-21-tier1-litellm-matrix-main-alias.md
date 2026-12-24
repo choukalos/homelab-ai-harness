@@ -3,13 +3,14 @@
 - slug: tier1-litellm-matrix-main-alias
 - date: 2026-12-21
 - tier: 1
-- status: open
+- status: applied
+- applied: 2026-12-24 (chuck-directed closeout) — live Thor LiteLLM proxy verified: `matrix-main` completion HTTP 200; `/v1/models` contains exactly six models including `matrix-main` and `matrix-main-fast`; both legacy aliases are hidden and direct completions return HTTP 403 `Model is blocked`. Host/container config MD5 matches (`7895246debab2566e8dd3f63f8722525`) and `litellm-proxy` is healthy. Accepted then marked applied through the admin CLI.
 
 > **Decision selected 2026-12-22:** Chuck selected **full blocking** with
 > `model_info.blocked: true` (hidden from `/v1/models`; direct calls return
 > 403). Hide-only `discoverable: false` was not selected. The apply/rollback
-> verifiers implement these full-block semantics. The proposed config is
-> committed on the task branch but has not been applied to the live proxy.
+> verifiers implement these full-block semantics. The cutover is applied;
+> live verification and the 2026-12-24 closeout are recorded below.
 
 ## What
 
@@ -200,6 +201,17 @@ estimates, creative-regression.
 Note: the `HARNESS_DEFAULT_MODEL` consolidation
 (`tier2-harness-default-model-consolidation`, accepted 2026-12-21) is the
 enabler — this switch is its first use.
+
+## Applied (2026-12-24, chuck-directed)
+
+Closed through `cli/proposals.sh accept` followed by `cli/proposals.sh mark-applied` and archived with this file. Live closeout checks against `http://192.168.4.54:4000`:
+
+- `matrix-main` completion: HTTP 200.
+- `/v1/models`: exactly `embeddings`, `homelab-embedding-v1`, `matrix-copywriter`, `matrix-main`, `matrix-main-fast`, and `studio-inkling-mini`.
+- `matrix-coder` and `matrix-coder-fast`: absent from `/v1/models`; direct completion attempts both returned HTTP 403 with `Model is blocked`.
+- `litellm-proxy`: healthy; host and container config MD5 both `7895246debab2566e8dd3f63f8722525`.
+
+This lifecycle closeout did not re-verify consumer recreates, memory key-scope migration, or a fresh creative-v2 baseline; Chuck directed the applied status after the proxy checks above.
 
 ## Eval
 
