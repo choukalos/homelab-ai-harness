@@ -2,7 +2,8 @@
 
 - slug: tier2-dreamer-dedupe-detection-chuck-20261224
 - date: 2026-12-24
-- status: open
+- status: applied
+- applied: 2026-12-24 — code commit `c4d5032`; skill-runner image rebuilt/recreated (image `74f3bfa31fff…`), `/health` 200, host/container source hashes matched, deployed 62-check dreamer suite and provenance/cross-day smoke passed. Live-golden variability remains documented in `## Eval`.
 - type: harness-behavior
 - tier: 2
 - source: memory_dreamer (memory dreaming loop — propose-only)
@@ -36,6 +37,7 @@ Low behavior risk: genuine reflection duplicates still produce proposals, while 
 - `skills/runner/memory/tests/test_dreaming.py`
 - `skills/runner/memory/tests/test_propose_only_guard.py`
 - Golden baseline/post-change/comparison/diagnostic run records under `evals/results/`
+- `proposals/README.md` current-state refresh and archive placement
 
 ---
 _Proposed by the memory dreaming loop (propose-only, TODO 4). The dreamer NEVER applies proposals — review with `cli/proposals.sh`; applying is a human decision._
