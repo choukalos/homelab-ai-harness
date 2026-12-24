@@ -17,7 +17,7 @@ state and separates completed work from the remaining approval gates.
 | Surface | Current state | Next gate |
 | --- | --- | --- |
 | Thor `MediaPipelineClient.motion_qc`, `media_motion_qc`, source confinement, validation, safe errors, job-ID polling, and allowlisted `qc.motion` | Implemented, tested, committed as homelab `258666e`, deployed, and present in the live gateway alongside `media_continuity` | No further Thor wrapper deployment is pending |
-| Matrix native motion profiles and deterministic `/motion_qc` | Implemented and deployed in the earlier Matrix mainline (`dc28c0e`, `0594096`) | A new nested-frame-directory permissions fix is ready on Matrix task branch `task/motion-qc-reliability-20261224` (`c06e973`) but is **not deployed** |
+| Matrix native motion profiles and deterministic `/motion_qc` | Implemented and deployed in the earlier Matrix mainline (`dc28c0e`, `0594096`) | The nested-frame-directory permissions fix is included on Matrix `main` (`c06e973`, with follow-up docs `e79dd34`) but is **not deployed** |
 | Protected Thor skill/reference text | Still unchanged; this proposal is the review record | Chuck or another human must review and apply the three targets through the proposal lifecycle |
 | Paper-airplane QA artifact | Keyframe, six windows, and assembly completed. Assembly `6cf95eb9a605` produced `media_jobs/6cf95eb9a605/final.mp4` (30.062 s, 481 frames, 832×480, 16 fps); full decode passed | Visual QC failed; publication remains blocked pending owner approval |
 | Parent continuity `01aa331516ff` | Terminal `error` because follow-up motion-QC children failed after rendering and assembly succeeded | After the Matrix fix is deployed, resume can reuse the completed windows/assembly and rerun QC; it must not be treated as a render failure |
@@ -140,7 +140,8 @@ proposal transition, deployment, render, or publication is authorized here.
   `agents-skills/media-film/SKILL.md`, and
   `agents-skills/media-film/references/pipeline-contract.md`.
 - Related implementation records: homelab `258666e`; Matrix `dc28c0e`,
-  `0594096`, and task-only `c06e973`.
+  `0594096`, permission fix `c06e973` (now on `main`), and follow-up docs
+  `e79dd34`.
 
 ---
 _Proposed by pi for human review; status remains open. This record grants no

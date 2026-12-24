@@ -117,8 +117,9 @@ the gateway extraction callback.
 ## Current state (2026-12-24)
 
 - Rewrote open [`tier2-thor-motion-qc-skill-handoff`](2026-12-24-tier2-thor-motion-qc-skill-handoff.md)
-  to consolidate the live Thor motion-QC wrapper, the branch-only Matrix
-  writable-frame-directory fix, the failed paper-airplane visual QC, and the
+  to consolidate the live Thor motion-QC wrapper, the Matrix
+  writable-frame-directory fix on `main` (not deployed), the failed
+  paper-airplane visual QC, and the
   remaining human/deployment/render gates. No lifecycle transition or
   protected skill/reference edit was performed.
 - Applied [`tier2-dreamer-dedupe-detection-chuck-20261224`](archive/2026-12-24-tier2-dreamer-dedupe-detection-chuck-20261224.md): dreamer duplicate implications are now limited to reflection-eligible provenance, and cross-day open-proposal dedupe reads DB rows plus markdown files without transitioning either. Code commit `c4d5032` was deployed with the skill-only rebuild; `/health`, source hashes, and the deployed dreamer/provenance/cross-day checks passed. The live golden f04/f06 wording variability is recorded in the proposal as inconclusive. The same-evidence 2026-12-22 and 2026-12-23 rows remain open for separate cleanup; the Thor motion-QC handoff was not changed.
