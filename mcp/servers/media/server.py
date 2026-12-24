@@ -7,6 +7,7 @@ Tools (GPU-host media-pipeline service, MEDIA_PIPELINE_URL, :8189 on Matrix):
   - media_edit_image(image, prompt, ...)           Image + text -> edited image
   - media_generate_shot(keyframe, prompt, ...)     Keyframe -> I2V clip (model: wan14b quality | wan14b_fast fast-quality | ltxv2b draft)
   - media_continuity(manifest|resume_job_id, ...)  Resumable multi-window continuity + QC
+  - media_motion_qc(source, direction, ...)        Deterministic motion QC for an existing video
   - media_text_to_speech(text, voice)              Script -> voice-over wav (voice = library name or ref wav path)
   - media_list_voices()                            TTS voice library (sync)
   - media_add_voice(name, source, ...)             Register voice from reference wav (job)
@@ -89,7 +90,9 @@ from typing import Any, List, Optional, Union
 from mcp.server import FastMCP
 from mcp.server.fastmcp import Context
 
-from media_pipeline_client import MediaPipelineClient, PipelineError, _JOB_PREFIX
+from media_pipeline_client import (
+    MediaPipelineClient, PipelineError, _JOB_PREFIX, validate_motion_qc_payload,
+)
 from audiobook_access import (
     AUDIOBOOK_TOOL_PREFIX,
     AudiobookAccessGuard,
@@ -344,9 +347,13 @@ mcp = AudiobookMediaFastMCP(
         "CONTINUITY: media_continuity wraps Matrix's resumable /continuity "
         "parent job. Pass a schema-1 manifest (or resume_job_id after ledger "
         "recovery), non_blocking=true, and a stable client tag. Its result "
-        "includes the final path plus allowlisted QC montage references; "
-        "technical QC never marks visual continuity approved. Polish is a "
-        "separate post-pass, not part of this phase.\n"
+        "includes the final path plus allowlisted QC montage, technical, and "
+        "motion reports; technical or motion QC never marks visual continuity "
+        "approved. Polish is a separate post-pass, not part of this phase.\n"
+        "MOTION QC: media_motion_qc analyzes an existing media_jobs video for "
+        "right/left/up/down motion. Use it for individual clips and assembled "
+        "cuts; continuity manifests can request the same analysis on their "
+        "final assembly. Reports are diagnostic, never visual approval.\n"
     ),
     host=MCPS_HOST,
 )
@@ -412,6 +419,9 @@ _CONTINUITY_REVIEW_CHECKS = frozenset({
     "identity", "screen_direction", "motion_continuity", "object_pop",
     "cut_or_fade",
 })
+_MOTION_STATUSES = frozenset({"passed", "failed", "inconclusive"})
+_MOTION_METHODS = frozenset({"template_tracker", "frame_difference"})
+_MOTION_DIRECTIONS = frozenset({"right", "left", "up", "down"})
 _CONTINUITY_PROBE_FIELDS = (
     "duration_s", "width", "height", "fps", "frames", "video_codec",
     "audio_codecs", "size_bytes", "bitrate_bps",
@@ -421,8 +431,10 @@ _CONTINUITY_TIMELINE_FIELDS = ("frames", "duration_s", "width", "height", "fps")
 
 def _continuity_artifact_path(value):
     """Return only a confined media_jobs artifact reference, never a raw path."""
-    if not isinstance(value, str) or not value or any(
+    if not isinstance(value, str) or not value or "%" in value or any(
             ord(char) < 32 or ord(char) == 127 for char in value):
+        # Generated artifact refs are not URL-encoded. Reject encoded
+        # separators/dot-segments instead of relaying an ambiguous path.
         return None
     if value.startswith(_JOB_PREFIX):
         relative = value[len(_JOB_PREFIX):]
@@ -474,6 +486,48 @@ def _continuity_probe_map(value, fields, boolean=False):
             if number is not None:
                 out[key] = number
     return out
+
+
+def _motion_qc_result(output: dict) -> dict:
+    """Allowlist deterministic motion metrics and Matrix's motion_qc.json
+    artifact only; never relay a manifest or trust a visual pass."""
+    invalid = {
+        "error": "Motion QC result did not include a valid motion_qc.json report",
+        "visual_review": "pending_visual_review",
+    }
+    if not isinstance(output, dict):
+        return {**invalid, "error": "Motion QC returned an invalid result"}
+    report = _continuity_artifact_path(output.get("report"))
+    if not report or report.rsplit("/", 1)[-1] != "motion_qc.json":
+        return invalid
+    out = {"report": report, "visual_review": "pending_visual_review"}
+    for key, allowed in (
+            ("motion_status", _MOTION_STATUSES),
+            ("method", _MOTION_METHODS),
+            ("direction", _MOTION_DIRECTIONS)):
+        value = _continuity_enum(output.get(key), allowed)
+        if value:
+            out[key] = value
+    frames = _continuity_number(output.get("frames_analyzed"), integer=True)
+    if frames is not None and 2 <= frames <= 240:
+        out["frames_analyzed"] = frames
+    for key, minimum, maximum in (
+            ("direction_score", -1.0, 1.0),
+            ("reverse_fraction", 0.0, 1.0)):
+        value = _continuity_number(output.get(key))
+        if value is not None and minimum <= value <= maximum:
+            out[key] = value
+    return out
+
+
+def _motion_tool_result(output: dict) -> dict:
+    result = _motion_qc_result(output)
+    result["location"] = "gpu_host"
+    result["note"] = (
+        "Diagnostic motion metrics only; not visual approval. Fetch the "
+        "GPU-host JSON report and review the complete video separately."
+    )
+    return result
 
 
 def _continuity_result(output: dict) -> dict:
@@ -590,12 +644,17 @@ def _continuity_result(output: dict) -> dict:
             tech["actual"] = actual
         if tech:
             qc_out["technical"] = tech
+    motion = qc.get("motion")
+    if isinstance(motion, dict):
+        qc_out["motion"] = _motion_qc_result(motion)
     result["qc"] = qc_out
     return result
 
 
-def _continuity_job_view(job: dict) -> dict:
-    """Keep recovery metadata while removing continuity payloads and raw errors."""
+def _safe_job_view(job: dict) -> dict:
+    """Keep recovery metadata while removing saved payloads and raw errors."""
+    flow = job.get("flow")
+    label = "Motion QC" if flow == "motion_qc" else "Continuity"
     out = {}
     for key in ("job_id", "flow", "status", "client", "user", "created",
                 "done", "model", "duration_s", "cost_usd"):
@@ -608,28 +667,30 @@ def _continuity_job_view(job: dict) -> dict:
             out[key] = value
     job_id = out.get("job_id")
     if not isinstance(job_id, str) or not _CONTINUITY_JOB_ID_RE.fullmatch(job_id):
-        return {"flow": "continuity", "status": "unknown",
-                "error": "Continuity job metadata is invalid"}
+        return {"flow": flow, "status": "unknown",
+                "error": f"{label} job metadata is invalid"}
     status = _continuity_enum(out.get("status"), _CONTINUITY_JOB_STATUSES)
     if status is None:
         out["status"] = "unknown"
         status = "unknown"
     if status == "done" and isinstance(job.get("output"), dict):
-        out["output"] = _continuity_result(job["output"])
+        if flow == "motion_qc":
+            out["output"] = _motion_tool_result(job["output"])
+        else:
+            out["output"] = _continuity_result(job["output"])
     elif status in ("error", "timeout", "killed"):
-        out["error"] = f"Continuity job {status}; upstream details are not exposed"
+        out["error"] = f"{label} job {status}; upstream details are not exposed"
     return out
 
 
-def _continuity_safe_result(value):
-    """Recursively shape continuity job records in list/queue responses."""
+def _safe_job_result(value):
+    """Recursively shape continuity/motion job records in list/queue responses."""
     if isinstance(value, dict):
-        if value.get("flow") == "continuity":
-            return _continuity_job_view(value)
-        return {key: _continuity_safe_result(child)
-                for key, child in value.items()}
+        if value.get("flow") in ("continuity", "motion_qc"):
+            return _safe_job_view(value)
+        return {key: _safe_job_result(child) for key, child in value.items()}
     if isinstance(value, list):
-        return [_continuity_safe_result(child) for child in value]
+        return [_safe_job_result(child) for child in value]
     return value
 
 
@@ -656,6 +717,30 @@ def _continuity_error(exc: Exception, context: dict | None = None) -> dict:
         out["error"] = ("Continuity request failed; upstream details are not "
                         "exposed")
     out["code"] = "continuity_error"
+    return out
+
+
+def _motion_qc_error(exc: Exception) -> dict:
+    """Return a safe motion-QC failure without upstream response bodies."""
+    status = exc.code if isinstance(exc, urllib.error.HTTPError) else None
+    if status is None:
+        match = re.search(r"HTTP (\d{3})", str(exc))
+        status = int(match.group(1)) if match else None
+    out = {"code": "motion_qc_error"}
+    if status == 503:
+        out["error"] = "Motion QC queue full; recover before retrying"
+        out["hint"] = ("Use media_list_jobs(flow='motion_qc') with the same "
+                       "client tag; do not blindly submit a duplicate.")
+        retry = getattr(exc, "retry_after_seconds", None)
+        if isinstance(retry, (int, float)) and not isinstance(retry, bool) \
+                and (not isinstance(retry, float) or math.isfinite(retry)) \
+                and retry >= 0:
+            out["retry_after_seconds"] = retry
+    elif status == 400:
+        out["error"] = ("Motion QC request was rejected; check the confined "
+                        "source and motion options")
+    else:
+        out["error"] = "Motion QC request failed; upstream details are not exposed"
     return out
 
 
@@ -814,6 +899,20 @@ def _films_input_error(ref: str, what: str) -> Optional[dict]:
     if ref.startswith("/") or ref.startswith("media_jobs/"):
         return None
     return _staging_error(ref, what)
+
+
+def _motion_source_error(ref: str) -> Optional[dict]:
+    """Confine motion-QC inputs to media_jobs or the Thor staging root.
+
+    Unlike the older film-input helper, an arbitrary absolute local path is
+    never treated as a GPU-host path: Matrix only receives an approved
+    media_jobs reference or an explicitly staged upload.
+    """
+    if ref.startswith("media_jobs/") or _is_host_path(ref):
+        if not _continuity_artifact_path(ref):
+            return {"error": "source must be a confined media_jobs video path"}
+        return None
+    return _staging_error(ref, "source")
 
 
 # ---------------------------------------------------------------------------
@@ -1142,15 +1241,17 @@ async def media_generate_shot(
         "for the fast-quality path; the first window needs a media_jobs "
         "reference/start keyframe. Later windows without start_keyframe use "
         "the previous window's exact last frame; explicit end_keyframe uses "
-        "Wan FLF2V. Local keyframes must be under the media staging dir and "
+        "Wan FLF2V. `motion` enables the shared direction/tracking profile "
+        "for every window and final-assembly QC when run_qc=true. Local "
+        "keyframes must be under the media staging dir and "
         "are uploaded first. `polish.enabled=true` is rejected in this phase; "
         "use media_polish separately after review. "
         "non_blocking defaults true: persist the returned parent job_id "
         "immediately and poll media_job_result. After a lost call, recover "
         "the exact client tag with media_list_jobs(flow='continuity') and "
         "resume by job_id — never blindly submit a fresh manifest. The done "
-        "result contains the final path and allowlisted QC montage/probe "
-        "fields. List/poll/error responses suppress saved manifests, source "
+        "result contains the final path and allowlisted QC montage/probe/"
+        "motion fields. List/poll/error responses suppress saved manifests, source "
         "videos, and raw upstream errors. Technical QC is not visual approval: "
         "review seam/final "
         "montages for identity, direction, motion, object pop, and cut/fade."
@@ -1209,6 +1310,76 @@ async def media_continuity(
     result = _continuity_result(res)
     if res.get("job_id"):
         result["job_id"] = res["job_id"]
+    return result
+
+
+@mcp.tool(
+    name="media_motion_qc",
+    description=(
+        "Analyze motion in an existing video through Matrix's deterministic "
+        "CPU `/motion_qc` job. `source` must be a confined media_jobs video "
+        "path or a local file under the Thor staging dir (auto-uploaded). "
+        "`direction` is right|left|up|down. Optional `track_region` is "
+        "normalized [x, y, width, height] for template tracking; omit it for "
+        "frame-difference analysis. `max_frames` is 4..240 (default 120) and "
+        "`threshold` is 1..255 (default 18). Returns an allowlisted "
+        "motion_qc.json report reference plus motion_status "
+        "(passed|failed|inconclusive), method, "
+        "direction metrics, and visual_review=pending_visual_review. A done "
+        "job means analysis completed, not that motion passed or that the "
+        "video is visually approved. Use for individual clips and assembled "
+        "cuts; media_continuity can run the same final-assembly analysis when "
+        "manifest.motion.enabled=true. non_blocking defaults true and returns "
+        "{job_id}; poll media_job_result(job_id). Validation and upstream errors are "
+        "returned without raw response bodies."
+        + _CLIENT_NOTE + _TIMEOUT_NOTE
+    ),
+)
+async def media_motion_qc(
+    source: str,
+    direction: str,
+    track_region: Optional[List[float]] = None,
+    max_frames: int = 120,
+    threshold: float = 18.0,
+    client: Optional[str] = None,
+    non_blocking: bool = True,
+    ctx: Context = None,
+) -> dict:
+    """Submit deterministic motion analysis; default to submit-and-poll."""
+    try:
+        options = validate_motion_qc_payload(
+            source, direction, track_region, max_frames, threshold)
+    except PipelineError as exc:
+        return {"error": str(exc), "code": "motion_qc_validation_error"}
+    err = _motion_source_error(source)
+    if err:
+        return {**err, "code": "motion_qc_validation_error"}
+    if client is not None and (
+            not isinstance(client, str)
+            or (client and not re.fullmatch(r"[A-Za-z0-9_./-]{1,128}", client))):
+        return {"error": "client must contain only letters, digits, _, ., /, or - (max 128)",
+                "code": "motion_qc_validation_error"}
+    user = await asyncio.to_thread(_resolve_user, ctx)
+    tag = client or MEDIA_CLIENT
+    try:
+        res = await asyncio.to_thread(
+            PIPELINE.motion_qc, **options,
+            user=user, client=tag,
+            on_job=_job_logger("media_motion_qc", tag),
+            non_blocking=non_blocking,
+        )
+    except Exception as exc:
+        return _motion_qc_error(exc)
+    if non_blocking:
+        job_id = res.get("job_id") if isinstance(res, dict) else None
+        if not isinstance(job_id, str) or not _CONTINUITY_JOB_ID_RE.fullmatch(job_id):
+            return {"error": "Motion QC returned an invalid job id",
+                    "code": "motion_qc_error"}
+        return _non_blocking_result(res)
+    result = _motion_tool_result(res)
+    job_id = res.get("job_id") if isinstance(res, dict) else None
+    if isinstance(job_id, str) and _CONTINUITY_JOB_ID_RE.fullmatch(job_id):
+        result["job_id"] = job_id
     return result
 
 
@@ -1776,22 +1947,27 @@ async def media_job_result(job_id: str, wait_seconds: float = 20.0,
                "status": "running", "waited_s": r.get("waited_s"),
                "note": "Still running — call media_job_result again to keep "
                        "polling (the job continues on the GPU host)."}
-        if job.get("flow") != "continuity" and job.get("progress"):
-            # M5: in-flight assemble progress; continuity progress may contain
-            # saved manifest/state and is intentionally not exposed.
+        if job.get("flow") not in ("continuity", "motion_qc") \
+                and job.get("progress"):
+            # M5: in-flight assemble progress; continuity/motion progress may
+            # contain saved state and is intentionally not exposed.
             out["progress"] = job["progress"]
         return out
     if r["status"] in ("error", "timeout", "killed"):
         logger.info("DONE job_id=%s status=%s path=-", job_id, r["status"])
-        if job.get("flow") == "continuity":
-            return {"job_id": job_id, "flow": "continuity",
+        if job.get("flow") in ("continuity", "motion_qc"):
+            flow = job["flow"]
+            label = "Motion QC" if flow == "motion_qc" else "Continuity"
+            return {"job_id": job_id, "flow": flow,
                     "status": r["status"],
-                    "error": f"Continuity job {r['status']}; upstream details are not exposed"}
+                    "error": f"{label} job {r['status']}; upstream details are not exposed"}
         return {"job_id": job_id, "flow": job.get("flow"),
                 "status": r["status"], "error": job.get("error")}
     try:
         if job.get("flow") == "continuity":
             payload = _continuity_result(job.get("output"))
+        elif job.get("flow") == "motion_qc":
+            payload = _motion_tool_result(job.get("output"))
         else:
             payload = await asyncio.to_thread(PIPELINE.finalize_job, job)
     except Exception as exc:
@@ -1839,7 +2015,7 @@ async def media_list_jobs(status: str = "running", client: Optional[str] = None,
             PIPELINE.list_jobs, status=status, client=client, user=user,
             flow=flow, since=since, limit=max(1, min(int(limit), 200)))
         res = _audiobook_guard().filter_result("media_list_jobs", res)
-        res = _continuity_safe_result(res)
+        res = _safe_job_result(res)
         logger.info("LIST_JOBS status=%s client=%s user=%s flow=%s since=%s "
                     "limit=%s -> count=%d",
                     status, client, user, flow, since, limit, res.get("count", 0))
@@ -1847,6 +2023,8 @@ async def media_list_jobs(status: str = "running", client: Optional[str] = None,
     except Exception as exc:
         if flow == "continuity":
             return _continuity_error(exc)
+        if flow == "motion_qc":
+            return _motion_qc_error(exc)
         return _pipeline_error(exc, {"status": status, "client": client})
 
 
@@ -1901,7 +2079,7 @@ async def media_queue_status(ctx: Context = None) -> dict:
     try:
         res = await asyncio.to_thread(PIPELINE.queue_status)
         res = _audiobook_guard().filter_result("media_queue_status", res)
-        res = _continuity_safe_result(res)
+        res = _safe_job_result(res)
         logger.info("QUEUE_STATUS ok=%s pending=%s running=%d queued=%d",
                     res.get("ok"), res.get("pending"),
                     len(res.get("running") or []),

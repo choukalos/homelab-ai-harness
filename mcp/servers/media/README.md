@@ -18,7 +18,8 @@ done (per-flow timeouts up to 2h; LiteLLM `timeout: 7200` set for this server).
 | `media_generate_image` | `/images` | Text → keyframe image (Qwen-Image-2.1 default, 25 steps — best keyframe model, vision-verified 2026-11-22; `model`: `qwen21` \| `legacy` old Qwen-Image-2512 — Q4_0 default, Q6_K staged as a marginal upgrade) |
 | `media_edit_image` | `/images/edit` | Image + text → edited image (unified Qwen-Image-2.1 editing; `model` + `references` up to 9 identity/consistency images for cross-shot consistency) |
 | `media_generate_shot` | `/shots` | Keyframe → I2V clip (upload). `model`: `wan14b` (quality, Wan 2.2 14B Q8_0 GGUF — promoted 2026-11-22, was Q5_K_M, ~5s clip at 81f, 832×480 ~10–12 min or 1280×720 ~55 min (CPU offload); frames 4k+1 — 81f recommended, 129f (~8s clip) experimental: quality degrades, ~115 min/720p clip) \| `wan14b_fast` (2026-12-13 — **the fast path**: same Wan 2.2 A14B experts + lightx2v 4-step self-forcing distillation LoRAs (high/low noise), 4 steps / cfg 1.0 / euler-simple / shift 8.0 (env `WAN_FAST_STEPS`/`WAN_FAST_SHIFT`/`WAN_FAST_LORA_{HIGH,LOW}`); **~2 min per 480p clip — ~7× faster than base** (170.4 s cold / 123.1 s warm vs 1034.8 s, same keyframe/seed, measured 2026-12-13) with equal-or-better final-frame sharpness (Laplacian variance 8.9 vs 3.7); same 480p/720p + 4k+1 gates; FLF2V supported; metered `wan2.2-14b-i2v-fast-4step`) \| `ltxv2b` (fast draft, LTXV 2B, ~4s clip, 768×512 ~8s or 1280×720 ~18s → 1280×704 out); omitted = server default (wan14b as of 2026-10-31). Dims/frames/fps omitted = model-native defaults (ltxv2b: 768×512/97f/25fps; wan14b[_fast]: 832×480/81f/16fps). `strength` is ltxv2b-only (ignored for wan14b[_fast]). **Films B2 (2026-11-27): `end_keyframe`** — optional SECOND keyframe (same local/GPU-host path semantics) → first-last-frame **FLF2V**: the clip interpolates from `keyframe` (start pose) to `end_keyframe` (exact end-pose control; 720p admitted). wan14b/wan14b_fast only — a clean 400 with `ltxv2b`; metered like a wan14b shot |
-| `media_continuity` | `/continuity` (resumable parent job) | Multi-window continuity + assembly + QC. `manifest` (schema 1) or `resume_job_id`, `retries=1`, `run_qc=true`; defaults to `non_blocking=true`. Pins model/dimensions/frames/fps/seed; later windows can use exact last-frame handoff or Wan FLF2V. Returns the final `path` plus allowlisted QC montage/probe fields. Recovery ledger/poll responses retain job metadata but suppress saved manifests, source videos, and raw upstream errors. Recover a lost parent with `media_list_jobs(flow='continuity')` and resume by id; do not blindly resubmit. Technical QC is not visual approval. `polish.enabled=true` is deferred; use `media_polish` separately. |
+| `media_continuity` | `/continuity` (resumable parent job) | Multi-window continuity + assembly + QC. `manifest` (schema 1) or `resume_job_id`, `retries=1`, `run_qc=true`; defaults to `non_blocking=true`. Pins model/dimensions/frames/fps/seed; later windows can use exact last-frame handoff or Wan FLF2V. Returns the final `path` plus allowlisted QC montage/probe/`qc.motion` fields. Recovery ledger/poll responses retain job metadata but suppress saved manifests, source videos, and raw upstream errors. Recover a lost parent with `media_list_jobs(flow='continuity')` and resume by id; do not blindly resubmit. Technical QC is not visual approval. `polish.enabled=true` is deferred; use `media_polish` separately. |
+| `media_motion_qc` | `/motion_qc` (CPU job) | Deterministic diagnostic motion analysis of an existing clip or assembled cut. `source` is a confined `media_jobs` video or a staging-local file (auto-uploaded); `direction=right|left|up|down`; optional normalized `track_region=[x,y,width,height]` selects template tracking (omit for frame-difference scene-motion proxy). `max_frames=4..240` (default 120), `threshold=1..255` (default 18). Forwards caller/`client` identity, defaults to `non_blocking=true`, and polls through `media_job_result`. Returns only an allowlisted `motion_qc.json` report reference and bounded metrics; `visual_review` is always `pending_visual_review`. A done job is not motion or visual approval. |
 | `media_text_to_speech` | `/tts` | Script → voice-over wav (`voice` = library name — `trailer` default, `default`, `narrator_f`, `deep_m`, ... — or a reference wav path on the GPU host) |
 | `media_list_voices` | `/voices` (sync) | TTS voice library: name, description, gender, style, audition sample path |
 | `media_add_voice` | `/voices` (job) | Register a voice from a 3–15 s reference wav (QC'd, normalized 16 kHz mono, audition sample generated on the GPU) |
@@ -80,6 +81,36 @@ behavior (skill-runner / direct SSE callers unchanged). Why: pi's
 `pi-provider-litellm` aborts tool calls at a hardcoded 30 s while the job
 keeps running server-side — submit-and-poll keeps every tool call under the
 abort window without touching litellm/pi.
+
+**Motion-aware continuity (2026-12-24, deployed):**
+
+Matrix owns the motion profile and analysis. Thor exposes the thin authenticated
+wrapper above; no laptop-local Matrix connection is used. The three motion levels
+are distinct:
+
+1. **Within-clip / already-assembled MP4:** call `media_motion_qc` on an existing
+   video (or its staging-local copy). Use a fixed background/camera for the
+   frame-difference fallback; without `track_region` it is only a scene-motion
+   proxy. Template tracking requires a normalized region.
+2. **Continuity windows/shots:** set `manifest.motion.enabled=true` with one
+   shared `direction`, optional `track_region`, and `constraints`. Matrix applies
+   that profile to every window prompt. `overlap_frames` is independent: native
+   motion-test manifests use `0`; the Thor schema example's `1` is not a motion
+   default. The final `qc.motion` report describes the assembled cut, not each
+   window; analyze an existing window MP4 separately when a per-window diagnostic
+   is needed.
+3. **Assembled cuts:** `media_continuity(..., run_qc=true)` can attach final
+   motion QC, and `media_motion_qc` handles non-continuity final cuts. The
+   allowlisted result contains `qc.motion.report`, status/method/direction and
+   bounded scores; manifests, samples, source paths, and raw upstream errors are
+   suppressed. Motion and technical QC never establish visual approval.
+
+Matrix native motion defaults are Wan/Wan-fast: 81 frames, 16 fps, 832×480;
+LTXV: 97 frames, 25 fps, 768×512. Motion-enabled prompts use contract v4;
+unchanged motion-disabled prompts retain the v3 fingerprint to avoid needless
+GPU rerenders. The separately approved targeted `mcp_media` rebuild/recreate
+and read-only live validation completed on 2026-12-24; no Matrix, LiteLLM,
+Caddy, ComfyUI, or whole-stack restart was performed.
 
 **Job recovery + client tags (2026-11-04, thor handoff T1–T4):**
 
@@ -335,6 +366,14 @@ Verified end-to-end 2026-09-09: pipeline job payloads on Matrix now show
 `"user": "chuck", "client": "pi"` (e.g. `GET /jobs/{id}` → `payload.user`).
 
 ## History
+
+2026-12-24: **Thor motion-QC integration (deployed and verified):** added the
+`media_motion_qc` client/tool, final-assembly `qc.motion` allowlisting, and
+safe continuity/motion ledger filtering. Isolated tests cover clip and
+assembled-cut polling, window motion profiles, source confinement, validation,
+and upstream-error redaction. The targeted `mcp_media` deployment, matching
+host/container hashes, and live validation-only checks passed; no render or
+visual approval is implied.
 
 2026-12-23: **Resumable continuity MCP** — `media_continuity` wraps Matrix's
 parent job with staging-local keyframe upload, exact-tag recovery, and an

@@ -17,6 +17,7 @@ Example:
 """
 from __future__ import annotations
 import json
+import math
 import mimetypes
 import os
 import re
@@ -70,6 +71,58 @@ _JOB_ROOT = _JOB_PREFIX.rsplit("media_jobs/", 1)[0]
 
 class PipelineError(RuntimeError):
     pass
+
+
+_MOTION_DIRECTIONS = frozenset({"right", "left", "up", "down"})
+
+
+def validate_motion_qc_payload(source: str, direction: str,
+                               track_region: list | tuple | None = None,
+                               max_frames: int = 120,
+                               threshold: float = 18.0) -> dict:
+    """Validate the bounded, JSON-safe `/motion_qc` request without I/O.
+
+    The MCP wrapper and client share this function so invalid calls fail
+    locally with field-specific errors instead of relaying upstream bodies.
+    """
+    if not isinstance(source, str) or not source.strip() or len(source) > 512:
+        raise PipelineError(
+            "source must be a non-empty media path of at most 512 characters")
+    if not isinstance(direction, str):
+        raise PipelineError("direction must be right, left, up, or down")
+    direction = direction.strip().lower()
+    if direction not in _MOTION_DIRECTIONS:
+        raise PipelineError("direction must be right, left, up, or down")
+    if isinstance(max_frames, bool) or not isinstance(max_frames, int) \
+            or not 4 <= max_frames <= 240:
+        raise PipelineError("max_frames must be an integer in 4..240")
+    if isinstance(threshold, bool) or not isinstance(threshold, (int, float)) \
+            or not math.isfinite(float(threshold)) or not 1 <= threshold <= 255:
+        raise PipelineError("threshold must be a number in 1..255")
+    region = None
+    if track_region is not None:
+        if not isinstance(track_region, (list, tuple)) or len(track_region) != 4:
+            raise PipelineError(
+                "track_region must be [x, y, width, height] with four numbers")
+        values = []
+        for value in track_region:
+            if isinstance(value, bool) or not isinstance(value, (int, float)) \
+                    or not math.isfinite(float(value)) or not 0 <= value <= 1:
+                raise PipelineError(
+                    "track_region values must be finite numbers in 0..1")
+            values.append(float(value))
+        x, y, width, height = values
+        if width <= 0 or height <= 0 or x + width > 1 or y + height > 1:
+            raise PipelineError(
+                "track_region must be positive and inside the frame")
+        region = values
+    return {
+        "source": source,
+        "direction": direction,
+        "track_region": region,
+        "max_frames": max_frames,
+        "threshold": float(threshold),
+    }
 
 
 class MediaPipelineClient:
@@ -1205,6 +1258,40 @@ class MediaPipelineClient:
         if non_blocking:
             return {"job_id": jid}
         return self._wait(jid, timeout, on_job)
+
+    def motion_qc(self, source: str, direction: str,
+                  track_region: list | tuple | None = None,
+                  max_frames: int = 120, threshold: float = 18.0,
+                  user: str | None = None, client: str | None = None,
+                  on_job: OnJob | None = None, non_blocking: bool = False,
+                  timeout: float = 1800) -> dict:
+        """POST /motion_qc (CPU job): deterministic motion analysis of an
+        existing authorized video. `direction` is right|left|up|down;
+        `track_region` is optional normalized [x, y, width, height] for
+        template tracking (omit it for frame-difference analysis).
+        max_frames is 4..240 and threshold is 1..255. LOCAL files use the
+        usual authenticated upload path; GPU-host/media_jobs paths pass
+        through. -> {report, motion_status, method, frames_analyzed,
+        direction, direction_score, reverse_fraction, visual_review}.
+        A done job is analysis completion, not motion or visual approval.
+        Blocking results include job_id for recovery; non_blocking=True ->
+        submit only and return {"job_id"} immediately."""
+        options = validate_motion_qc_payload(
+            source, direction, track_region, max_frames, threshold)
+        payload = {
+            "source": self._resolve_input(options["source"]),
+            "direction": options["direction"],
+            "max_frames": options["max_frames"],
+            "threshold": options["threshold"],
+        }
+        if options["track_region"] is not None:
+            payload["track_region"] = options["track_region"]
+        jid = self._post_json("/motion_qc", payload, user, client, on_job)
+        if non_blocking:
+            return {"job_id": jid}
+        result = dict(self._wait(jid, timeout, on_job))
+        result["job_id"] = jid
+        return result
 
     def qc_montage(self, source: str, n: int = 3, label: bool = True,
                    width: int = 480, height: int = 270,

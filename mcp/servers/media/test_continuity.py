@@ -105,8 +105,29 @@ OUTPUT = {
 }
 
 
+MOTION_OUTPUT = {
+    "report": JOB_PREFIX + "motion-1/motion_qc.json",
+    "motion_status": "passed",
+    "method": "template_tracker",
+    "frames_analyzed": 81,
+    "direction": "right",
+    "direction_score": 0.91,
+    "reverse_fraction": 0.05,
+    "visual_review": "pending_visual_review",
+    "source_video": JOB_PREFIX + "private-source/final.mp4",
+    "private_prompt": "private motion prompt",
+    "samples": [{"private": "sample"}],
+    "error": "private upstream detail",
+}
+OUTPUT["qc"]["motion"] = {
+    **MOTION_OUTPUT,
+    "report": JOB_PREFIX + "parent-1/motion_qc.json",
+}
+
+
 class _Handler(BaseHTTPRequestHandler):
     payloads = []
+    uploads = []
 
     def log_message(self, *args):
         pass
@@ -120,16 +141,23 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self):
-        if self.path != "/continuity":
+        length = int(self.headers["Content-Length"])
+        if self.path == "/upload":
+            type(self).uploads.append(self.rfile.read(length))
+            return self._json({"path": JOB_PREFIX + "upload-1/final.mp4"})
+        if self.path not in ("/continuity", "/motion_qc"):
             return self._json({"error": "not found"}, 404)
-        payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        payload = json.loads(self.rfile.read(length))
         type(self).payloads.append(payload)
-        self._json({"job_id": "parent-1"})
+        self._json({"job_id": "motion-1" if self.path == "/motion_qc" else "parent-1"})
 
     def do_GET(self):
         if self.path == "/jobs/parent-1":
             return self._json({"job_id": "parent-1", "flow": "continuity",
                                "status": "done", "output": OUTPUT})
+        if self.path == "/jobs/motion-1":
+            return self._json({"job_id": "motion-1", "flow": "motion_qc",
+                               "status": "done", "output": MOTION_OUTPUT})
         if self.path == "/jobs/killed-1":
             return self._json({"job_id": "killed-1", "flow": "continuity",
                                "status": "killed", "error": "cancelled"})
@@ -140,6 +168,7 @@ class _FakePipeline:
     def __init__(self):
         self.put_calls = []
         self.continuity_calls = []
+        self.motion_calls = []
         self.jobs = {}
 
     def put(self, path, subdirectory=None):
@@ -156,10 +185,23 @@ class _FakePipeline:
             return {"job_id": "parent-1"}
         return {"job_id": "parent-1", **OUTPUT}
 
+    def motion_qc(self, source, direction, track_region=None, max_frames=120,
+                  threshold=18.0, **kwargs):
+        self.motion_calls.append({
+            "source": source, "direction": direction,
+            "track_region": track_region, "max_frames": max_frames,
+            "threshold": threshold, **kwargs,
+        })
+        if kwargs.get("non_blocking"):
+            return {"job_id": "motion-1"}
+        return {"job_id": "motion-1", **MOTION_OUTPUT}
+
     def poll_job(self, job_id, wait_seconds=20):
+        flow = "motion_qc" if job_id == "motion-1" else "continuity"
+        output = MOTION_OUTPUT if flow == "motion_qc" else OUTPUT
         job = self.jobs.get(job_id) or {
-            "job_id": job_id, "flow": "continuity", "status": "done",
-            "output": OUTPUT,
+            "job_id": job_id, "flow": flow, "status": "done",
+            "output": output,
         }
         return {"status": job.get("status", "done"), "job": job}
 
@@ -258,11 +300,214 @@ class ContinuityTests(unittest.TestCase):
         self.assertEqual(result["qc"]["seams"][0]["image"],
                          JOB_PREFIX + "qc/seam.png")
         self.assertEqual(result["qc"]["technical"]["actual"]["frames"], 161)
+        self.assertEqual(result["qc"]["motion"]["report"],
+                         JOB_PREFIX + "parent-1/motion_qc.json")
+        self.assertEqual(result["qc"]["motion"]["motion_status"], "passed")
+        self.assertEqual(result["qc"]["motion"]["visual_review"],
+                         "pending_visual_review")
+        self.assertNotIn("samples", result["qc"]["motion"])
         polled = asyncio.run(server.media_job_result.fn("parent-1", wait_seconds=1))
         self.assertEqual(polled["status"], "done")
         self.assertEqual(polled["path"], OUTPUT["video"])
         self.assertNotIn("manifest", polled)
         self.assertNotIn("private upstream detail", str(polled))
+
+    def test_motion_client_submit_poll_for_clip_and_assembled_cut(self):
+        """Level 1/3 integration: analyze an existing clip or final cut."""
+        _Handler.payloads.clear()
+        _Handler.uploads.clear()
+        httpd = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+        threading.Thread(target=httpd.serve_forever, daemon=True).start()
+        try:
+            client = MediaPipelineClient(
+                f"http://127.0.0.1:{httpd.server_port}", poll=0.01)
+            submitted = client.motion_qc(
+                JOB_PREFIX + "clip/final.mp4", " RIGHT ",
+                track_region=(0.1, 0.2, 0.3, 0.4), max_frames=8,
+                threshold=20, client="qa/motion", non_blocking=True)
+            self.assertEqual(submitted, {"job_id": "motion-1"})
+            payload = _Handler.payloads[-1]
+            self.assertEqual(payload["source"], JOB_PREFIX + "clip/final.mp4")
+            self.assertEqual(payload["direction"], "right")
+            self.assertEqual(payload["track_region"], [0.1, 0.2, 0.3, 0.4])
+            self.assertEqual(payload["max_frames"], 8)
+            self.assertEqual(payload["threshold"], 20.0)
+            self.assertEqual(payload["client"], "qa/motion")
+            done = client.motion_qc(JOB_PREFIX + "assembled/final.mp4", "left")
+            self.assertEqual(done["motion_status"], "passed")
+            self.assertEqual(done["job_id"], "motion-1")
+            self.assertEqual(_Handler.payloads[-1]["source"],
+                             JOB_PREFIX + "assembled/final.mp4")
+            self.assertNotIn("track_region", _Handler.payloads[-1])
+            staging_file = Path(os.environ["MEDIA_STAGING_DIR"]) / "clip.mp4"
+            staging_file.write_bytes(b"video")
+            uploaded = client.motion_qc(str(staging_file), "right", non_blocking=True)
+            self.assertEqual(uploaded, {"job_id": "motion-1"})
+            self.assertEqual(len(_Handler.uploads), 1)
+            self.assertEqual(_Handler.payloads[-1]["source"],
+                             JOB_PREFIX + "upload-1/final.mp4")
+            invalid = [
+                {"direction": "diagonal"}, {"direction": None},
+                {"direction": "right", "max_frames": True},
+                {"direction": "right", "max_frames": 3},
+                {"direction": "right", "max_frames": 241},
+                {"direction": "right", "max_frames": 4.0},
+                {"direction": "right", "threshold": True},
+                {"direction": "right", "threshold": 0},
+                {"direction": "right", "threshold": 256},
+                {"direction": "right", "threshold": float("nan")},
+                {"direction": "right", "track_region": [0, 0, 1]},
+                {"direction": "right", "track_region": [0, 0, 0, 1]},
+                {"direction": "right", "track_region": [0.8, 0, 0.3, 0.1]},
+                {"direction": "right", "track_region": [0, 0, True, 1]},
+            ]
+            for kwargs in invalid:
+                with self.subTest(kwargs=kwargs):
+                    with self.assertRaises(PipelineError):
+                        client.motion_qc(JOB_PREFIX + "clip/final.mp4", **kwargs)
+            for source in ("", None, "x" * 513):
+                with self.subTest(source=source):
+                    with self.assertRaises(PipelineError):
+                        client.motion_qc(source, "right")
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+
+    def test_continuity_motion_profile_and_final_qc_allowlist(self):
+        """Level 2/3 integration: motion profile reaches every window and
+        the assembled continuity result exposes only safe final QC fields."""
+        manifest = {
+            "schema_version": 1,
+            "overlap_frames": 0,
+            "motion": {
+                "enabled": True, "direction": "right",
+                "track_region": [0.1, 0.2, 0.2, 0.2],
+                "constraints": ["Keep the camera fixed"],
+            },
+            "windows": [
+                {"index": 1, "id": "w1", "action": "move right",
+                 "steady_hold": "fixed camera", "previous_end": ""},
+                {"index": 2, "id": "w2", "action": "continue right",
+                 "steady_hold": "fixed camera", "previous_end": "moving right"},
+            ],
+        }
+        original = json.loads(json.dumps(manifest))
+        result = asyncio.run(server.media_continuity.fn(
+            manifest=manifest, non_blocking=False))
+        sent = self.fake.continuity_calls[-1]["manifest"]
+        self.assertEqual(sent["motion"], manifest["motion"])
+        self.assertEqual(sent["overlap_frames"], 0)
+        self.assertEqual(len(sent["windows"]), 2)
+        self.assertEqual(manifest, original)
+        motion = result["qc"]["motion"]
+        self.assertEqual(motion["report"],
+                         JOB_PREFIX + "parent-1/motion_qc.json")
+        self.assertEqual(motion["motion_status"], "passed")
+        self.assertEqual(motion["visual_review"], "pending_visual_review")
+        self.assertNotIn("samples", motion)
+        self.assertNotIn("private_prompt", str(result))
+        self.assertNotIn("private upstream detail", str(result))
+
+    def test_motion_wrapper_allowlist_poll_and_safe_errors(self):
+        self.fake.jobs = {
+            "motion-1": {
+                "job_id": "motion-1", "flow": "motion_qc", "status": "done",
+                "client": "qa/motion",
+                "output": {**MOTION_OUTPUT, "visual_review": "approved"},
+                "payload": {"private": "saved request"},
+            },
+            "motion-error": {
+                "job_id": "motion-error", "flow": "motion_qc", "status": "error",
+                "client": "qa/motion", "error": "private upstream detail",
+                "output": {"report": "/private/report.json"},
+            },
+        }
+        submitted = asyncio.run(server.media_motion_qc.fn(
+            source=JOB_PREFIX + "clip/final.mp4", direction=" RIGHT ",
+            track_region=[0.1, 0.2, 0.2, 0.2], client="qa/motion"))
+        self.assertEqual(submitted["job_id"], "motion-1")
+        self.assertEqual(submitted["status"], "running")
+        sent = self.fake.motion_calls[-1]
+        self.assertEqual(sent["direction"], "right")
+        self.assertEqual(sent["track_region"], [0.1, 0.2, 0.2, 0.2])
+        self.assertEqual(sent["user"], "testuser")
+        self.assertEqual(sent["client"], "qa/motion")
+        blocked = asyncio.run(server.media_motion_qc.fn(
+            source="media_jobs/clip/final.mp4", direction="left",
+            non_blocking=False))
+        self.assertEqual(blocked["motion_status"], "passed")
+        self.assertEqual(blocked["job_id"], "motion-1")
+        self.assertEqual(blocked["visual_review"], "pending_visual_review")
+        self.assertEqual(blocked["location"], "gpu_host")
+        self.assertNotIn("private_prompt", str(blocked))
+        self.assertNotIn("private upstream detail", str(blocked))
+        self.assertNotIn("source_video", str(blocked))
+        polled = asyncio.run(server.media_job_result.fn("motion-1", wait_seconds=1))
+        self.assertEqual(polled["flow"], "motion_qc")
+        self.assertEqual(polled["motion_status"], "passed")
+        self.assertEqual(polled["visual_review"], "pending_visual_review")
+        self.assertNotIn("saved request", str(polled))
+        self.assertNotIn("private_prompt", str(polled))
+        failed = asyncio.run(server.media_job_result.fn("motion-error", wait_seconds=1))
+        self.assertEqual(failed["status"], "error")
+        self.assertNotIn("private upstream detail", str(failed))
+        self.assertNotIn("/private/report.json", str(failed))
+        listed = asyncio.run(server.media_list_jobs.fn(
+            status="all", flow="motion_qc"))
+        self.assertNotIn("saved request", str(listed))
+        self.assertNotIn("private_prompt", str(listed))
+        self.assertNotIn("private upstream detail", str(listed))
+
+        def reject(*args, **kwargs):
+            raise PipelineError(
+                "POST /motion_qc rejected (HTTP 400): private upstream detail")
+        self.fake.motion_qc = reject
+        rejected = asyncio.run(server.media_motion_qc.fn(
+            source=JOB_PREFIX + "clip/final.mp4", direction="right"))
+        self.assertEqual(rejected["code"], "motion_qc_error")
+        self.assertNotIn("private upstream detail", str(rejected))
+
+        def queue_full(*args, **kwargs):
+            raise PipelineError(
+                "POST /motion_qc rejected (HTTP 503): private upstream detail")
+        self.fake.motion_qc = queue_full
+        queued = asyncio.run(server.media_motion_qc.fn(
+            source=JOB_PREFIX + "clip/final.mp4", direction="right"))
+        self.assertIn("queue full", queued["error"])
+        self.assertNotIn("private upstream detail", str(queued))
+
+    def test_motion_validation_and_source_confinement(self):
+        tool = server.mcp.tools.get("media_motion_qc")
+        self.assertIsNotNone(tool)
+        self.assertIn("media_job_result", tool.description)
+        outside = Path(_TEST_ROOT) / "outside.mp4"
+        outside.write_bytes(b"video")
+        cases = [
+            {"source": JOB_PREFIX + "clip/final.mp4", "direction": "diagonal"},
+            {"source": JOB_PREFIX + "clip/final.mp4", "direction": "right",
+             "max_frames": True},
+            {"source": JOB_PREFIX + "clip/final.mp4", "direction": "right",
+             "threshold": "18"},
+            {"source": JOB_PREFIX + "clip/final.mp4", "direction": "right",
+             "track_region": [0.8, 0, 0.3, 0.1]},
+            {"source": None, "direction": "right"},
+            {"source": JOB_PREFIX + "clip/final.mp4", "direction": "right",
+             "client": "bad\\nlog"},
+        ]
+        for kwargs in cases:
+            with self.subTest(kwargs=kwargs):
+                result = asyncio.run(server.media_motion_qc.fn(**kwargs))
+                self.assertEqual(result["code"], "motion_qc_validation_error")
+                self.assertNotIn("private", str(result))
+        for source in (str(outside), "/etc/passwd",
+                       JOB_PREFIX + "../outside.mp4",
+                       JOB_PREFIX + "clip/%2e%2e/outside.mp4",
+                       "media_jobs/../outside.mp4"):
+            with self.subTest(source=source):
+                result = asyncio.run(server.media_motion_qc.fn(
+                    source=source, direction="right"))
+                self.assertEqual(result["code"], "motion_qc_validation_error")
+        self.assertEqual(self.fake.motion_calls, [])
 
     def test_failed_poll_and_ledger_do_not_relay_upstream_state(self):
         self.fake.jobs = {
@@ -307,12 +552,38 @@ class ContinuityTests(unittest.TestCase):
         output["visual_review"] = {"private": "not a review state"}
         output["qc"]["windows"][0]["image"] = "media_jobs/../private.png"
         output["qc"]["technical"]["status"] = {"private": "status"}
+        output["qc"]["motion"].update({
+            "report": "/etc/passwd", "motion_status": "approved",
+            "direction_score": float("nan"),
+        })
         result = server._continuity_result(output)
         serialized = str(result)
         self.assertNotIn("path", result)
         self.assertNotIn("/etc/passwd", serialized)
         self.assertNotIn("private.png", serialized)
+        output["qc"]["motion"]["report"] = (
+            "media_jobs/parent-1/%2e%2e/private.json")
+        encoded = server._continuity_result(output)
+        self.assertNotIn("%2e%2e", str(encoded))
+        self.assertNotIn("private.json", str(encoded["qc"]["motion"]))
+        output["qc"]["motion"].update({
+            "report": JOB_PREFIX + "parent-1/continuity_manifest.json",
+            "motion_status": "passed",
+        })
+        manifest_report = server._continuity_result(output)["qc"]["motion"]
+        self.assertNotIn("continuity_manifest", str(manifest_report))
+        self.assertNotIn("motion_status", manifest_report)
+        self.assertIn("error", manifest_report)
+        invalid_result = server._motion_qc_result(None)
+        self.assertEqual(invalid_result["visual_review"], "pending_visual_review")
+        self.assertNotIn("motion_status", invalid_result)
         self.assertNotIn("not a review state", serialized)
+        self.assertNotIn("private_prompt", serialized)
+        self.assertNotIn("samples", result["qc"]["motion"])
+        self.assertNotIn("motion_status", result["qc"]["motion"])
+        self.assertNotIn("direction_score", result["qc"]["motion"])
+        self.assertEqual(result["qc"]["motion"]["visual_review"],
+                         "pending_visual_review")
         self.assertEqual(result["visual_review"], "pending_visual_review")
         self.assertNotIn("status", result["qc"]["technical"])
         output["visual_review"] = "approved"
