@@ -73,9 +73,11 @@ seams, and action readability still require visual review.
 6. **Evaluate drafts before expensive heroes.** Vision-check keyframes before
    I2V and inspect action frames after each draft. Technical probes and motion
    metrics are diagnostic only.
-7. **Bound revisions and escalate.** Re-seed at most three times for a named
-   defect, then flag the shot to the owner. A simpler action, a different model,
-   or a new motion strategy is a scope decision, not an automatic retry.
+7. **Bound revisions and flow through with notes.** Re-seed at most three
+   times for a named motion defect. If the issues remain, record them and let
+   the result flow through for owner review with an explicit accepted-with-note
+   record; do not silently mark it passed or automatically publish it. A
+   further attempt, new strategy, or publication is an owner decision.
 8. **Use the vision path correctly.** Use `mcp_vision` for video or more than
    five images; direct chat attachments are limited to batches of five with no
    accumulation across turns. Preserve owner-approval gates for renders and
@@ -94,8 +96,8 @@ not as a successful creative render or visual approval.
 
 - `mcp/servers/media/README.md` documents the live `media_motion_qc` wrapper,
   continuity `qc.motion` allowlisting, source confinement, and recovery.
-- The protected `fast-video-continuity` and `media-film` skill/reference text is
-  still governed by open proposal `tier2-thor-motion-qc-skill-handoff`; this
-  document does not apply those protected edits or transition the proposal.
+- The `fast-video-continuity` and `media-film` skill/reference text was applied
+  under Chuck's explicit deterministic-test exception for the closed Thor
+  motion-QC handoff proposal; see the archived proposal for the review record.
 - Further paper-airplane renders, monk action renders, and publication require
   fresh owner approval and a suitable motion strategy.

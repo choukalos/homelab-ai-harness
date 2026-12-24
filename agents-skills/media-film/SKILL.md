@@ -88,12 +88,22 @@ submit, the retry wrapper wraps every call, chunks are still timeboxed.
   the full `takes.json` via `media_project_asset(slug, "takes.json",
   <local file>)` after each registration (the store's own `/shots`
   project/shot_id auto-registration is not exposed through the MCP tool).
-- **F6 — QC retry budget.** Vision-check keyframes **pre-I2V** (cheap —
-  ~1 min regen vs ~11 min I2V) and **2–3 frames per clip post-I2V** via
-  `media_qc_montage` (one labeled hstack PNG → one vision call). Spatial/
-  anatomy fail (character flipped sides, missing weapon, extra limbs, zero
-  motion) → **re-seed ≤3×, then flag the shot to the user** (a fourth
-  attempt is a scope decision for the owner).
+- **F6 — Motion QC and retry budget.** Vision-check keyframes **pre-I2V**
+  (cheap — ~1 min regen vs ~11 min I2V) and **2–3 frames per clip post-I2V**
+  via `media_qc_montage` (one labeled hstack PNG → one vision call). Check
+  motion at three levels: individual clips with `media_motion_qc`, continuity
+  windows/final assembly with the shared motion profile and final `qc.motion`,
+  and non-continuity assembled cuts with `media_motion_qc`. Technical or
+  motion QC never approves identity, direction, object pop, seams, or action
+  readability. Use `mcp_vision` for video or more than five images; direct
+  chat attachments are limited to batches of five with no accumulation across
+  turns. Spatial/anatomy/motion fail (character flipped sides, missing weapon,
+  extra limbs, zero motion, unclear strike, blur/ghosting) → **re-seed ≤3×**.
+  If named motion issues remain after three attempts, record them and let the
+  result flow through for owner review with an explicit accepted-with-note
+  record; a fourth attempt, new strategy, or publication is an owner decision.
+  The 2026-12-24 work did not achieve the desired visual outcome, but improved
+  the QC tooling and continuity workflow over the prior state.
 - **F7 — Editorial finish.** Trim **~8–12 dead frames head/tail** via
   assemble `in`/`out` (the diffusion models take ~0.5 s to settle and
   degrade in the last second — the raw head/tail is the "AI ramp-up");
@@ -138,10 +148,11 @@ submit, the retry wrapper wraps every call, chunks are still timeboxed.
     (it is not the deliverable); `480p`/`720p` follow the usual 1080p rule
     (`upscale_each` SeedVR2 or per-shot
     `media_upscale_video(pipeline="b")`).
-  - **QC/re-seed budget:** `draft` = tighter budget — re-seed ≤1–2×, then
-    `ACCEPTED-WITH-NOTE` sooner (the draft exists to check pacing and
-    continuity, not to be the final image); `480p`/`720p` keep the F6/C6
-    budgets (re-seed ≤3×, then flag to the user).
+  - **QC/re-seed budget:** `draft` uses a tighter exploratory budget — re-seed
+    ≤1–2×, then `ACCEPTED-WITH-NOTE` (the draft checks pacing and continuity,
+    not final image quality); `480p`/`720p` named motion defects use ≤3×, then
+    flow through with the issues recorded for owner review, not automatic
+    publication.
   - **Trade-offs:** `ltxv2b` has **no FLF2V** (end-frame pose control is
     wan14b-only — e.g. a jump arc that must land on a pose), weaker
     cross-shot identity consistency, and softer motion; `480p` production +
@@ -475,8 +486,10 @@ timed **audio-first** (F4 — TTS before video, `duration_frames` from the
 measured line) and their `motion_prompt`s keep **mouths closed** (F8) — the
 lip-sync pass comes in P4.
 
-**C6 — bounded fix-forward:** I2V clip = 2 attempts, then accept the best
-clip (record why in `qc`).
+**C6 — bounded fix-forward:** I2V clip = 2 attempts for general defects;
+named motion defects = 3 attempts, then record unresolved issues and let the
+result flow through with an accepted-with-note owner review. Never silently
+mark motion as passed.
 
 ### Fast continuity windows — `media_continuity`
 
@@ -688,8 +701,10 @@ the 3 action frames in **one call** (one verdict per clip) instead of three
 separate calls.
 
 **C6 — bounded fix-forward budgets:** kf = 3 (then accept-with-note or
-`shots.json` fallback), I2V clip = 2 (then accept best), audio = 2. Budgets
-are hard stops — a fourth attempt is a scope decision for the owner.
+`shots.json` fallback), I2V general defects = 2, named motion defects = 3,
+audio = 2. After the motion budget, record unresolved issues and let the
+result flow through for owner review; a fourth attempt, new strategy, or
+publication is a scope/owner decision.
 
 **GPU-host image** (keyframe): `media_pull(path)` → signed URL →
 `mcp_vision_vision_analyze_image(source=<url>, focus="commercial",

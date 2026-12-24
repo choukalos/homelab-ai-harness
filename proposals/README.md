@@ -117,14 +117,14 @@ the gateway extraction callback.
 ## Current state (2026-12-24)
 
 - Closed [`tier1-litellm-matrix-main-alias`](archive/2026-12-21-tier1-litellm-matrix-main-alias.md): accepted and marked **applied** at Chuck's direction. Live verification on 2026-12-24: `matrix-main` completion HTTP 200; `/v1/models` contains exactly six models including `matrix-main`/`matrix-main-fast`; `matrix-coder` and `matrix-coder-fast` are hidden and direct completions return HTTP 403 `Model is blocked`. Host/container config MD5 matches and `litellm-proxy` is healthy.
-- Rewrote open [`tier2-thor-motion-qc-skill-handoff`](2026-12-24-tier2-thor-motion-qc-skill-handoff.md)
-  to consolidate the live Thor motion-QC wrapper, the Matrix
-  writable-frame-directory fix on `main` (deployed and live-verified), the
-  failed paper-airplane v1/v2 and monk punch visual QC, and the
-  remaining human/render/publication gates. The work did not achieve the
-  desired visual outcome, but improved the QC tooling and continuity workflow;
-  no lifecycle transition or protected skill/reference edit was performed.
-- Applied [`tier2-dreamer-dedupe-detection-chuck-20261224`](archive/2026-12-24-tier2-dreamer-dedupe-detection-chuck-20261224.md): dreamer duplicate implications are now limited to reflection-eligible provenance, and cross-day open-proposal dedupe reads DB rows plus markdown files without transitioning either. Code commit `c4d5032` was deployed with the skill-only rebuild; `/health`, source hashes, and the deployed dreamer/provenance/cross-day checks passed. The live golden f04/f06 wording variability is recorded in the proposal as inconclusive. The same-evidence 2026-12-22 and 2026-12-23 rows were dismissed as stale duplicates and archived in this closeout; the Thor motion-QC handoff was not changed.
+- Applied and archived [`tier2-thor-motion-qc-skill-handoff`](archive/2026-12-24-tier2-thor-motion-qc-skill-handoff.md):
+  Chuck explicitly approved the existing deterministic tests as the evaluation
+  exception. The protected `fast-video-continuity` and `media-film` skill/reference
+  text was applied. Motion work did not achieve the desired visual outcome but
+  improved QC tooling and continuity workflow. Known motion defects get at most
+  three bounded attempts; unresolved issues are recorded and the result flows
+  through for owner review, not a silent pass or automatic publication.
+- Applied [`tier2-dreamer-dedupe-detection-chuck-20261224`](archive/2026-12-24-tier2-dreamer-dedupe-detection-chuck-20261224.md): dreamer duplicate implications are now limited to reflection-eligible provenance, and cross-day open-proposal dedupe reads DB rows plus markdown files without transitioning either. Code commit `c4d5032` was deployed with the skill-only rebuild; `/health`, source hashes, and the deployed dreamer/provenance/cross-day checks passed. The live golden f04/f06 wording variability is recorded in the proposal as inconclusive. The same-evidence 2026-12-22 and 2026-12-23 rows were dismissed as stale duplicates and archived in this closeout; the Thor motion-QC handoff was closed separately in this closeout.
 
 ## Previous current state (2026-12-23)
 
