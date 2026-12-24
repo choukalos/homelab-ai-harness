@@ -1,65 +1,101 @@
-# Motion improvement — working draft
+# Motion continuity — evidence and operational guidance
 
-**Status:** draft, 2026-12-24. Paper-airplane v1/v2 findings and the blocked
-monk punch-shot run are included; a completed monk sequence and final
-recommendations remain pending.
+**Status:** current operational review, 2026-12-24. This records QA evidence,
+not approval of any rendered artifact. Paper-airplane v1/v2 and the blocked
+monk action run are included; a completed monk sequence and final visual
+approval remain pending.
+
+## Three motion-QC levels
+
+1. **Existing clip or assembled MP4:** use `media_motion_qc` for a bounded
+   motion diagnostic. Without `track_region`, frame difference is only a
+   scene-motion proxy; template tracking requires a normalized region.
+2. **Continuity windows/shots:** use one shared `manifest.motion` profile for
+   the ordered windows. Matrix applies it to every window prompt. The final
+   `qc.motion` report describes the assembled cut, not each window; analyze an
+   existing window MP4 separately when a per-window diagnostic is needed.
+3. **Non-continuity assembled cuts:** use `media_motion_qc` directly, or attach
+   continuity QC through `media_continuity(..., run_qc=true)` when appropriate.
+
+`overlap_frames` is frame duplication, not a motion setting. Native motion-test
+manifests use `overlap_frames: 0`; the generic value `1` is not a motion
+default. Matrix native motion defaults are Wan/Wan-fast 81 frames at 16 fps and
+832×480, and LTXV 97 frames at 25 fps and 768×512.
 
 ## Observed evidence
 
 - Paper-airplane v1 used six 81-frame windows. Rendering and assembly completed,
-  but the follow-up motion-QC children failed because their nested frame
-  directory was not writable by ComfyUI's ffmpeg user. The Matrix permission
-  fix was subsequently deployed and verified by a completed standalone QC job.
+  but follow-up motion-QC children failed because ComfyUI's ffmpeg user could
+  not write the nested frame directory. The Matrix permissions fix was deployed
+  and verified by standalone QC job `ab27ba5a42c4`; that job completed but the
+  v1 motion diagnostic still failed (`direction_score=0.0068`,
+  `reverse_fraction=0.4787`).
 - V1 visual review found abrupt framing/background changes, airplane size and
-  silhouette changes, possible object pop, and no confirmed continuous camera
-  move.
+  silhouette changes, possible object pop, and cuts rather than one continuous
+  camera move.
 - Paper-airplane v2 used four 121-frame windows, a new seed, the same approved
   keyframe, and stronger fixed-camera/background/identity constraints. It
   completed all windows and assembly; technical QC and full decode passed.
 - V2 improved the fixed background and motion metrics, but still failed:
-  direction score `0.1749` versus v1 `0.0068`; reverse fraction `0.3846`
+  `direction_score=0.1749` versus v1 `0.0068`, and `reverse_fraction=0.3846`
   versus v1 `0.4787`. Visual review still found replacement-like position,
-  scale, and silhouette jumps. Technical or motion QC never equals visual
-  approval.
+  scale, and silhouette jumps.
+- The monk look-dev assets and revised dodge endpoint passed their individual
+  checks, and the corrected end-pose animatic showed punch, dodge, and kick in
+  order. The punch action clip then failed visual motion QC three times:
+  open hands/unclear action, no completed strike, and heavy motion
+  blur/ghosting with an ambiguous hand shape. Shots 2 and 3 were not submitted;
+  no final monk video was produced.
 
-## Recommendations
+A valid MP4, successful decode, technical QC pass, or `motion_status=passed`
+is not visual approval. Identity, direction, body proportions, object pop,
+seams, and action readability still require visual review.
+
+## Operational recommendations
 
 1. **Do not rely on longer windows alone.** V2 reduced seams and improved some
-   measurements, but did not solve subject continuity. Changing window length
-   or seed is not a substitute for explicit motion control.
-2. **Use explicit start/end pose anchors for action.** FLF2V can constrain the
-   beginning and ending poses; a static keyframe alone is expected to produce
-   ambient motion rather than a credible dodge, punch, or kick.
-3. **Use short action micro-shots and coverage.** For combat, use 49-frame
-   action-impact shots covering one continuous action, with frame chaining
-   between shots. The cuts should cover motion rather than be asked to imply
-   it.
+   measurements, but did not solve subject continuity. Window length and seed
+   changes are not substitutes for explicit motion control.
+2. **Use explicit action anchors, but test the rendered action.** FLF2V can
+   constrain start/end poses; a static keyframe or readable animatic does not
+   prove a credible punch, dodge, or kick. Inspect start/middle/end frames and
+   action clarity before chaining or hero production.
+3. **Use short action micro-shots and frame chaining only after each clip
+   passes.** For combat, cover one continuous action with coverage rather than
+   asking a model to imply it. Do not chain a failed clip into later shots.
 4. **Lock identity and geography.** Reuse approved character sheets and
-   environment plates, maintain a continuity ledger, and inject the same
-   screen-direction lock and fixed-camera constraints into every asset.
-5. **Evaluate drafts before expensive heroes.** Vision-check keyframes before
-   I2V and inspect start/middle/end frames plus seams after each draft. Check
-   identity, body proportions, direction, object pop, cuts, and action
-   readability. Technical probes and motion metrics are diagnostic only.
-6. **Bound revisions.** Re-seed at most three times for a named defect, then
-   flag the shot to the owner. A further attempt or a new motion strategy is a
-   scope decision, not an automatic retry loop.
+   environment plates, maintain a continuity ledger, and keep screen direction
+   and camera constraints consistent across assets.
+5. **Follow the pipeline prompt contract.** Use the documented visual-style +
+   gentle-motion contract and approved anchors; do not respond to action QC
+   failure by repeatedly adding fast-motion prompt words. The monk punch run
+   produced blur/ghosting and ambiguous hands under that approach.
+6. **Evaluate drafts before expensive heroes.** Vision-check keyframes before
+   I2V and inspect action frames after each draft. Technical probes and motion
+   metrics are diagnostic only.
+7. **Bound revisions and escalate.** Re-seed at most three times for a named
+   defect, then flag the shot to the owner. A simpler action, a different model,
+   or a new motion strategy is a scope decision, not an automatic retry.
+8. **Use the vision path correctly.** Use `mcp_vision` for video or more than
+   five images; direct chat attachments are limited to batches of five with no
+   accumulation across turns. Preserve owner-approval gates for renders and
+   publication.
 
-## Monk action run — blocked at the punch shot
+## Overall assessment
 
-The approved plan is three 49-frame wide action shots: punch commitment,
-dodge/pivot, and counter-kick, with FLF2V endpoints and frame chaining. The
-revised dodge keyframe passed after keeping the monk's eyes on the opponent,
-and the corrected end-pose animatic showed all three beats in order.
+The motion-consistency work did **not** produce the desired final visual
+outcome. It did improve the starting point: live motion-QC tooling, the
+Matrix permissions fix, reusable continuity manifests, explicit motion
+profiles, and better diagnostics are now available, and v2 improved background
+consistency and some measurements. Treat this as tooling and process progress,
+not as a successful creative render or visual approval.
 
-Three punch-clip revisions failed visual motion QC: open hands and unclear
-action, no completed strike, then heavy motion blur/ghosting with an ambiguous
-hand shape. Shots 2 and 3 were not submitted, and no final monk video was
-produced. The owner is considering a simpler action or a different motion
-strategy; no further automatic retry is implied.
+## Tooling and documentation
 
-Preliminary lesson: approved FLF2V endpoints and a readable animatic are not
-sufficient evidence of action motion. Strike clarity, hand shape, blur, and
-body drift must be evaluated in the rendered clip before chaining or hero
-production. Final monk recommendations will be added after the run is
-completed.
+- `mcp/servers/media/README.md` documents the live `media_motion_qc` wrapper,
+  continuity `qc.motion` allowlisting, source confinement, and recovery.
+- The protected `fast-video-continuity` and `media-film` skill/reference text is
+  still governed by open proposal `tier2-thor-motion-qc-skill-handoff`; this
+  document does not apply those protected edits or transition the proposal.
+- Further paper-airplane renders, monk action renders, and publication require
+  fresh owner approval and a suitable motion strategy.

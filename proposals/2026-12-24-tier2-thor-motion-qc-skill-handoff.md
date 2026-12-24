@@ -17,10 +17,10 @@ state and separates completed work from the remaining approval gates.
 | Surface | Current state | Next gate |
 | --- | --- | --- |
 | Thor `MediaPipelineClient.motion_qc`, `media_motion_qc`, source confinement, validation, safe errors, job-ID polling, and allowlisted `qc.motion` | Implemented, tested, committed as homelab `258666e`, deployed, and present in the live gateway alongside `media_continuity` | No further Thor wrapper deployment is pending |
-| Matrix native motion profiles and deterministic `/motion_qc` | Implemented and deployed in the earlier Matrix mainline (`dc28c0e`, `0594096`) | The nested-frame-directory permissions fix is included on Matrix `main` (`c06e973`, with follow-up docs `e79dd34`) but is **not deployed** |
+| Matrix native motion profiles and deterministic `/motion_qc` | Implemented and deployed in the earlier Matrix mainline (`dc28c0e`, `0594096`) | The nested-frame-directory permissions fix is included on Matrix `main` (`c06e973`, with follow-up docs `e79dd34`), deployed, and live-verified by standalone QC job `ab27ba5a42c4`; no further Matrix deployment is pending |
 | Protected Thor skill/reference text | Still unchanged; this proposal is the review record | Chuck or another human must review and apply the three targets through the proposal lifecycle |
-| Paper-airplane QA artifact | Keyframe, six windows, and assembly completed. Assembly `6cf95eb9a605` produced `media_jobs/6cf95eb9a605/final.mp4` (30.062 s, 481 frames, 832×480, 16 fps); full decode passed | Visual QC failed; publication remains blocked pending owner approval |
-| Parent continuity `01aa331516ff` | Terminal `error` because follow-up motion-QC children failed after rendering and assembly succeeded | After the Matrix fix is deployed, resume can reuse the completed windows/assembly and rerun QC; it must not be treated as a render failure |
+| Paper-airplane QA artifact | V1 keyframe, six windows, and assembly completed. Assembly `6cf95eb9a605` produced `media_jobs/6cf95eb9a605/final.mp4` (30.062 s, 481 frames, 832×480, 16 fps); full decode passed. V2 (`87440f524edd`, assembly `7a9c1cbaff80`) also completed technically with 481 frames / 30.0625 s | Both v1 and v2 failed visual QC; publication remains blocked pending owner approval and a new motion strategy |
+| Parent continuity `01aa331516ff` | Terminal `error` because follow-up motion-QC children failed after rendering and assembly succeeded | With the Matrix fix deployed, resume can reuse the completed windows/assembly and rerun QC; it must not be treated as a render failure |
 
 The Matrix permission diagnosis is specific: motion QC creates a nested
 `motion_frames` directory as the orchestrator user, while ffmpeg runs as the
@@ -49,6 +49,12 @@ of an existing/within-clip MP4, a shared motion profile across continuity
 windows, and analysis of the final assembled cut. The protected references
 must also preserve the distinction between technical/motion diagnostics and
 owner visual review.
+
+Overall assessment: the motion-consistency work did not achieve the desired
+visual outcome. It did improve the starting point through live QC tooling, the
+Matrix permissions fix, reusable continuity manifests, explicit motion
+profiles, and better diagnostics; that is process progress, not a successful
+creative render or visual approval.
 
 ## Protected changes for human review
 
@@ -85,9 +91,10 @@ them.
 
 ## Prediction (falsifiable — checked next cycle)
 
-After human application of the protected text and separately authorized
-Matrix deployment of `c06e973`, submitting motion QC for the existing assembled
-MP4 should complete and write a confined report without a new render. Resuming
+After human application of the protected text, with the Matrix deployment and
+standalone QC verification already complete, submitting motion QC for the
+existing assembled MP4 should complete and write a confined report without a
+new render. Resuming
 `01aa331516ff` should reuse its six completed windows and assembly, rerun the
 failed QC, and preserve the assembled artifact. Invalid options should still
 return safe validation errors without creating jobs. Visual review must remain
@@ -118,19 +125,21 @@ proposal transition, deployment, render, or publication is authorized here.
   subtests passed**; focused motion/continuity/audiobook run **56/56**;
   `py_compile` and `git diff --check` passed. The regression assertion checks
   that the nested frame directory is writable by the ComfyUI user.
-- **End-to-end evidence:** the paper-airplane render and assembly technically
-  succeeded, but visual QC failed and the motion-QC children errored. This is
-  a failed QC round, not a passing E2E result.
+- **End-to-end evidence:** paper-airplane v1/v2 rendering and assembly
+  technically succeeded, but both failed visual QC; v1's follow-up motion-QC
+  children also errored before the Matrix permissions fix. The monk punch
+  action failed visual motion QC after three bounded revisions, and shots 2/3
+  were not submitted. These are failed QC rounds, not passing E2E results.
 - **Golden limitation:** no frozen fixture directly covers this motion
   capability, and no fixed-model before/after golden comparison has passed.
   Per `docs/harness/EVAL_PROTOCOL.md`, fixed-model evidence or an explicitly
   approved deterministic-test exception remains required before lifecycle
   acceptance.
 - **Remaining acceptance gates:** human application of all three protected
-  targets; authorized Matrix deployment and live QC verification; technical
-  plus `mcp_vision` visual review of the recovered/new artifact; fresh owner
-  approval before another render or any publication. A fight/action sequence
-  needs a separate explicit scope decision.
+  targets; technical plus `mcp_vision` visual review of the recovered/new
+  artifact; fresh owner approval before another render or any publication.
+  Matrix deployment and standalone live QC verification are complete. A
+  fight/action sequence needs a separate explicit scope decision.
 
 ## Files touched
 

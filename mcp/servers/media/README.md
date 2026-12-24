@@ -112,6 +112,13 @@ GPU rerenders. The separately approved targeted `mcp_media` rebuild/recreate
 and read-only live validation completed on 2026-12-24; no Matrix, LiteLLM,
 Caddy, ComfyUI, or whole-stack restart was performed.
 
+Visual QA evidence and the current action-motion guidance are in
+`docs/operations/motion_improvement.md`. Paper-airplane v1/v2 passed technical
+checks but failed visual review, and the monk punch action failed after three
+bounded revisions. Use `mcp_vision` for video or more than five images; direct
+chat attachments are limited to batches of five with no accumulation across
+turns. Technical or motion QC never replaces owner visual approval.
+
 **Job recovery + client tags (2026-11-04, thor handoff T1–T4):**
 
 - **`media_list_jobs`** (new) — lists jobs from the pipeline's **durable
