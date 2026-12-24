@@ -130,6 +130,9 @@ class _Handler(BaseHTTPRequestHandler):
         if self.path == "/jobs/parent-1":
             return self._json({"job_id": "parent-1", "flow": "continuity",
                                "status": "done", "output": OUTPUT})
+        if self.path == "/jobs/killed-1":
+            return self._json({"job_id": "killed-1", "flow": "continuity",
+                               "status": "killed", "error": "cancelled"})
         self._json({"error": "not found"}, 404)
 
 
@@ -195,6 +198,8 @@ class ContinuityTests(unittest.TestCase):
             self.assertEqual(done["video"], OUTPUT["video"])
             self.assertEqual(_Handler.payloads[-1]["resume_job_id"], "parent-1")
             self.assertNotIn("manifest", _Handler.payloads[-1])
+            killed = client.poll_job("killed-1", wait_seconds=1)
+            self.assertEqual(killed["status"], "killed")
             with self.assertRaises(PipelineError):
                 client.continuity()
             with self.assertRaises(PipelineError):
@@ -204,6 +209,16 @@ class ContinuityTests(unittest.TestCase):
         finally:
             httpd.shutdown()
             httpd.server_close()
+
+    def test_client_rejects_unsafe_tags_and_oversized_payloads(self):
+        client = MediaPipelineClient("http://127.0.0.1:9", poll=0)
+        with self.assertRaises(PipelineError):
+            client.continuity({"schema_version": 1}, client="bad\\nlog")
+        with self.assertRaises(PipelineError):
+            client.continuity({"schema_version": 1, "prompt": "x" * (8 * 1024 * 1024)},
+                              non_blocking=True)
+        with self.assertRaises(PipelineError):
+            client.continuity(resume_job_id="")
 
     def test_wrapper_stages_keyframe_and_preserves_caller_manifest(self):
         source = Path(server.MEDIA_STAGING_DIR) / "start.png"
@@ -274,6 +289,17 @@ class ContinuityTests(unittest.TestCase):
         self.assertNotIn("/private/manifest.json", serialized)
         self.assertNotIn("source_video", serialized)
         self.assertNotIn("previous_last_frame", serialized)
+
+    def test_killed_continuity_poll_is_terminal_and_redacted(self):
+        self.fake.jobs = {
+            "killed-1": {
+                "job_id": "killed-1", "flow": "continuity", "status": "killed",
+                "client": "qa/continuity", "error": "private upstream detail",
+            },
+        }
+        result = asyncio.run(server.media_job_result.fn("killed-1", wait_seconds=1))
+        self.assertEqual(result["status"], "killed")
+        self.assertNotIn("private upstream detail", str(result))
 
     def test_invalid_artifact_and_enum_values_are_suppressed(self):
         output = json.loads(json.dumps(OUTPUT))

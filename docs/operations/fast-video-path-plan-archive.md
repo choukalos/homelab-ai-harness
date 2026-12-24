@@ -1,7 +1,15 @@
-# Todo — Media fast video path: matrix delta sync → tooling/docs update → spaceship-battle proof point
+# Media fast video path plan — retired archive
+
+> **RETIRED 2026-12-23.** Phase 1's Matrix delta, MCP tooling, and documentation
+> were delivered in `909cbe8`; the durable record is `mcp/servers/media/README.md`
+> (History) plus homelab `docs/matrix_media_pipeline_api.md` and
+> `media-pipeline/CHANGELOG.md`. The Phase 2 proof-point specification below is
+> historical and was superseded by the later continuity work. This archive does
+> not authorize another render, deployment, or public publish. The original
+> checklist is preserved below for provenance.
 
 - date: 2026-12-13
-- status: **P1 IN PROGRESS** (matrix repo scanned, delta identified; tooling/docs update being implemented); P2 not started
+- status: **ARCHIVED 2026-12-23** (Phase 1 completed; Phase 2 historical)
 
 ## Context
 

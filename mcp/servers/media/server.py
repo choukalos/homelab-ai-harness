@@ -369,7 +369,7 @@ _HOST_PATH_NOTE = (
 
 _NON_BLOCKING_NOTE = (
     "Job submitted — it runs on the GPU host (serial queue). Poll "
-    "media_job_result(job_id, wait_seconds=20) until status is done/error; "
+    "media_job_result(job_id, wait_seconds=20) until status is done/error/timeout/killed; "
     "each poll blocks up to wait_seconds (max 25s) and returns the final "
     "result when the job finishes (same shape as the blocking tool)."
 )
@@ -701,7 +701,7 @@ def _job_logger(kind: str, client_tag: Optional[str]):
     """T1 (2026-11-04): one container-log line per submit and per final
     result, so `docker logs mcp_media` is a job-id recovery path.
     Hook signature (see MediaPipelineClient.on_job): (job_id, status,
-    output) with status in {submitted, done, error, timeout}."""
+    output) with status in {submitted, done, error, timeout, killed}."""
     def _log(job_id: str, status: str, output: Optional[dict]) -> None:
         if status == "submitted":
             logger.info("SUBMIT kind=%s tag=%s job_id=%s",
@@ -1168,7 +1168,7 @@ async def media_continuity(
 ) -> dict:
     """Submit/resume a continuity manifest; default to submit-and-poll."""
     has_manifest = manifest is not None
-    has_resume = bool(resume_job_id)
+    has_resume = resume_job_id is not None
     if has_manifest == has_resume:
         return {"error": "provide exactly one of manifest or resume_job_id"}
     if has_manifest and not isinstance(manifest, dict):
@@ -1181,6 +1181,10 @@ async def media_continuity(
         return {"error": "retries must be an integer in 0..4"}
     if not isinstance(run_qc, bool):
         return {"error": "run_qc must be boolean"}
+    if client is not None and (
+            not isinstance(client, str)
+            or (client and not re.fullmatch(r"[A-Za-z0-9_./-]{1,128}", client))):
+        return {"error": "client must contain only letters, digits, _, ., /, or - (max 128)"}
     if has_manifest:
         polish = manifest.get("polish")
         if isinstance(polish, dict) and polish.get("enabled") is True:
@@ -1777,7 +1781,7 @@ async def media_job_result(job_id: str, wait_seconds: float = 20.0,
             # saved manifest/state and is intentionally not exposed.
             out["progress"] = job["progress"]
         return out
-    if r["status"] in ("error", "timeout"):
+    if r["status"] in ("error", "timeout", "killed"):
         logger.info("DONE job_id=%s status=%s path=-", job_id, r["status"])
         if job.get("flow") == "continuity":
             return {"job_id": job_id, "flow": "continuity",

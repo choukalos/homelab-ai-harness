@@ -336,6 +336,14 @@ Verified end-to-end 2026-09-09: pipeline job payloads on Matrix now show
 
 ## History
 
+2026-12-23: **Resumable continuity MCP** — `media_continuity` wraps Matrix's
+parent job with staging-local keyframe upload, exact-tag recovery, and an
+allowlisted final-artifact/QC response. The targeted `mcp_media` deployment,
+host/container hash check, live gateway discovery, and side-effect-free
+validation passed. Recovery and error responses suppress saved manifests,
+source videos, private paths, and raw upstream errors. Technical QC is not
+visual approval; the synthetic QA render's visual review remains not approved.
+
 2026-12-13: **Fast video path surface — `wan14b_fast` + `media_polish`**
 (matrix delta sync; matrix side shipped 2026-12-13 as workstation commit
 `8e02ec8` — strictly additive, base models/flows unchanged; thor mcp_media

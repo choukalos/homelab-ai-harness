@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import mimetypes
 import os
+import re
 import time
 import urllib.error
 import urllib.parse
@@ -29,7 +30,7 @@ from typing import Callable
 
 # Hook signature for the job-logging callback (2026-11-04, thor handoff T1):
 # on_job(job_id, status, output) with status in
-# {"submitted", "done", "error", "timeout"}; output = the job's output dict
+# {"submitted", "done", "error", "timeout", "killed"}; output = the job's output dict
 # (done) or None. Lets the MCP server log SUBMIT/DONE lines with the exact
 # tool name + client tag, so `docker logs` is a job-id recovery path.
 OnJob = Callable[[str, str, dict | None], None]
@@ -268,7 +269,7 @@ class MediaPipelineClient:
             with urllib.request.urlopen(f"{self.base}/jobs/{jid}", timeout=30) as r:
                 j = json.loads(r.read())
             st = j.get("status")
-            if st in ("done", "error", "timeout"):
+            if st in ("done", "error", "timeout", "killed"):
                 if on_job:
                     on_job(jid, st, j.get("output") if st == "done" else None)
                 if st == "done":
@@ -300,7 +301,7 @@ class MediaPipelineClient:
     def poll_job(self, job_id: str, wait_seconds: float = 20.0) -> dict:
         """Long-poll a job for up to `wait_seconds` (non-raising while the
         job is merely still running). Returns:
-          {"status": "done"|"error"|"timeout", "job": <job dict>}
+          {"status": "done"|"error"|"timeout"|"killed", "job": <job dict>}
           {"status": "running", "job": <job dict>, "waited_s": <float>}
         Raises PipelineError only for unknown/evicted jobs (404)."""
         t0 = time.time()
@@ -308,7 +309,7 @@ class MediaPipelineClient:
         while True:
             j = self.job_status(job_id)
             st = j.get("status")
-            if st in ("done", "error", "timeout"):
+            if st in ("done", "error", "timeout", "killed"):
                 return {"status": st, "job": j}
             if time.time() >= deadline:
                 return {"status": "running", "job": j,
@@ -366,7 +367,7 @@ class MediaPipelineClient:
 
         Finished jobs come from the pipeline's jobs.jsonl ledger (they
         SURVIVE pipeline restarts); live in-flight jobs are included.
-        Filters: status (comma-separated: queued,running,done,error,timeout
+        Filters: status (comma-separated: queued,running,done,error,timeout,killed
         or 'all'), client, user, flow, since (ISO-8601), limit (1..200,
         default 50). Use it to RECOVER lost job_ids (match by client tag
         and/or time).
@@ -612,29 +613,46 @@ class MediaPipelineClient:
                    non_blocking: bool = False, timeout: float = 7200) -> dict:
         """Submit or resume a resumable multi-window continuity manifest.
 
-        A new submission always starts fresh.  After a lost/timeout submit,
+        A new submission always starts fresh. After a lost/timeout submit,
         recover the parent id with list_jobs() and pass it as resume_job_id;
-        do not blindly submit the manifest again.  Blocking results retain the
-        Matrix output (including QC artifact references) and the parent job id.
+        do not blindly submit the manifest again. The MCP wrapper allowlists
+        artifacts from the internal Matrix output before returning it.
         """
         has_manifest = manifest is not None
-        has_resume = bool(resume_job_id)
+        has_resume = resume_job_id is not None
         if has_manifest == has_resume:
             raise PipelineError("provide exactly one of manifest or resume_job_id")
         if has_manifest and not isinstance(manifest, dict):
             raise PipelineError("continuity manifest must be an object")
-        if has_resume and not isinstance(resume_job_id, str):
+        if has_resume and (not isinstance(resume_job_id, str)
+                           or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", resume_job_id)):
             raise PipelineError("resume_job_id must be a Matrix job id")
         if isinstance(retries, bool) or not isinstance(retries, int) \
                 or not 0 <= retries <= 4:
             raise PipelineError("retries must be an integer in 0..4")
         if not isinstance(run_qc, bool):
             raise PipelineError("run_qc must be boolean")
+        if client is not None and (
+                not isinstance(client, str)
+                or (client and not re.fullmatch(r"[A-Za-z0-9_./-]{1,128}", client))):
+            raise PipelineError(
+                "client must contain only letters, digits, _, ., /, or - (max 128)")
         payload = {"retries": retries, "run_qc": run_qc}
         if has_resume:
             payload["resume_job_id"] = resume_job_id
         else:
             payload["manifest"] = manifest
+        sized = dict(payload)
+        if user:
+            sized["user"] = user
+        if client:
+            sized["client"] = client
+        try:
+            body_size = len(json.dumps(sized).encode("utf-8"))
+        except (TypeError, ValueError) as exc:
+            raise PipelineError("continuity payload is not JSON serializable") from exc
+        if body_size > 8 * 1024 * 1024:
+            raise PipelineError("continuity request exceeds 8 MiB")
         jid = self._post_json("/continuity", payload, user, client, on_job)
         if non_blocking:
             return {"job_id": jid}

@@ -9,8 +9,17 @@ Personal homelab focused on:
 - CI/CD driven self-hosted services
 - Privacy-first architecture
 
-## Current state (2026-12-22)
+## Current state (2026-12-23)
 
+- Documentation cleanup archived the completed fast-video path plan at
+  `docs/operations/fast-video-path-plan-archive.md`; the genuinely active
+  `mcp_admin_todo.md` and `security_todo.md` plans remain open.
+- Media continuity MCP uses the response-safety boundary; the targeted
+  `mcp_media` deployment and live read-only gateway validation passed. The
+  transcribe mock suite passed 57 checks after correcting its stale HTTP-error
+  assertion. Synthetic continuity QA passed technical checks only; visual
+  review remains not approved. The separate `fast-video-continuity` Skill Hub
+  registration remains pending, and no wholesale skill registration was run.
 - Security baseline refreshed as root at `2026-12-22T20:56:26Z`; a read-only
   comparison found no current container, timer, or listener drift.
 - Security monitoring repairs are implemented and locally verified; see the
