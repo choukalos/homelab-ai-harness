@@ -125,10 +125,19 @@ class _FakeProposals:
     records that the pipeline tried to drive the lifecycle (a violation).
     """
 
-    def __init__(self, insert_raises: bool = False):
+    def __init__(self, insert_raises: bool = False, rows=None):
         self.inserts = []   # (slug, title, evidence, target_files, status, created_at)
         self.transitions = []
+        self.list_calls = []
+        self.rows = list(rows or [])
         self._insert_raises = insert_raises
+
+    def list_proposals(self, status=None, limit=50):
+        self.list_calls.append((status, limit))
+        return [
+            row for row in self.rows
+            if status is None or row.get("status") == status
+        ][:limit]
 
     def insert(self, slug, title, evidence, target_files,
                status="open", created_at=None):
@@ -143,8 +152,8 @@ class _FakeProposals:
 
 
 @contextlib.contextmanager
-def _fake_proposals_module(insert_raises: bool = False):
-    fake = _FakeProposals(insert_raises=insert_raises)
+def _fake_proposals_module(insert_raises: bool = False, rows=None):
+    fake = _FakeProposals(insert_raises=insert_raises, rows=rows)
     prev = sys.modules.get("proposals")
     sys.modules["proposals"] = fake
     try:
@@ -293,6 +302,65 @@ def _snapshot(root: Path):
         if p.is_file():
             snap[str(p.relative_to(root))] = (p.read_bytes(), p.stat().st_mtime_ns)
     return snap
+
+
+def test_bridge_cross_day_dedupe():
+    print("bridge: cross-day open-proposal dedupe:")
+    now = datetime(2026, 12, 12, 3, 0, tzinfo=timezone.utc)
+    suggestion = {
+        "key": "valid-one",
+        "rationale": "review this finding",
+        "evidence": ["mem:m1"],
+    }
+    with tempfile.TemporaryDirectory() as td, _fake_proposals_module():
+        base = Path(td) / "proposals"
+        first = proposal_bridge.emit_from_report(
+            dreaming.DreamReport(user_id="chuck", generated_at=now.isoformat()),
+            "chuck", suggestions=[suggestion], proposals_dir=base, now=now,
+        )
+        later = proposal_bridge.emit_from_report(
+            dreaming.DreamReport(user_id="chuck", generated_at=now.isoformat()),
+            "chuck", suggestions=[suggestion], proposals_dir=base,
+            now=now + timedelta(days=1),
+        )
+        check("initial proposal emitted", len(first["new"]) == 1, str(first))
+        check("same evidence on a later day is suppressed",
+              len(later["new"]) == 0 and any(
+                  "evidence already open" in item for item in later["skipped"]
+              ), str(later))
+        different = dict(suggestion, evidence=["mem:m2"])
+        different_result = proposal_bridge.emit_from_report(
+            dreaming.DreamReport(user_id="chuck", generated_at=now.isoformat()),
+            "chuck", suggestions=[different], proposals_dir=base,
+            now=now + timedelta(days=1),
+        )
+        check("different evidence on a later day is still emitted",
+              len(different_result["new"]) == 1, str(different_result))
+
+    rows = [{
+        "slug": "tier2-dreamer-dedupe-detection-chuck-20261222",
+        "title": "dreamer: review write-time dedupe detection gap",
+        "evidence": ["m4", "m5"],
+        "status": "open",
+    }]
+    with tempfile.TemporaryDirectory() as td, _fake_proposals_module(rows=rows) as fake:
+        suggestion = {
+            "key": "dedupe-detection",
+            "title": "dreamer: review write-time dedupe detection gap",
+            "rationale": "review the dedupe policy",
+            "evidence": ["m4", "m5"],
+        }
+        result = proposal_bridge.emit_from_report(
+            dreaming.DreamReport(user_id="chuck", generated_at=now.isoformat()),
+            "chuck", suggestions=[suggestion], proposals_dir=Path(td) / "proposals",
+            now=now + timedelta(days=12),
+        )
+        check("DB open row suppresses same evidence on a later day",
+              len(result["new"]) == 0 and any(
+                  "evidence already open" in item for item in result["skipped"]
+              ), str(result))
+        check("cross-day dedupe remains read-only",
+              not fake.transitions and len(fake.list_calls) == 1, str(fake.list_calls))
 
 
 def test_sandbox_no_direct_mutation():
@@ -510,6 +578,7 @@ def apply_it(slug):
 def main():
     test_bridge_emits_open_proposals()
     test_bridge_validation_and_switches()
+    test_bridge_cross_day_dedupe()
     test_sandbox_no_direct_mutation()
     test_skill_wiring()
     test_ast_guard_and_selfcheck()

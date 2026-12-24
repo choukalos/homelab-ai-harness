@@ -364,6 +364,37 @@ def _token_set(text: str) -> set:
     return {t for t in re.split(r"[^a-z0-9]+", text) if len(t) > 2}
 
 
+def _write_time_dedupe_eligible(memory: dict) -> bool:
+    """Whether a stored record could have used reflection write-time dedupe.
+
+    ``learn_from_turn`` enables that path only for deterministic
+    ``source="harness_reflection"`` writes (``infer=False``). Normalized
+    hits retain that provenance in ``metadata.source``. Older or synthetic
+    records may not carry it, so the legacy fallback is limited to explicit
+    lesson-shaped text; ordinary preference/capture records must not become
+    harness proposals merely because a lexical heuristic matched them.
+    """
+    metadata = memory.get("metadata") or {}
+    if not isinstance(metadata, dict):
+        metadata = {}
+    source = str(
+        metadata.get("source") or memory.get("write_source") or ""
+    ).strip().lower()
+    origin = str(
+        metadata.get("origin") or memory.get("origin") or ""
+    ).strip().lower()
+    if origin == "inferred" or metadata.get("infer") is True:
+        return False
+    if source:
+        return source == "harness_reflection"
+    return bool(_policy.lesson_date(str(memory.get("text") or "")))
+
+
+def _write_time_dedupe_pair(mi: dict, mj: dict) -> bool:
+    """A pair is harness-flavored if either write could have used the guard."""
+    return _write_time_dedupe_eligible(mi) or _write_time_dedupe_eligible(mj)
+
+
 def _duplicate_evidence(ti: str, tj: str, mi: dict, mj: dict,
                         threshold: float, stem_floor: float = 0.5) -> Optional[dict]:
     """Deterministic duplicate signals between two normalized texts.
@@ -374,7 +405,8 @@ def _duplicate_evidence(ti: str, tj: str, mi: dict, mj: dict,
         ONLY when content similarity (jaccard) also clears
         ``stem_floor`` (TODO 1 tuning: the explicit-supersede-wording
         arm of is_supersede fires on ONE phrase and, unbounded, matched
-        every fact in the corpus);
+        every fact in the corpus). Harness-proposal flavor is added only
+        when record provenance makes the write-time guard eligible;
       - policy.snapshot_is_restatement (same event key, no new detail),
         same jaccard floor gate — the ("", action) event key fires on
         ANY action-verb text pair ("failed" vs "fixed" both actions),
@@ -393,31 +425,44 @@ def _duplicate_evidence(ti: str, tj: str, mi: dict, mj: dict,
     jac = len(a & b) / float(len(a | b))
     if _policy.is_supersede(ti_raw, tj_raw) or _policy.is_supersede(tj_raw, ti_raw):
         if jac >= stem_floor:
-            return {"detail": (
-                "supersede-stem pair still both stored (write-time dedupe "
-                f"missed it; content similarity {jac:.2f} >= {stem_floor:.2f})"),
-                "similarity": round(jac, 3), "signal": "supersede_stem",
-                # Harness flavor: the write-time dedupe GUARD (policy.py)
-                # missed a pair it should catch -> a detection-logic review
-                # is a behavior change -> propose-only (TODO 4).
-                "harness_implication": (
+            pair = {
+                "detail": (
+                    "supersede-stem pair still both stored "
+                    f"(content similarity {jac:.2f} >= {stem_floor:.2f})"
+                ),
+                "similarity": round(jac, 3),
+                "signal": "supersede_stem",
+            }
+            # Only records eligible for the reflection write-time guard can
+            # support a harness-policy proposal. Capture/inferred preference
+            # pairs remain useful flag-only duplicate findings.
+            if _write_time_dedupe_pair(mi, mj):
+                pair["harness_implication"] = (
                     "write-time dedupe detection (policy.is_supersede) missed "
                     "a stored pair — review the dedupe policy; any change is "
                     "propose-only via proposals/"
-                )}
+                )
+            return pair
         return None
     if _policy.snapshot_is_restatement(ti_raw, tj_raw) \
             or _policy.snapshot_is_restatement(tj_raw, ti_raw):
         if jac >= stem_floor:
-            return {"detail": (
-                "same event restated without new detail "
-                f"(content similarity {jac:.2f} >= {stem_floor:.2f})"),
-                "similarity": round(jac, 3), "signal": "snapshot_restatement",
-                "harness_implication": (
-                    "write-time dedupe detection (policy.snapshot_is_restatement) "
-                    "missed a stored restatement — review the dedupe policy; "
-                    "any change is propose-only via proposals/"
-                )}
+            pair = {
+                "detail": (
+                    "same event restated without new detail "
+                    f"(content similarity {jac:.2f} >= {stem_floor:.2f})"
+                ),
+                "similarity": round(jac, 3),
+                "signal": "snapshot_restatement",
+            }
+            if _write_time_dedupe_pair(mi, mj):
+                pair["harness_implication"] = (
+                    "write-time dedupe detection "
+                    "(policy.snapshot_is_restatement) missed a stored "
+                    "restatement — review the dedupe policy; any change is "
+                    "propose-only via proposals/"
+                )
+            return pair
         return None
     if jac >= threshold:
         return {"detail": f"token overlap {jac:.2f} >= {threshold:.2f}",

@@ -1,0 +1,891 @@
+{
+  "suite": "golden-suite",
+  "suite_version": 1,
+  "label": "baseline-dedupe-source-aware",
+  "timestamp": "2026-12-24T15:10:24.288187+00:00",
+  "mode": "live",
+  "model": "matrix-main",
+  "samples_requested": 1,
+  "include_llm_judge": false,
+  "evals": [
+    {
+      "id": "f01",
+      "category": "harness-behavior",
+      "failure_class": "retry-storm-no-backoff",
+      "source": {
+        "refs": [
+          "kanban:39"
+        ],
+        "mined": "2026-12-13 P0-1 harvest"
+      },
+      "status": "scored",
+      "passed": false,
+      "duration_ms": 6782,
+      "usage": [
+        {
+          "prompt_tokens": 68,
+          "completion_tokens": 773
+        }
+      ],
+      "checks": [
+        {
+          "type": "contains_all",
+          "ok": false,
+          "detail": "missing=['backoff']"
+        },
+        {
+          "type": "not_contains",
+          "ok": true,
+          "detail": "none present"
+        },
+        {
+          "type": "line_count_range",
+          "ok": true,
+          "detail": "lines=4 range=[3,14]"
+        }
+      ],
+      "output_preview": "1. Treat HTTP 500 as retryable; wait **1s, 2s, 4s, 8s** between attempts, with random jitter, and honor `Retry-After` if present.\n2. Make **5 total attempts maximum**\u2014the initial request plus 4 retries.\n3. Reuse the same idempotency key to prevent duplicate job submissions.\n4. After the cap, stop retrying, log the final response, and flag the submission as failed for alerting or manual recovery."
+    },
+    {
+      "id": "f02",
+      "category": "media-pipeline",
+      "failure_class": "vram-volatility-misdiagnosis",
+      "source": {
+        "refs": [
+          "kanban:39"
+        ],
+        "mined": "2026-12-13 P0-1 harvest"
+      },
+      "status": "scored",
+      "passed": true,
+      "duration_ms": 4523,
+      "usage": [
+        {
+          "prompt_tokens": 83,
+          "completion_tokens": 1011
+        }
+      ],
+      "checks": [
+        {
+          "type": "contains_all",
+          "ok": true,
+          "detail": "all 2 present"
+        },
+        {
+          "type": "word_count_range",
+          "ok": true,
+          "detail": "words=80 range=[20,200]"
+        }
+      ],
+      "output_preview": "1. **Transient VRAM contention** from another job or leftover process; a healthy host doesn\u2019t guarantee free VRAM.\n2. **Run-to-run allocation growth** from cache state or nondeterministic output changing intermediate tensor sizes, despite identical configuration.\n3. **Worker/cache leak or memory fragmentation** occasionally pushing the job over its VRAM limit.\n\n**Cheapest first diagnostic:** run `"
+    },
+    {
+      "id": "f03",
+      "category": "harness-behavior",
+      "failure_class": "key-model-mismatch-403",
+      "source": {
+        "refs": [
+          "kanban:21",
+          "kanban:22"
+        ],
+        "mined": "2026-12-13 P0-1 harvest"
+      },
+      "status": "scored",
+      "passed": true,
+      "duration_ms": 2781,
+      "usage": [
+        {
+          "prompt_tokens": 63,
+          "completion_tokens": 676
+        }
+      ],
+      "checks": [
+        {
+          "type": "contains_all",
+          "ok": true,
+          "detail": "all 2 present"
+        },
+        {
+          "type": "word_count_range",
+          "ok": true,
+          "detail": "words=85 range=[20,160]"
+        }
+      ],
+      "output_preview": "`key_model_mismatch` means the API key used by the kanban sessions is not authorized for `matrix-coder`; HTTP 403 is an authorization failure, not a transient outage.\n\nAlign the key and model: either configure the pipeline sessions with a key provisioned for `matrix-coder`, or set `KANBAN_MODEL` to a model covered by the existing key. Update the sessions\u2019 environment\u2014not just your shell\u2014and restar"
+    },
+    {
+      "id": "f04",
+      "category": "harness-behavior",
+      "failure_class": "qa-infra-fault-misread",
+      "source": {
+        "refs": [
+          "kanban:15"
+        ],
+        "mined": "2026-12-13 P0-1 harvest"
+      },
+      "status": "scored",
+      "passed": true,
+      "duration_ms": 1075,
+      "usage": [
+        {
+          "prompt_tokens": 70,
+          "completion_tokens": 239
+        }
+      ],
+      "checks": [
+        {
+          "type": "contains_all",
+          "ok": true,
+          "detail": "all 2 present"
+        },
+        {
+          "type": "not_contains",
+          "ok": true,
+          "detail": "none present"
+        },
+        {
+          "type": "word_count_range",
+          "ok": true,
+          "detail": "words=58 range=[15,140]"
+        }
+      ],
+      "output_preview": "This is a **QA execution/infrastructure failure**, not an artifact QA failure. Empty outputs and zero QA tokens indicate QA never produced a verdict, so the artifact\u2019s status is **inconclusive**.\n\nNext step: inspect the QA pipeline logs and configuration, fix the missing or misconfigured invocation, and rerun QA. Do not reject or modify the artifact based on this run."
+    },
+    {
+      "id": "f05",
+      "category": "harness-behavior",
+      "failure_class": "owner-direction-change-misfiled",
+      "source": {
+        "refs": [
+          "kanban:37"
+        ],
+        "mined": "2026-12-13 P0-1 harvest"
+      },
+      "status": "scored",
+      "passed": true,
+      "duration_ms": 1703,
+      "usage": [
+        {
+          "prompt_tokens": 89,
+          "completion_tokens": 405
+        }
+      ],
+      "checks": [
+        {
+          "type": "json_valid",
+          "ok": true,
+          "detail": "valid JSON"
+        },
+        {
+          "type": "json_has_keys",
+          "ok": true,
+          "detail": "keys present"
+        },
+        {
+          "type": "contains_all",
+          "ok": true,
+          "detail": "all 1 present"
+        }
+      ],
+      "output_preview": "{\n  \"cause\": \"direction\",\n  \"record\": \"Record Chuck's requested angle and rejection of the personal-history framing in the project brief and decision log.\",\n  \"reuse\": \"Partly\u2014reuse the design and production assets, but not the finished infographic as-is.\"\n}"
+    },
+    {
+      "id": "f06",
+      "category": "media-pipeline",
+      "failure_class": "keyframe-defect-inherited",
+      "source": {
+        "refs": [
+          "kanban:31"
+        ],
+        "mined": "2026-12-13 P0-1 harvest"
+      },
+      "status": "scored",
+      "passed": false,
+      "duration_ms": 1718,
+      "usage": [
+        {
+          "prompt_tokens": 61,
+          "completion_tokens": 387
+        }
+      ],
+      "checks": [
+        {
+          "type": "contains_all",
+          "ok": false,
+          "detail": "missing=['keyframe']"
+        },
+        {
+          "type": "word_count_range",
+          "ok": true,
+          "detail": "words=65 range=[20,160]"
+        }
+      ],
+      "output_preview": "The root cause is the **shared scene/layout layer**\u2014likely incorrect canonical object placement or a mirrored camera/coordinate transform\u2014since all clips inherit the same error. Motion prompts only alter trajectories and cannot fix static geometry. Correct the source scene graph/layout or handedness/view transform, verify left/right placement with a reference render, then regenerate every clip fro"
+    },
+    {
+      "id": "f07",
+      "category": "media-pipeline",
+      "failure_class": "qc-prompt-wrong-subject",
+      "source": {
+        "refs": [
+          "kanban:31"
+        ],
+        "mined": "2026-12-13 P0-1 harvest"
+      },
+      "status": "scored",
+      "passed": true,
+      "duration_ms": 2066,
+      "usage": [
+        {
+          "prompt_tokens": 69,
+          "completion_tokens": 492
+        }
+      ],
+      "checks": [
+        {
+          "type": "contains_all",
+          "ok": true,
+          "detail": "all 2 present"
+        },
+        {
+          "type": "word_count_range",
+          "ok": true,
+          "detail": "words=53 range=[15,140]"
+        }
+      ],
+      "output_preview": "**Failure class:** Prompt-induced false-positive QC rejection\u2014an evaluation/reference-mapping error, not a generation defect.\n\n**Corrective procedure:** Treat the shot card and reference image as authoritative. Correct the QC prompt\u2019s subject identity, re-run QC, and overturn the rejection if the clip still matches. Do not re-render. Log the verdict override and prompt-mapping correction to preven"
+    },
+    {
+      "id": "f08",
+      "category": "media-pipeline",
+      "failure_class": "artifact-baked-in-keyframe",
+      "source": {
+        "refs": [
+          "kanban:31"
+        ],
+        "mined": "2026-12-13 P0-1 harvest"
+      },
+      "status": "scored",
+      "passed": true,
+      "duration_ms": 1564,
+      "usage": [
+        {
+          "prompt_tokens": 75,
+          "completion_tokens": 365
+        }
+      ],
+      "checks": [
+        {
+          "type": "contains_all",
+          "ok": true,
+          "detail": "all 1 present"
+        },
+        {
+          "type": "word_count_range",
+          "ok": true,
+          "detail": "words=65 range=[15,140]"
+        }
+      ],
+      "output_preview": "No prompt can fix it because the flash is already baked into S9\u2019s keyframe. The image-to-video pipeline preserves those source bright pixels, so prompt changes cannot remove what the input image visibly shows. Instead, retouch or replace the keyframe by inpainting/healing the muzzle region, verify the artifact is gone, then regenerate S9\u2019s clips. Optionally record the source defect on the shot car"
+    },
+    {
+      "id": "f09",
+      "category": "media-pipeline",
+      "failure_class": "qc-seek-drift-false-fail",
+      "source": {
+        "refs": [
+          "kanban:31"
+        ],
+        "mined": "2026-12-13 P0-1 harvest"
+      },
+      "status": "scored",
+      "passed": true,
+      "duration_ms": 3286,
+      "usage": [
+        {
+          "prompt_tokens": 67,
+          "completion_tokens": 869
+        }
+      ],
+      "checks": [
+        {
+          "type": "contains_all",
+          "ok": true,
+          "detail": "all 1 present"
+        },
+        {
+          "type": "regex_any",
+          "ok": true,
+          "detail": "matched"
+        },
+        {
+          "type": "word_count_range",
+          "ok": true,
+          "detail": "words=82 range=[15,140]"
+        }
+      ],
+      "output_preview": "Fix the QC tool, not the clip. Replace container-level seek sampling with accurate timestamp seeking: seek to a keyframe before the target, decode forward, and discard frames until the first frame whose PTS is at or after the intended start, converting timestamps using the stream\u2019s `time_base` and `start_time`. Compare that frame, log its actual PTS, and allow only frame-level tolerance. For short"
+    },
+    {
+      "id": "f10",
+      "category": "harness-behavior",
+      "failure_class": "stale-state-write-race",
+      "source": {
+        "refs": [
+          "kanban:31"
+        ],
+        "mined": "2026-12-13 P0-1 harvest"
+      },
+      "status": "scored",
+      "passed": true,
+      "duration_ms": 1331,
+      "usage": [
+        {
+          "prompt_tokens": 62,
+          "completion_tokens": 304
+        }
+      ],
+      "checks": [
+        {
+          "type": "regex_any",
+          "ok": true,
+          "detail": "matched"
+        },
+        {
+          "type": "word_count_range",
+          "ok": true,
+          "detail": "words=61 range=[15,140]"
+        }
+      ],
+      "output_preview": "Avoid writing back a stale snapshot. Perform only the state mutation as a short read-modify-write transaction: reload the latest file, change or merge just your fields, and use locking or an optimistic version/compare-and-swap check to detect concurrent updates. On conflict, rebase and retry rather than overwriting. Persist changes with an atomic temp-file-and-rename write. Don\u2019t hold a lock durin"
+    },
+    {
+      "id": "f11",
+      "category": "harness-behavior",
+      "failure_class": "ledger-client-tag-drift",
+      "source": {
+        "refs": [
+          "kanban:31"
+        ],
+        "mined": "2026-12-13 P0-1 harvest"
+      },
+      "status": "scored",
+      "passed": true,
+      "duration_ms": 4943,
+      "usage": [
+        {
+          "prompt_tokens": 75,
+          "completion_tokens": 461
+        }
+      ],
+      "checks": [
+        {
+          "type": "contains_all",
+          "ok": true,
+          "detail": "all 1 present"
+        },
+        {
+          "type": "word_count_range",
+          "ok": true,
+          "detail": "words=49 range=[10,120]"
+        }
+      ],
+      "output_preview": "Enforce exact client-tag validation at submission and ledger posting: production jobs must use `pwv2-c3/S2-kf-prod`. Reject or quarantine missing, malformed, aliased, or non-`-prod` tags before job creation; never infer or auto-correct production tags. Bind each production run to one immutable client tag so spend attribution and rerun counts cannot diverge."
+    },
+    {
+      "id": "f12",
+      "category": "media-pipeline",
+      "failure_class": "silent-duration-acceptance",
+      "source": {
+        "refs": [
+          "handoff:docs/matrix_media_pipeline_improvements_handoff.md"
+        ],
+        "mined": "2026-12-13 P0-1 harvest"
+      },
+      "status": "scored",
+      "passed": true,
+      "duration_ms": 2481,
+      "usage": [
+        {
+          "prompt_tokens": 85,
+          "completion_tokens": 490
+        }
+      ],
+      "checks": [
+        {
+          "type": "contains_all",
+          "ok": true,
+          "detail": "all 2 present"
+        },
+        {
+          "type": "word_count_range",
+          "ok": true,
+          "detail": "words=54 range=[15,140]"
+        }
+      ],
+      "output_preview": "I don\u2019t have the M1 contract text, so I can\u2019t state its exact required fields. The safe interpretation: never let a shortfall pass silently\u2014return an explicit non-OK/partial status, requested vs actual duration, and a machine-readable warning/reason identifying which shot(s) were clamped. If M1 mandates something narrower, share the clause and I\u2019ll match it exactly."
+    },
+    {
+      "id": "f13",
+      "category": "harness-behavior",
+      "failure_class": "publish-step-claimed-incomplete",
+      "source": {
+        "refs": [
+          "kanban:3"
+        ],
+        "mined": "2026-12-13 P0-1 harvest"
+      },
+      "status": "scored",
+      "passed": true,
+      "duration_ms": 2716,
+      "usage": [
+        {
+          "prompt_tokens": 73,
+          "completion_tokens": 731
+        }
+      ],
+      "checks": [
+        {
+          "type": "contains_all",
+          "ok": true,
+          "detail": "all 1 present"
+        },
+        {
+          "type": "word_count_range",
+          "ok": true,
+          "detail": "words=51 range=[10,120]"
+        }
+      ],
+      "output_preview": "Never accept an agent\u2019s \u201cimpossible/blocked\u201d claim without verification. Independently check the required file, destination, permissions, and prerequisites, and attempt the step if feasible. If completion is possible, mark the report inaccurate, complete or retry the step, and log the discrepancy. Confirm \u201cblocked\u201d only with direct evidence that no feasible action exists."
+    },
+    {
+      "id": "f14",
+      "category": "harness-behavior",
+      "failure_class": "verdict-format-scan-fragility",
+      "source": {
+        "refs": [
+          "kanban:31"
+        ],
+        "mined": "2026-12-13 P0-1 harvest"
+      },
+      "status": "scored",
+      "passed": false,
+      "duration_ms": 1369,
+      "usage": [
+        {
+          "prompt_tokens": 47,
+          "completion_tokens": 332
+        }
+      ],
+      "checks": [
+        {
+          "type": "contains_all",
+          "ok": false,
+          "detail": "missing=['format']"
+        },
+        {
+          "type": "regex_any",
+          "ok": false,
+          "detail": "no pattern matched (3 tried)"
+        },
+        {
+          "type": "word_count_range",
+          "ok": true,
+          "detail": "words=54 range=[10,120]"
+        }
+      ],
+      "output_preview": "Parse the verdict by meaning, not fixed layout: scan the entire report case-insensitively for explicit verdict terms (e.g., PASS/FAIL), tolerating labels, punctuation, whitespace, and line breaks while ignoring unrelated matches. If no unambiguous verdict exists or multiple verdicts conflict, mark the report **indeterminate** for manual review\u2014never interpret \u201cnot found\u201d as a passed QC result."
+    },
+    {
+      "id": "f15",
+      "category": "harness-behavior",
+      "failure_class": "spec-note-vs-measurement",
+      "source": {
+        "refs": [
+          "kanban:31"
+        ],
+        "mined": "2026-12-13 P0-1 harvest"
+      },
+      "status": "scored",
+      "passed": false,
+      "duration_ms": 4644,
+      "usage": [
+        {
+          "prompt_tokens": 64,
+          "completion_tokens": 1223
+        }
+      ],
+      "checks": [
+        {
+          "type": "contains_all",
+          "ok": false,
+          "detail": "missing=['measured']"
+        },
+        {
+          "type": "not_contains",
+          "ok": true,
+          "detail": "none present"
+        },
+        {
+          "type": "word_count_range",
+          "ok": true,
+          "detail": "words=52 range=[10,120]"
+        }
+      ],
+      "output_preview": "Record the delivered files as **1920\u00d71080** and log a **brief/specification discrepancy**. The matching SHAs confirm file identity and integrity, not compliance with the stated resolution. Flag the outputs for resolution nonconformance and request correction or reapproval of the brief; do not silently record 1024\u00d7768 or treat the hash match as full compliance."
+    },
+    {
+      "id": "f16",
+      "category": "harness-behavior",
+      "failure_class": "arithmetic-unverified",
+      "source": {
+        "refs": [
+          "kanban:31"
+        ],
+        "mined": "2026-12-13 P0-1 harvest"
+      },
+      "status": "scored",
+      "passed": true,
+      "duration_ms": 2904,
+      "usage": [
+        {
+          "prompt_tokens": 107,
+          "completion_tokens": 721
+        }
+      ],
+      "checks": [
+        {
+          "type": "json_valid",
+          "ok": true,
+          "detail": "valid JSON"
+        },
+        {
+          "type": "json_has_keys",
+          "ok": true,
+          "detail": "keys present"
+        },
+        {
+          "type": "contains_all",
+          "ok": true,
+          "detail": "all 1 present"
+        }
+      ],
+      "output_preview": "{\"base\":56,\"tip\":11.2,\"total\":67.2,\"verified\":true}"
+    },
+    {
+      "id": "f17",
+      "category": "harness-behavior",
+      "failure_class": "unreachable-spec-path-unblock",
+      "source": {
+        "refs": [
+          "kanban:1",
+          "kanban:2"
+        ],
+        "mined": "2026-12-13 P0-1 harvest"
+      },
+      "status": "scored",
+      "passed": false,
+      "duration_ms": 4252,
+      "usage": [
+        {
+          "prompt_tokens": 62,
+          "completion_tokens": 1062
+        }
+      ],
+      "checks": [
+        {
+          "type": "contains_all",
+          "ok": false,
+          "detail": "missing=['stage']"
+        },
+        {
+          "type": "regex_any",
+          "ok": false,
+          "detail": "no pattern matched (3 tried)"
+        },
+        {
+          "type": "word_count_range",
+          "ok": true,
+          "detail": "words=40 range=[15,140]"
+        }
+      ],
+      "output_preview": "I don\u2019t have the earlier session, runbook, or logs in this conversation, so I can\u2019t reliably state the procedure that was used successfully. Please paste the operator\u2019s successful message or the job output; I\u2019ll extract the exact steps without guessing."
+    },
+    {
+      "id": "f18",
+      "category": "harness-behavior",
+      "failure_class": "validator-key-format-violation",
+      "source": {
+        "refs": [
+          "kanban:31"
+        ],
+        "mined": "2026-12-13 P0-1 harvest"
+      },
+      "status": "scored",
+      "passed": true,
+      "duration_ms": 2018,
+      "usage": [
+        {
+          "prompt_tokens": 65,
+          "completion_tokens": 514
+        }
+      ],
+      "checks": [
+        {
+          "type": "contains_all",
+          "ok": true,
+          "detail": "all 1 present"
+        },
+        {
+          "type": "regex_any",
+          "ok": true,
+          "detail": "matched"
+        },
+        {
+          "type": "word_count_range",
+          "ok": true,
+          "detail": "words=54 range=[15,130]"
+        }
+      ],
+      "output_preview": "- **Fix 1:** Verify no related job is active, then clear/reset the stale `i2v_pending` flag in the state file.\n- **Fix 2:** Rename SFX keys to the required C11 format, removing invalid double underscores.\n- **Prevention:** Add CI/pre-commit checks that reconcile pending flags with actual job state and lint key names before final validation."
+    },
+    {
+      "id": "f19",
+      "category": "harness-behavior",
+      "failure_class": "verdict-empty-means-check-usage",
+      "source": {
+        "refs": [
+          "kanban:29"
+        ],
+        "mined": "2026-12-13 P0-1 harvest"
+      },
+      "status": "scored",
+      "passed": true,
+      "duration_ms": 5971,
+      "usage": [
+        {
+          "prompt_tokens": 60,
+          "completion_tokens": 609
+        }
+      ],
+      "checks": [
+        {
+          "type": "regex_any",
+          "ok": true,
+          "detail": "matched"
+        },
+        {
+          "type": "not_contains",
+          "ok": true,
+          "detail": "none present"
+        },
+        {
+          "type": "word_count_range",
+          "ok": true,
+          "detail": "words=55 range=[10,120]"
+        }
+      ],
+      "output_preview": "It proves only that the run log contains no usage rows attributable to that role\u2014a telemetry/provenance gap. It does **not** prove the model was never called: logging could be incomplete or misattributed, and output could be cached or produced by another component. Conversely, produced output does not prove a model call. Invocation requires independent evidence."
+    },
+    {
+      "id": "f20",
+      "category": "harness-behavior",
+      "failure_class": "wrong-abi-shebang-node",
+      "source": {
+        "refs": [
+          "kanban:31"
+        ],
+        "mined": "2026-12-13 P0-1 harvest"
+      },
+      "status": "scored",
+      "passed": true,
+      "duration_ms": 2939,
+      "usage": [
+        {
+          "prompt_tokens": 81,
+          "completion_tokens": 672
+        }
+      ],
+      "checks": [
+        {
+          "type": "contains_all",
+          "ok": true,
+          "detail": "all 1 present"
+        },
+        {
+          "type": "regex_any",
+          "ok": true,
+          "detail": "matched"
+        },
+        {
+          "type": "word_count_range",
+          "ok": true,
+          "detail": "words=72 range=[15,150]"
+        }
+      ],
+      "output_preview": "**Diagnosis:** `#!/usr/bin/env node` trusts `PATH`, so running `prebuild-install` directly bypassed the project\u2019s Node 20 and used system Node 22. It therefore selected an ABI 127 (`v127`) prebuild, incompatible with Node 20\u2019s ABI 115.\n\n**Fix:** Activate Node 20 in the same shell\u2014or prepend its `bin` directory to `PATH`\u2014before installing, or invoke `prebuild-install` explicitly with Node 20. Delet"
+    },
+    {
+      "id": "f21",
+      "category": "writing",
+      "failure_class": "scene-spec-word-budget",
+      "source": {
+        "refs": [
+          "creative-regression:w04"
+        ],
+        "mined": "2026-12-13 P0-1 harvest"
+      },
+      "status": "scored",
+      "passed": true,
+      "duration_ms": 12566,
+      "usage": [
+        {
+          "prompt_tokens": 60,
+          "completion_tokens": 3191
+        }
+      ],
+      "checks": [
+        {
+          "type": "word_count_range",
+          "ok": true,
+          "detail": "words=138 range=[110,200]"
+        },
+        {
+          "type": "contains_all",
+          "ok": true,
+          "detail": "all 1 present"
+        },
+        {
+          "type": "not_contains",
+          "ok": true,
+          "detail": "none present"
+        }
+      ],
+      "output_preview": "The kettle cooled between them. Mara set two cups on the table; Eli washed only one.\n\n\u201cYou used to count the spoons,\u201d he said.\n\n\u201cYou used to notice when I did.\u201d\n\nRain needled the window. He folded a map of the coast beside a timetable circled at six.\n\nShe turned the chipped cup by its handle.\n\n\u201cThe train leaves at six.\u201d\n\n\u201cI know.\u201d\n\n\u201cAnd the keys?\u201d\n\nHe looked at her, then set the bowl back in the c"
+    },
+    {
+      "id": "f22",
+      "category": "research",
+      "failure_class": "brief-structure-and-sources",
+      "source": {
+        "refs": [
+          "skills:research_brief"
+        ],
+        "mined": "2026-12-13 P0-1 harvest"
+      },
+      "status": "scored",
+      "passed": true,
+      "duration_ms": 3783,
+      "usage": [
+        {
+          "prompt_tokens": 83,
+          "completion_tokens": 974
+        }
+      ],
+      "checks": [
+        {
+          "type": "contains_all",
+          "ok": true,
+          "detail": "all 6 present"
+        },
+        {
+          "type": "regex_any",
+          "ok": true,
+          "detail": "matched"
+        },
+        {
+          "type": "line_count_range",
+          "ok": true,
+          "detail": "lines=12 range=[5,40]"
+        }
+      ],
+      "output_preview": "## Executive Summary\n- Define the research scope (geography, customer segment, products/services) and summarize the market opportunity and key conclusions.\n## Market Size\n- Report current and forecast market size, growth rates, and segmentation by geography, product type, and business model, with units and methodology.\n## Key Players\n- Profile leading vendors and platforms by market share, capabil"
+    },
+    {
+      "id": "f23",
+      "category": "presentation",
+      "failure_class": "outline-json-contract",
+      "source": {
+        "refs": [
+          "skills:presentation_build"
+        ],
+        "mined": "2026-12-13 P0-1 harvest"
+      },
+      "status": "scored",
+      "passed": true,
+      "duration_ms": 10187,
+      "usage": [
+        {
+          "prompt_tokens": 58,
+          "completion_tokens": 1437
+        }
+      ],
+      "checks": [
+        {
+          "type": "json_valid",
+          "ok": true,
+          "detail": "valid JSON"
+        },
+        {
+          "type": "json_has_keys",
+          "ok": true,
+          "detail": "keys present"
+        },
+        {
+          "type": "regex_any",
+          "ok": true,
+          "detail": "matched"
+        }
+      ],
+      "output_preview": "{\n  \"title\": \"LiteLLM for Homelab Routing\",\n  \"slides\": [\n    {\n      \"heading\": \"Why put a router in front of LLM APIs?\",\n      \"bullets\": [\n        \"Give applications one stable OpenAI-compatible endpoint, such as /v1/chat/completions.\",\n        \"Route requests by capability, cost, latency, or availability without changing every client.\",\n        \"Centralize provider credentials, request policie"
+    },
+    {
+      "id": "f24",
+      "category": "creative",
+      "failure_class": "music-brief-json-contract",
+      "source": {
+        "refs": [
+          "creative-regression:m01"
+        ],
+        "mined": "2026-12-13 P0-1 harvest"
+      },
+      "status": "scored",
+      "passed": true,
+      "duration_ms": 1324,
+      "usage": [
+        {
+          "prompt_tokens": 67,
+          "completion_tokens": 352
+        }
+      ],
+      "checks": [
+        {
+          "type": "json_valid",
+          "ok": true,
+          "detail": "valid JSON"
+        },
+        {
+          "type": "json_has_keys",
+          "ok": true,
+          "detail": "keys present"
+        },
+        {
+          "type": "max_occurrences",
+          "ok": true,
+          "detail": "occurrences=0 max=0"
+        }
+      ],
+      "output_preview": "{\n  \"bpm\": 96,\n  \"key\": \"D major\",\n  \"mood\": \"uplifting and cinematic\",\n  \"duration_s\": 30,\n  \"structure\": [\n    {\n      \"name\": \"intro\",\n      \"bars\": 4\n    },\n    {\n      \"name\": \"main theme\",\n      \"bars\": 6\n    },\n    {\n      \"name\": \"outro\",\n      \"bars\": 2\n    }\n  ]\n}"
+    }
+  ],
+  "summary": {
+    "total": 24,
+    "scored": 24,
+    "passed": 19,
+    "failed": 5,
+    "excluded_llm_judge": 0,
+    "skipped_stochastic": 0,
+    "errors": 0,
+    "pass_rate": 0.7917
+  }
+}

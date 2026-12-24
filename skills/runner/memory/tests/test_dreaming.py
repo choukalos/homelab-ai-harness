@@ -382,6 +382,64 @@ def test_dedupe_restatement_gate():
                   for p in restatement_pairs), str(restatement_pairs))
 
 
+def test_dedupe_source_aware():
+    print("dream pass: write-time dedupe provenance is source-aware:")
+    now = datetime(2026, 12, 12, 3, 0, tzinfo=timezone.utc)
+    capture = [
+        _mem("c1", 'User prefers "blue" hallway lighting', days_old=2, now=now,
+             metadata={"source": "litellm_capture", "origin": "inferred"}),
+        _mem("c2", 'User prefers "blue" lighting in the hallway', days_old=1, now=now,
+             metadata={"source": "litellm_capture", "origin": "inferred"}),
+    ]
+    with _env_patch(_consent_env()):
+        rep = dreaming.run_dream_pass(
+            "chuck", lister=_lister(capture), cfg=dreaming.DreamConfig(),
+            persist=False, now=now,
+        )
+    capture_dups = [
+        f for f in _dup_findings(rep)
+        if f.get("signal") == "snapshot_restatement"
+    ]
+    check("capture paraphrase remains a duplicate finding", bool(capture_dups),
+          str(capture_dups))
+    check("capture paraphrase is flag-only, not a policy proposal",
+          bool(capture_dups) and all(
+              not f.get("propose_only") and "harness_implication" not in f
+              for f in capture_dups
+          ), str(capture_dups))
+
+    reflection = [
+        _mem("r1", "Lesson (2026-11-01): hallway light failed -> replace bulb",
+             days_old=30, now=now,
+             metadata={"source": "harness_reflection", "origin": "stated"}),
+        _mem("r2", "Lesson (2026-12-01): hallway light failed -> replace bulb",
+             days_old=1, now=now,
+             metadata={"source": "harness_reflection", "origin": "stated"}),
+    ]
+    with _env_patch(_consent_env()):
+        rep = dreaming.run_dream_pass(
+            "chuck", lister=_lister(reflection), cfg=dreaming.DreamConfig(),
+            persist=False, now=now,
+        )
+    reflection_dups = [
+        f for f in _dup_findings(rep)
+        if f.get("signal") == "supersede_stem"
+    ]
+    check("reflection same-stem pair remains harness-flavored",
+          bool(reflection_dups) and all(
+              f.get("propose_only") and f.get("harness_implication")
+              for f in reflection_dups
+          ), str(reflection_dups))
+
+    check("unknown non-lesson provenance is not dedupe-eligible",
+          not dreaming._write_time_dedupe_eligible(
+              _mem("unknown", "User prefers a quiet room", now=now)))
+    check("unknown explicit lesson provenance keeps legacy fallback",
+          dreaming._write_time_dedupe_eligible(
+              _mem("legacy", "Lesson (2026-12-01): light failed -> replace bulb",
+                   now=now)))
+
+
 def test_dedupe_stem_cap():
     print("dream pass: dedupe tuning — per-stem pair cap:")
     now = datetime(2026, 12, 12, 3, 0, tzinfo=timezone.utc)
@@ -482,6 +540,7 @@ def main():
     test_staleness_boundary()
     test_dedupe_similarity_gate()
     test_dedupe_restatement_gate()
+    test_dedupe_source_aware()
     test_dedupe_stem_cap()
     test_dedupe_sanity_ceiling()
     test_dedupe_env_knobs()

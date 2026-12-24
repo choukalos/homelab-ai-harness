@@ -26,8 +26,9 @@ PROPPOSE ONLY — hard rules (code-enforced, guard-tested in
     ``evidence`` refs (>=1 — a synthetic ``dreamer-report:`` ref is used
     when a finding carries no memory ids), ``scope``, and ``status``
     (open);
-  - dedupe: one proposal per suggestion key per run per day (same-day
-    re-runs are idempotent — the file-exists check + INSERT IGNORE);
+  - dedupe: one proposal per suggestion key per run per day, plus
+    cross-day suppression when the same evidence is already open in a
+    proposal file or DB row (same-day re-runs remain idempotent);
     capped at ``MAX_PROPOSALS_PER_RUN``.
 
 Suggestion input shapes:
@@ -312,6 +313,123 @@ def render_proposal_markdown(date_str: str, prop: Dict[str, Any]) -> str:
 
 
 # ── Emission (the ONLY entry point other code should call) ───────────
+def _open_proposals_from_disk(base: Path) -> List[dict]:
+    """Read open proposal files for cross-day, read-only dedupe."""
+    out: List[dict] = []
+    try:
+        if not base.is_dir():
+            return out
+        for path in sorted(base.glob("*.md")):
+            try:
+                text = path.read_text(encoding="utf-8", errors="replace")
+            except Exception:  # noqa: BLE001 - best-effort dedupe input
+                continue
+            lines = text.splitlines()
+            status_line = next(
+                (line for line in lines if line.startswith("- status:")), ""
+            )
+            slug_line = next(
+                (line for line in lines if line.startswith("- slug:")), ""
+            )
+            if not status_line or not slug_line:
+                continue
+            if status_line.split(":", 1)[1].strip() != STATUS_OPEN:
+                continue
+            slug = slug_line.split(":", 1)[1].strip()
+            if not slug:
+                continue
+            title = next(
+                (line[2:].strip() for line in lines if line.startswith("# ")), ""
+            )
+            evidence: List[str] = []
+            if "Evidence refs:" in text:
+                section = text.split("Evidence refs:", 1)[1].split("\n## ", 1)[0]
+                evidence = [
+                    line.strip()[2:].strip()
+                    for line in section.splitlines()
+                    if line.strip().startswith("- ")
+                ]
+            out.append({
+                "slug": slug,
+                "title": title,
+                "evidence": evidence,
+                "status": STATUS_OPEN,
+            })
+    except Exception as exc:  # noqa: BLE001 - dedupe must not break emission
+        logger.warning("proposal_bridge: open-proposal disk scan failed: %s", exc)
+    return out
+
+
+def _collect_open_proposals(base: Path) -> List[dict]:
+    """Return open proposals from the DB, with a disk fallback/merge.
+
+    This is read-only. The DB is authoritative when available; disk rows
+    fill gaps and provide file-only mode. A fake/legacy proposals module
+    without ``list_proposals`` simply uses the disk fallback.
+    """
+    disk = _open_proposals_from_disk(base)
+    try:
+        import proposals  # lazy: runner module
+
+        lister = getattr(proposals, "list_proposals", None)
+        if not callable(lister):
+            return disk
+        rows = lister(status=STATUS_OPEN, limit=200) or []
+    except Exception as exc:  # noqa: BLE001 - file-only mode remains usable
+        logger.info("proposal_bridge: open-proposal query unavailable: %s", exc)
+        return disk
+
+    # Merge by slug so a DB row without evidence can still benefit from the
+    # corresponding markdown file's evidence refs.
+    merged: Dict[str, dict] = {}
+    for row in list(rows) + disk:
+        if not isinstance(row, dict):
+            continue
+        slug = str(row.get("slug") or "").strip()
+        if not slug:
+            continue
+        current = merged.setdefault(slug, {"slug": slug, "evidence": []})
+        for key in ("title", "status"):
+            if row.get(key) and not current.get(key):
+                current[key] = row[key]
+        current["evidence"] = list(dict.fromkeys(
+            list(current.get("evidence") or []) + list(row.get("evidence") or [])
+        ))
+    return list(merged.values())
+
+
+def _duplicate_proposal(prop: dict, open_proposals: List[dict],
+                        path: Optional[Path] = None) -> tuple:
+    """Return ``(is_duplicate, reason)`` for an active open proposal.
+
+    Exact slugs and substantial evidence overlap (at least half of each
+    ref set, with at least one shared ref) identify the same finding across
+    dates. A missing markdown file for an existing DB slug is allowed to be
+    repaired rather than suppressed.
+    """
+    slug = str(prop.get("slug") or "").strip().lower()
+    new_refs = {
+        str(ref).strip() for ref in (prop.get("evidence") or [])
+        if str(ref or "").strip()
+    }
+    for old in open_proposals:
+        old_slug = str(old.get("slug") or "").strip().lower()
+        if slug and slug == old_slug:
+            if path is not None and not path.exists():
+                continue
+            return True, f"slug already open: {old_slug}"
+        old_refs = {
+            str(ref).strip() for ref in (old.get("evidence") or [])
+            if str(ref or "").strip()
+        }
+        if new_refs and old_refs:
+            overlap = len(new_refs & old_refs)
+            if (overlap >= 1 and overlap * 2 >= len(new_refs)
+                    and overlap * 2 >= len(old_refs)):
+                return True, f"evidence already open in {old_slug}"
+    return False, ""
+
+
 def emit_from_report(report: Any,
                      user_id: Optional[str] = None,
                      suggestions: Optional[List[Dict[str, Any]]] = None,
@@ -349,6 +467,7 @@ def emit_from_report(report: Any,
     if not all_suggestions:
         return result
 
+    open_proposals = _collect_open_proposals(base)
     capped = all_suggestions[:MAX_PROPOSALS_PER_RUN]
     if len(all_suggestions) > MAX_PROPOSALS_PER_RUN:
         result["skipped"].append(
@@ -370,17 +489,23 @@ def emit_from_report(report: Any,
             result["skipped"].append(f"{key or '?'}: invalid suggestion "
                                      "(unsafe slug / no rationale / no evidence)")
             continue
+        path = base / prop["filename"]
+        if path.exists():
+            # Same-day re-run: idempotent — never duplicate a proposal.
+            result["skipped"].append(f"{prop['slug']}: proposal file already exists")
+            continue
+        duplicate, reason = _duplicate_proposal(prop, open_proposals, path=path)
+        if duplicate:
+            result["skipped"].append(f"{prop['slug']}: {reason}")
+            continue
+
         # (a) file in the repo (best-effort; the file is the source of truth)
         path_written = None
         try:
             base.mkdir(parents=True, exist_ok=True)
-            path = base / prop["filename"]
-            if path.exists():
-                # Same-day re-run: idempotent — never duplicate a proposal.
-                result["skipped"].append(f"{prop['slug']}: proposal file already exists")
-                continue
             path.write_text(render_proposal_markdown(date_str, prop), encoding="utf-8")
             path_written = str(path)
+            open_proposals.append(prop)
         except Exception as exc:  # noqa: BLE001 - file failure is non-fatal
             logger.warning("proposal_bridge: file write failed: %s — fix: "
                            "check the proposals dir is writable", exc)

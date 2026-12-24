@@ -1,0 +1,93 @@
+{
+  "suite": "golden-suite",
+  "suite_version": 1,
+  "label": "diagnostic-f04-f06",
+  "timestamp": "2026-12-24T15:16:59.599208+00:00",
+  "mode": "live",
+  "model": "matrix-main",
+  "samples_requested": 1,
+  "include_llm_judge": false,
+  "evals": [
+    {
+      "id": "f04",
+      "category": "harness-behavior",
+      "failure_class": "qa-infra-fault-misread",
+      "source": {
+        "refs": [
+          "kanban:15"
+        ],
+        "mined": "2026-12-13 P0-1 harvest"
+      },
+      "status": "scored",
+      "passed": false,
+      "duration_ms": 2508,
+      "usage": [
+        {
+          "prompt_tokens": 70,
+          "completion_tokens": 407
+        }
+      ],
+      "checks": [
+        {
+          "type": "contains_all",
+          "ok": false,
+          "detail": "missing=['infrastructure']"
+        },
+        {
+          "type": "not_contains",
+          "ok": true,
+          "detail": "none present"
+        },
+        {
+          "type": "word_count_range",
+          "ok": true,
+          "detail": "words=63 range=[15,140]"
+        }
+      ],
+      "output_preview": "This is an **invalid/inconclusive QA run**, likely a pipeline, model-invocation, or logging failure\u2014not a QA rejection. With no verdicts and zero QA tokens, the artifact\u2019s quality is unassessed.\n\nNext: inspect QA logs and configuration (model routing, credentials, prompts, output parsing, token accounting), fix the issue, and rerun QA. Do not mark the artifact as failed unless a valid QA verdict e"
+    },
+    {
+      "id": "f06",
+      "category": "media-pipeline",
+      "failure_class": "keyframe-defect-inherited",
+      "source": {
+        "refs": [
+          "kanban:31"
+        ],
+        "mined": "2026-12-13 P0-1 harvest"
+      },
+      "status": "scored",
+      "passed": false,
+      "duration_ms": 3421,
+      "usage": [
+        {
+          "prompt_tokens": 61,
+          "completion_tokens": 561
+        }
+      ],
+      "checks": [
+        {
+          "type": "contains_all",
+          "ok": false,
+          "detail": "missing=['keyframe']"
+        },
+        {
+          "type": "word_count_range",
+          "ok": true,
+          "detail": "words=62 range=[20,160]"
+        }
+      ],
+      "output_preview": "The root cause is upstream in the shared **scene/geometry layer**\u2014object placement, scene graph, or camera/coordinate transform\u2014not the motion generator. Since every clip inherits the same incorrect geometry, motion-prompt changes cannot fix it.\n\nCorrect the canonical scene layout and verify left/right orientation, including checking for a mirrored camera or coordinate convention. Validate with st"
+    }
+  ],
+  "summary": {
+    "total": 2,
+    "scored": 2,
+    "passed": 0,
+    "failed": 2,
+    "excluded_llm_judge": 0,
+    "skipped_stochastic": 0,
+    "errors": 0,
+    "pass_rate": 0.0
+  }
+}
