@@ -1,4 +1,4 @@
-# mcp_media pipeline contract (self-contained summary, updated 2026-12-13 — fast video path: `wan14b_fast` + `media_polish`)
+# mcp_media pipeline contract (self-contained summary, updated 2026-12-24 — fast video path, motion QC, and continuity)
 
 The canonical contract lives on the GPU host (`docs/matrix_media_pipeline_api.md`)
 — unreachable off-LAN. This file is the
@@ -44,6 +44,7 @@ endpoints are on `matrix:8189` (LAN-only).
 | `media_edit_image` | compose keyframe w/ identity refs | `image, prompt, references≤9 (qwen21), seed, steps` | `{path}` |
 | `media_generate_shot` | I2V clip | `keyframe, prompt, model="wan14b"\|"wan14b_fast"\|"ltxv2b" (omit=server default), width/height/frames/fps (omit=model defaults — ltxv2b 1280×720 drafts supported → 1280×704 out; wan14b[_fast] 81f recommended, 129f experimental), seed=42, strength=0.7 (ltxv2b only), end_keyframe? (Films B2 — optional SECOND keyframe → FLF2V, the clip interpolates start→end; wan14b/wan14b_fast only: clean 400 with ltxv2b; 720p admitted)` | `{path}` (job output carries `end_keyframe: true`) |
 | `media_continuity` | resumable continuity parent job | `manifest` (schema 1) **or** `resume_job_id`, `retries=1`, `run_qc=true`, `non_blocking=true` (default) | pins model/dimensions/frames/fps/seed/overlap and windows; returns `{path, qc, visual_review, ...}` with allowlisted QC montage/probe fields; recovery ledger/poll responses suppress saved manifests, source videos, and raw upstream errors. Recover lost submits through `media_list_jobs(flow='continuity')` and resume by parent id; technical QC is not visual approval. See SKILL.md “Fast continuity windows”. |
+| `media_motion_qc` | `/motion_qc` (CPU job) | Deterministic diagnostic for an existing clip or assembled MP4. `source` must be a confined `media_jobs` video or staging-local input; `direction=right\|left\|up\|down`; optional normalized `track_region=[x,y,width,height]`; `max_frames=4..240` (default 120), `threshold=1..255` (default 18); forwards `client` and `non_blocking`. Invalid sources/options return safe validation errors without creating jobs. | Allowlisted `qc.motion` report reference with bounded metrics; manifests, samples, source paths, and raw upstream errors are suppressed, and `visual_review` remains `pending_visual_review`. |
 | `media_text_to_speech` | VO | `text, voice="trailer"\|library name\|ref wav path` | `{path}` |
 | `media_generate_music` | ACE-Step | `prompt, lyrics="", duration=30 (HARD CAP — see "Music duration cap"), seed=42` | `{path}` |
 | `media_sfx` | MMAudio SFX bed | `video, description, duration=8.0` | `{path}` |
@@ -76,6 +77,36 @@ endpoints are on `matrix:8189` (LAN-only).
 | `media_upscale_image(image, pipeline="a2", resolution=1080, noise_scale=0.0, seed=42)` | **still image upscale** (T2 2026-11-29, job, GPU) | `POST /upscale_image` | the stills sibling of `media_upscale_video`: `pipeline` `a2` (4xUltrasharp fast path, ~1 min, default) or `b` (SeedVR2 quality — `noise_scale`/`seed` apply to `b` only); `resolution` = longest-side target px (default 1080, ≥64; **aspect preserved** — a 16:9 in → 1080×608 out) → `{path, location, width, height, note}` — **print-quality comic panels (300 DPI pages), cover art** |
 | `media_separate_stems(audio, model="htdemucs", six_stems=false)` | **audio → stems** (T3 2026-11-29, job, GPU — demucs) | `POST /separate_stems` | `audio` must carry an audio stream (wav/mp3); `model` `htdemucs` (default) or `htdemucs_ft` (fine-tuned, higher quality, slower); `six_stems` false → `{vocals, accompaniment}`, true → `{vocals, drums, bass, other}` (all GPU-host paths) + `location` — **vocal/instrumental splits: karaoke, remixes, A/B vocal takes, clean instrumentals from generated songs**; ~2–4× source duration on the queue (a 3-min song ≈ 6–12 min) |
 | `media_lipsync(video, audio, face_box?, save_coord=false)` | MuseTalk v1.5 lip-sync (job, GPU 1) | `POST /lipsync` | `video` + `audio` (wav — must carry an audio stream; a TTS wav) → clip with the LOWER face re-animated to the audio (upper face untouched; source audio muxed in unchanged); `face_box` optional `[x1,y1,x2,y2]` pixel ints (absent = auto-detect; malformed → clean 400 at submit); `save_coord` → per-frame face boxes (pkl). Output duration ≈ audio length (keep the line shorter than the shot — F4). ~90 s for an 8 s clip → `{path, location, duration_s, width, height, audio_codecs, face_boxes?}` — **F8: post-render on `lip_sync_required` shots** |
+
+## Motion continuity and QC (2026-12-24)
+
+There are three distinct motion surfaces:
+
+1. **Existing clip or assembled MP4:** call `media_motion_qc` directly. Without
+   `track_region`, frame difference is only a scene-motion proxy; template
+   tracking requires a normalized region.
+2. **Continuity windows/shots:** raw schema-1 motion manifests explicitly set
+   `motion` and contiguous 1-based window `index` values. One shared
+   `manifest.motion` profile carries `direction`, optional normalized
+   `track_region`, and optional `constraints`; Matrix applies it to every
+   window prompt.
+3. **Final assembled cuts:** continuity `qc.motion` describes the assembled
+   cut, not each window. Analyze an existing window MP4 separately with
+   `media_motion_qc`; use the same wrapper for non-continuity final cuts.
+
+`overlap_frames` is frame duplication, not motion. Native single-window motion
+tests use `overlap_frames: 0`; the generic value `1` is not a motion default.
+Matrix native motion defaults are Wan/Wan-fast 81 frames at 16 fps and
+832×480, and LTXV 97 frames at 25 fps and 768×512. Motion-enabled prompts use
+contract v4; unchanged motion-disabled prompts retain the v3 fingerprint to
+avoid needless GPU rerenders.
+
+The 2026-12-24 motion-consistency work did not achieve the desired visual
+outcome, but improved the live QC tooling, diagnostics, and reusable
+continuity workflow over the prior state. For video with known motion issues,
+use at most three bounded attempts. If the issues remain, record them and let
+the result flow through for owner review with an explicit accepted-with-note
+record; this is not visual approval or automatic publication authorization.
 
 ## Film project store + films tools (2026-11-27, films handoff)
 

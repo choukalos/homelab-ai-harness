@@ -54,13 +54,38 @@ artifact and allowlisted QC/probe fields; saved manifests, source videos,
 private paths, and raw upstream errors are suppressed. Never put prompts or
 manifests in chat or command logs.
 
+## Motion profiles and report scope
+
+For raw schema-1 motion manifests, specify `motion` and each window's
+contiguous 1-based `index` explicitly. `manifest.motion` carries one shared
+`direction` (`right`, `left`, `up`, or `down`), optional normalized
+`track_region=[x,y,width,height]` (0–1 coordinates), and optional `constraints`.
+Matrix applies that profile to every window prompt; it is not a per-window
+motion report.
+
+`overlap_frames` is independent of motion. Use `overlap_frames: 0` for native
+single-window motion tests. The generic value `1` duplicates a boundary frame;
+it is not a motion default.
+
+`qc.motion` describes the final assembled cut. To analyze an existing window
+MP4 separately, use the live `media_motion_qc` wrapper. Do not infer per-window
+motion approval from the final report.
+
 ## QC and approval boundary
 
 Matrix technical probes can verify dimensions, fps, duration, frame counts,
 and artifact existence. They do **not** approve identity, direction, motion,
 object-pop, or seam quality. Inspect the returned seam montage and final video,
 and keep `visual_review` at `pending_visual_review` until an explicit human or
-vision review approves it. A finished job or technical QC pass is not visual approval.
+vision review approves it. A finished job, technical QC pass, or
+`motion_status=passed` is not visual approval.
+
+The 2026-12-24 motion-consistency work did not achieve the desired visual
+outcome, but it improved the live QC tooling, diagnostics, and reusable
+continuity workflow over the prior state. For video with known motion issues,
+use at most three bounded attempts. If the issues remain, record them and let
+the result flow through for owner review with an explicit accepted-with-note
+record; do not silently mark it passed or automatically publish it.
 
 Matrix currently rejects `polish.enabled: true` for continuity. Use
 `media_polish` separately on an approved result if a finishing pass is needed;

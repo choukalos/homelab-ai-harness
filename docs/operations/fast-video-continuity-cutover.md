@@ -61,10 +61,10 @@ live tool discovery, invalid-input validation with zero Matrix jobs, and a
 read-only audiobook regression check. No further Thor or Matrix deployment is
 pending for this wrapper/permissions work.
 
-The protected `fast-video-continuity` and `media-film` skill/reference edits
-remain governed by open proposal `tier2-thor-motion-qc-skill-handoff`.
-Applying those edits, another render, and publication are separate owner gates;
-this runbook does not authorize them.
+The `fast-video-continuity` and `media-film` skill/reference edits were applied
+under Chuck's explicit deterministic-test exception and the Thor handoff was
+closed and archived. Another render and publication remain separate owner
+gates; this runbook does not authorize them.
 
 ## Rollback
 
@@ -91,7 +91,11 @@ final motion/visual approval or publication is recorded.
 
 Overall, the motion-consistency work did not achieve the desired visual
 outcome, but it did improve the tooling, diagnostics, and reusable continuity
-workflow over the prior state. Further renders and publication require fresh
-owner approval and a suitable motion strategy. Real-book work, cloud TTS, and public publishing remain
-separate approval gates. See `docs/operations/motion_improvement.md` for the
-current evidence and recommendations.
+workflow over the prior state. For known motion defects, use at most three
+bounded attempts; if they remain, record the issues and let the result flow
+through for owner review with an accepted-with-note record, not a silent pass
+or automatic publication. Further renders and publication require fresh owner
+approval and a suitable motion strategy. Real-book work, cloud TTS, and public
+publishing remain separate approval gates. See
+`docs/operations/motion_improvement.md` for the current evidence and
+recommendations.
