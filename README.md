@@ -18,8 +18,9 @@ Personal homelab focused on:
   `mcp_media` deployment and live read-only gateway validation passed. The
   transcribe mock suite passed 57 checks after correcting its stale HTTP-error
   assertion. Synthetic continuity QA passed technical checks only; visual
-  review remains not approved. The separate `fast-video-continuity` Skill Hub
-  registration remains pending, and no wholesale skill registration was run.
+  review remains not approved. `fast-video-continuity` is registered and
+  enabled in the Skill Hub with its marketplace entry verified; no wholesale
+  skill registration was run.
 - Security baseline refreshed as root at `2026-12-22T20:56:26Z`; a read-only
   comparison found no current container, timer, or listener drift.
 - Security monitoring repairs are implemented and locally verified; see the

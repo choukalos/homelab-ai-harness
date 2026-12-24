@@ -25,6 +25,12 @@ A read-only empty submission using the unique client tag
 Matrix reported zero jobs for that tag. No render or other job mutation was
 performed by verification.
 
+Skill Hub registration was then completed for `fast-video-continuity`:
+version `1.0.0`, enabled, with source path `agents-skills/fast-video-continuity`
+and one verified `/claude-code/marketplace.json` entry (87 total). The plugin
+table is database-backed, so the marketplace update was immediately visible;
+no LiteLLM restart or separate Skill Hub container redeploy was required.
+
 ## Future cutover steps (Thor host)
 
 Run only after the reviewed harness commit is on `main` and Chuck has approved
@@ -35,16 +41,17 @@ the deploy:
 2. Rebuild and recreate only `mcp_media` using the targeted Compose command
    above. Do not restart the LiteLLM proxy, Caddy, ComfyUI, or the whole stack.
 3. Do not run `scripts/skill-hub-register.sh` when only one skill is wanted; it
-   processes every wrapper. This change does **not** register
-   `fast-video-continuity`. If that separate registration is approved, use the
-   single-skill `DELETE /claude-code/plugins/fast-video-continuity` followed by
+   processes every wrapper. The initial registration is complete. For a future
+   re-registration, use the single-skill `DELETE
+   /claude-code/plugins/fast-video-continuity` followed by
    `POST /claude-code/plugins`, then enable and verify that one plugin.
 4. Verify from an authenticated client without submitting a render:
    - `mcp_media` tools/list contains the six continuity parameters above.
    - An empty submission is rejected before a Matrix job is created; query the
      exact client tag read-only to confirm zero matching jobs.
    - A read-only `media_audiobook` history call still succeeds.
-   - Check Skill Hub metadata only if that separate registration was approved.
+   - Verify `/claude-code/marketplace.json` contains `fast-video-continuity`
+     and points to `agents-skills/fast-video-continuity`.
 
 ## Rollback
 
