@@ -5,12 +5,11 @@
 > Status: Historical planning doc. The table below reflects the July inventory;
 > read the **Current-state delta** first.
 >
-> **2026-12-21 cutover overlay:** target active aliases are `matrix-main`,
-> `matrix-main-fast`, `matrix-copywriter`, `studio-inkling-mini`, `embeddings`,
-> and `homelab-embedding-v1`; the default is `matrix-main`. The proposed
-> config on the task branch (committed but not applied) blocks
-> `matrix-coder`/`matrix-coder-fast`; the live config still lists them as
-> deprecated/unblocked. See
+> **2026-12-21 cutover; live overlay verified 2026-12-24:** active aliases are
+> `matrix-main`, `matrix-main-fast`, `matrix-copywriter`, `studio-inkling-mini`,
+> `embeddings`, and `homelab-embedding-v1`; the default-switch commit is
+> `2ba2e9d`. `matrix-coder`/`matrix-coder-fast` are blocked live and direct
+> calls return 403 on both proxy endpoints. See
 > `docs/thor_model_alias_registry.md` for the two rollback procedures. The
 > dated entries below are historical and are not a live alias inventory.
 

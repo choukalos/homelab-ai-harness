@@ -1739,3 +1739,18 @@ not runtime file reads — verified by grep).
   the live `litellm/config.yml` and running proxy are unchanged until the
   explicit idle-window apply. The commit/push records the staged migration;
   it does not mark the proposal applied.
+
+---
+
+## Addendum 2026-12-24 — live cutover verified; lifecycle closeout pending
+
+- The default-switch commit `2ba2e9d` and legacy-blocking commit `81c4250`
+  are applied. Direct probes to both harness LiteLLM endpoints returned 200
+  for `matrix-main` and `matrix-main-fast`, and 403 for `matrix-coder` and
+  `matrix-coder-fast`. Basalt serves `nemochonk-95b-mxfp4`. This supersedes
+  the staged/unapplied notes above.
+- Consumer recreates, key-scope migration, and a fresh creative-v2 baseline
+  were not re-verified in this review. The proposal file remains `open`; the
+  MySQL row could not be re-queried because the required admin-key CLI access
+  is unavailable from the Matrix review host. No lifecycle transition or
+  archive move was made.

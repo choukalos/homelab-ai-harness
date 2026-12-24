@@ -8,8 +8,19 @@
 > **Decision selected 2026-12-22:** Chuck selected **full blocking** with
 > `model_info.blocked: true` (hidden from `/v1/models`; direct calls return
 > 403). Hide-only `discoverable: false` was not selected. The apply/rollback
-> verifiers implement these full-block semantics. The proposed config is
-> committed on the task branch but has not been applied to the live proxy.
+> verifiers implement these full-block semantics.
+>
+> **Implementation overlay (2026-12-24):** the default-switch commit
+> `2ba2e9d` and legacy-blocking commit `81c4250` are applied. Direct probes
+> to both harness LiteLLM endpoints confirmed `matrix-coder` and
+> `matrix-coder-fast` return 403, `matrix-main` and `matrix-main-fast` return
+> 200, and Basalt serves `nemochonk-95b-mxfp4`. This supersedes the
+> staged/not-applied wording below.
+>
+> **Lifecycle:** the proposal remains `open` because the required admin-key
+> CLI transitions are unavailable from this review host. Consumer recreates,
+> key-scope migration, and a fresh creative-v2 baseline were not re-verified;
+> do not mark the whole proposal applied until those are confirmed.
 
 ## What
 

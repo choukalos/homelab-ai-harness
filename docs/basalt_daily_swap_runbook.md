@@ -1,7 +1,15 @@
 # Basalt Daily Swap Runbook — NemoChonk 95B MXFP4 → `matrix-main`
 
-Staged: 2026-12-21 (Phase 0 complete on both boxes; everything inert until the window).
-Status: **PENDING — proposed blocked-alias apply/default/consumer migration; manual idle window only, driven by chuck.** The committed config already contains matrix-main; this runbook does not authorize a live apply or recreate.
+Staged: 2026-12-21 (Phase 0 complete on both boxes).
+Status: **LITELLM CUTOVER APPLIED + VERIFIED 2026-12-24; full proposal closeout pending.**
+
+> **Completion overlay:** the default-switch commit `2ba2e9d` and legacy-blocking
+> commit `81c4250` are applied. On both proxy endpoints, `matrix-main` and
+> `matrix-main-fast` chat returned 200; `matrix-coder` and `matrix-coder-fast`
+> returned 403; Basalt serves `nemochonk-95b-mxfp4`. The staged/pending wording
+> below is historical. Consumer recreates, key-scope migration, and a fresh
+> creative-v2 baseline were not re-verified in this review, and the proposal
+> lifecycle remains open pending the admin-key CLI transitions.
 
 ## What the swap does
 
@@ -11,8 +19,7 @@ Status: **PENDING — proposed blocked-alias apply/default/consumer migration; m
 - **Thor litellm**: new names `matrix-main` / `matrix-main-fast` →
   `openai/nemochonk-95b-mxfp4` @ `http://matrix:8000/v1` with
   the Basalt API key from the `BASALT_API_KEY` environment variable; in the
-  proposed config on the task branch (committed but not applied),
-  `matrix-coder` / `matrix-coder-fast` are retained with
+  live Thor config retains `matrix-coder` / `matrix-coder-fast` with
   `model_info.blocked: true` (hidden from `/v1/models`, direct calls 403).
   They are not active rollback aliases until an unblocked config is restored
   and qwen38 is re-homed/serving. Costs on matrix-main/-fast: $3/M input,

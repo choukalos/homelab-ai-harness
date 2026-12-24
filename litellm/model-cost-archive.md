@@ -9,7 +9,7 @@ be auditable.
 
 Convention: when a model alias leaves the active set, its full pre-retirement
 entry is appended here BEFORE the change lands. A blocked alias may remain in
-`config.proposed.yml` solely as rollback material with
+`config.yml` (or a proposed config) solely as rollback material with
 `model_info.blocked: true`; it is not an active/live model. The archived YAML
 below records the pre-block entry and does not imply that the alias is still
 selectable.
@@ -18,27 +18,25 @@ selectable.
 
 ## 2026-12-21 — matrix-coder + matrix-coder-fast (qwen38-27b, vLLM matrix:8000)
 
-**Deprecated in the committed config; blocked in the uncommitted proposed
-config** (proposals/2026-12-21-tier1-litellm-matrix-main-alias.md). The
-committed config kept the entries as deprecated aliases per chuck 2026-12-21
-("keep the old names but mark deprecated; clean up later"). The proposed
-config adds `model_info.blocked: true`, hiding them from `/v1/models` and
-rejecting direct calls with 403. Superseded by **matrix-main** /
-**matrix-main-fast** (nemo chonk 95B mxfp4 on Basalt, matrix:8000). The new
-main model is larger (95B vs 27B dense), and Basalt takes the port-8000 slot.
-The legacy aliases' api_base still points at Basalt, so they cannot serve
-qwen38-27b until vLLM is re-homed. The weights remain on the matrix host;
-revival requires an unblocked config plus the appropriate upstream re-home.
+**Blocked in the live config by the 2026-12-22 blocking commit; re-verified
+2026-12-24** (proposals/2026-12-21-tier1-litellm-matrix-main-alias.md). Commit
+`81c4250` applied `model_info.blocked: true`, hiding both aliases from
+`/v1/models` and rejecting direct calls with 403 on both proxy endpoints.
+They were superseded by **matrix-main** / **matrix-main-fast** (nemo chonk
+95B mxfp4 on Basalt, matrix:8000). The new main model is larger (95B vs 27B
+dense), and Basalt took the port-8000 slot. The legacy aliases' api_base still
+points at Basalt, so they cannot serve qwen38-27b until vLLM is re-homed. The
+weights remain on the matrix host; revival requires an unblocked config plus
+the appropriate upstream re-home.
 
-**Rollback semantics (2026-12-21 follow-up)**: in the committed
-deprecated/unblocked config, a knob revert to matrix-coder is possible only
-after qwen38-27b is serving and the legacy reasoning scopes/key allowlists
-are restored. In the proposed blocked config that shortcut is invalid: use
-`scripts/litellm-config-rollback.sh <chosen-unblocked-backup>` first, then run
-`scripts/switch-default-model.sh matrix-coder` after Matrix qwen38 is live.
-The normal latest-backup proxy rollback and the full pre-matrix-main revert
-are documented separately in `docs/basalt_daily_swap_runbook.md` and
-`docs/thor_model_alias_registry.md`; do not confuse them.
+**Rollback semantics (current)**: a knob revert to matrix-coder is invalid
+while the aliases are blocked. Use
+`scripts/litellm-config-rollback.sh <chosen-unblocked-backup>` first, re-home
+and start qwen38, restore the legacy reasoning scopes/key allowlists, then run
+`scripts/switch-default-model.sh matrix-coder`. The normal latest-backup proxy
+rollback and the full pre-matrix-main revert are documented separately in
+`docs/basalt_daily_swap_runbook.md` and `docs/thor_model_alias_registry.md`;
+do not confuse them.
 
 **Cleanup pass (later, after the rollback window)**: remove both entries from
 the config, drop the deprecated-scope note in `.env`
@@ -75,8 +73,8 @@ matrix-main; a fresh live baseline is still required.
 Cost summary: **$0.75/M in, $4.50/M out, $0.075/M cache-write, $0.0075/M
 cache-read.** Window: 229376 (synced 2026-12-13 from upstream max_model_len
 262144 − 32768 output) — **re-synced 2026-12-21 to 163840** (upstream vLLM
-max_model_len now 196608; the live config was over-declaring by ~65k tokens
-— the 2026-12-12 incident class; the next litellm apply lands the honest
+max_model_len was 196608; the old live config over-declared by ~65k tokens
+— the 2026-12-12 incident class; the 2026-12-21 apply landed the honest
 number). This was the harness default model
 (`HARNESS_DEFAULT_MODEL` knob) from 2026-12-21 (consolidation) until the
 matrix-main switch.
@@ -121,7 +119,7 @@ scopes only if a thinking-off alias returns.
 
 | Model | in $/M | out $/M | note |
 |---|---|---|---|
-| matrix-coder / -fast (27B, legacy; blocked in proposed config) | 0.75 | 4.50 | original main; set "like an opus model" at a fraction (chuck, 2026-12-21) |
+| matrix-coder / -fast (27B, legacy; blocked live) | 0.75 | 4.50 | original main; set "like an opus model" at a fraction (chuck, 2026-12-21) |
 | **matrix-main (95B mxfp4)** | **3.00** | **15.00** | Sonnet-4 public frontier anchor; 4x the 27B |
 | **matrix-main-fast (95B mxfp4, thinking off)** | **3.00** | **15.00** | same backend + cost as matrix-main |
 | matrix-copywriter (gemma4:31b) | 0.10 | 0.10 | unchanged |

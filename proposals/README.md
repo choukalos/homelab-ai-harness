@@ -124,6 +124,17 @@ the gateway extraction callback.
   protected skill/reference edit was performed.
 - Applied [`tier2-dreamer-dedupe-detection-chuck-20261224`](archive/2026-12-24-tier2-dreamer-dedupe-detection-chuck-20261224.md): dreamer duplicate implications are now limited to reflection-eligible provenance, and cross-day open-proposal dedupe reads DB rows plus markdown files without transitioning either. Code commit `c4d5032` was deployed with the skill-only rebuild; `/health`, source hashes, and the deployed dreamer/provenance/cross-day checks passed. The live golden f04/f06 wording variability is recorded in the proposal as inconclusive. The same-evidence 2026-12-22 and 2026-12-23 rows remain open for separate cleanup; the Thor motion-QC handoff was not changed.
 
+- **`tier1-litellm-matrix-main-alias` live implementation verified:** the
+  default-switch commit `2ba2e9d` and legacy-blocking commit `81c4250` are
+  applied. Direct probes on both proxy endpoints returned 200 for
+  `matrix-main`/`matrix-main-fast` and 403 for `matrix-coder`/`matrix-coder-fast`;
+  Basalt serves `nemochonk-95b-mxfp4`. The proposal file remains `open`; the
+  MySQL row could not be re-queried because this host has no admin key.
+  Consumer/key-scope migration and a fresh creative-v2 baseline were not
+  re-verified, and no lifecycle transition or archive move was performed. The
+  proposal carries a dated implementation overlay; current alias docs now
+  describe the live blocked state.
+
 ## Previous current state (2026-12-23)
 
 - Updated open proposal [`tier2-filebridge-upload-cutover`](2026-12-23-tier2-filebridge-upload-cutover.md)
@@ -166,6 +177,10 @@ the gateway extraction callback.
 > that time because no admin key/runner was available; the statements below
 > were prior verification. The fresh check recorded above now confirms file↔DB
 > drift `0`. No existing proposal status was transitioned.
+>
+> **Superseded for live implementation state 2026-12-24:** see the current
+> state above. This section is retained as history; its staged/unblocked
+> description no longer describes the running proxy.
 
 - **`tier1-litellm-matrix-main-alias`** — **open (staged, not applied) 2026-12-21** (chuck + matrix): the litellm side of the default-model switch to **matrix-main** (nemo chonk **95B mxfp4**, `openai/nemochonk-95b-mxfp4`, on **Basalt** at matrix:8000 — replaces vLLM qwen38-27b on that port; Basalt is API-key gated: `BASALT_API_KEY` is populated in `.env` by chuck (never via chat/git)). Staged: `config.proposed.yml` (matrix-main + **matrix-main-fast** (thinking-off, fast convention); **matrix-coder/-fast retained as full-block rollback material in the proposed config on the task branch (committed but not applied)** (`model_info.blocked: true`: hidden/403); Chuck selected full blocking on 2026-12-22; hide-only was not selected; the live config still has them deprecated/unblocked. Fallbacks `matrix-main → studio-inkling-mini`, `matrix-copywriter → matrix-main`; a full legacy revert requires an unblocked older backup + qwen38 restore, not a knob-only switch); costs **$3/M in, $15/M out** (Sonnet-4 frontier anchor, 4x the 27B — chuck: align to frontier); `litellm/model-cost-archive.md` (durable cost record — NEW convention: retired/deprecated entries archived verbatim); `.env` `HOMELAB_QWEN_VLLM_MODELS=matrix-main,matrix-main-fast` (reasoning-guard scope — matrix's ask); apply script future-proofed (verify derives exact active/blocked model sets from the config, rejects blocked fallback edges and unexpected DB models, checks direct blocked 403s; `APPLY_PROBE_MODEL` env; in-container PyYAML pre-check); rollback script derives its expected set from the restored backup; switch script refuses blocked aliases, gains a live completion test, and the creative-regression v2 critic migration is staged (registry's standard switch checklist). Audits (2026-12-21): crontabs + systemd timers clean (no model refs); Grafana dashboards work unchanged (one stale panel description fixed); `lib/litellm-keys.sh` fixed a latent consolidation bug (KANBAN_MODEL literal fallback → knob-driven). **Also found**: live vLLM max_model_len shrank 262144→196608 — the live matrix-coder over-declares its window by ~65k (2026-12-12 incident class); the proposed config's deprecated entries are synced to the honest 163840 and the next apply lands it live. **Preconditions pending**: Basalt live on 8000, probe checklist (tool calling / vision / reasoning_effort / json_schema / max_model_len). Then: `APPLY_PROBE_MODEL=matrix-main scripts/litellm-config-apply.sh` → `scripts/switch-default-model.sh matrix-main` → manual runbook. File↔DB agree (`open`).
 
