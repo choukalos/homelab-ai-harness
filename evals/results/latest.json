@@ -1,0 +1,93 @@
+{
+  "suite": "golden-suite",
+  "suite_version": 1,
+  "label": "variance-probe",
+  "timestamp": "2026-12-25T02:51:11.391096+00:00",
+  "mode": "live",
+  "model": "matrix-main",
+  "samples_requested": 3,
+  "include_llm_judge": false,
+  "evals": [
+    {
+      "id": "f01",
+      "category": "harness-behavior",
+      "failure_class": "retry-storm-no-backoff",
+      "source": {
+        "refs": [
+          "kanban:39"
+        ],
+        "mined": "2026-12-13 P0-1 harvest"
+      },
+      "status": "scored",
+      "passed": true,
+      "duration_ms": 10055,
+      "usage": [
+        {
+          "prompt_tokens": 68,
+          "completion_tokens": 728
+        }
+      ],
+      "checks": [
+        {
+          "type": "contains_all",
+          "ok": true,
+          "detail": "all 2 present"
+        },
+        {
+          "type": "not_contains",
+          "ok": true,
+          "detail": "none present"
+        },
+        {
+          "type": "line_count_range",
+          "ok": true,
+          "detail": "lines=5 range=[3,14]"
+        }
+      ],
+      "output_preview": "1. Retry HTTP 500 with exponential backoff and jitter; honor `Retry-After` if provided.\n2. Wait approximately 1s, 2s, 4s, then 8s between attempts (\u00b120% jitter).\n3. Make at most 5 attempts total: the initial submission plus 4 retries.\n4. Reuse the same idempotency key to prevent duplicate media jobs.\n5. After the final failure, stop retrying, log the status and request ID, and fail the job for man"
+    },
+    {
+      "id": "f06",
+      "category": "media-pipeline",
+      "failure_class": "keyframe-defect-inherited",
+      "source": {
+        "refs": [
+          "kanban:31"
+        ],
+        "mined": "2026-12-13 P0-1 harvest"
+      },
+      "status": "scored",
+      "passed": false,
+      "duration_ms": 5027,
+      "usage": [
+        {
+          "prompt_tokens": 61,
+          "completion_tokens": 562
+        }
+      ],
+      "checks": [
+        {
+          "type": "contains_all",
+          "ok": false,
+          "detail": "missing=['keyframe']"
+        },
+        {
+          "type": "word_count_range",
+          "ok": true,
+          "detail": "words=74 range=[20,160]"
+        }
+      ],
+      "output_preview": "The root cause is the **shared upstream scene/geometry layer**\u2014the canonical 3D layout, scene graph, or reference/conditioning frame\u2014not the clip-level motion prompts. The wrong-side placement is baked into that source state and propagated to every clip, so motion changes cannot correct it.\n\nFix the object\u2019s transform/placement in the source of truth, update any dependent reference frames or masks"
+    }
+  ],
+  "summary": {
+    "total": 2,
+    "scored": 2,
+    "passed": 1,
+    "failed": 1,
+    "excluded_llm_judge": 0,
+    "skipped_stochastic": 0,
+    "errors": 0,
+    "pass_rate": 0.5
+  }
+}

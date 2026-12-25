@@ -1770,3 +1770,34 @@ not runtime file reads — verified by grep).
   route, service deployment, Caddy reload, access-group, or proposal transition
   was performed; `tier2-remote-proposals-crud` remains open for the normal
   acceptance/application gates.
+
+## Addendum 2026-12-25 — remote proposals MCP accepted + applied
+
+- `tier2-remote-proposals-crud` deployed live and verified: `mcp_harness`
+  container, skill-runner rebuild (the Dec-24 image held pre-branch code;
+  bind-mounted container tests had masked this), LiteLLM config apply,
+  `family-mcp-full` grant (17 servers). Live role checks passed: chuck
+  lifecycle, dylan propose-only with 403 on transition, other keys
+  default-deny (0 tools).
+- Golden comparison (matrix-main, fixed model): baseline 19/24 =
+  post-change 19/24. Mechanical REGRESSION verdict from a single f01
+  pass→fail flip root-caused as keyword variance via a 3-sample probe (f01
+  passed 3/3 with "backoff"; f06 unstable without "keyframe"); neither
+  fixture touches the changed surface. Accepted by Chuck 2026-12-25 with
+  evidence recorded; proposal archived as applied (file + MySQL row in
+  sync, drift 0).
+- Pending separate ops gate: Caddy 404 deny for `/api/proposals*` is on
+  disk; reload not yet performed.
+
+## Addendum 2026-12-25 — Caddy 2.11.9 security bump + deny activation
+
+- `tier2-caddy-security-update` (open → applied, Chuck): Caddy edge proxy
+  bumped 2.11.7 → 2.11.9 (routine security-maintenance bump; no specific
+  advisory recorded — Chuck does not have one at hand) and recreated. The
+  recreate also loaded the staged `/api/proposals*` 404 deny from
+  tier2-remote-proposals-crud, closing that pending ops gate.
+- Verified live: container image ID matches `caddy:2.11.9`, clean startup
+  logs, public routes intact (`/api/proposals*` and subpaths 404, pipeline
+  upload 401 without key, llm vhost 200 with live SSE through the new
+  proxy). No specific advisory was cited; the bump stands on Chuck's
+  security-maintenance request.

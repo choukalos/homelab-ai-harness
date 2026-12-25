@@ -1,6 +1,6 @@
 # MCP harness proposals — architecture
 
-- Status: draft (implementation task branch)
+- Status: applied — deployed + verified live 2026-12-25; proposal accepted → applied and archived
 - Date: 2026-12-24
 - Spec: `proposals/2026-12-22-tier2-remote-proposals-crud.md`
 
@@ -127,3 +127,9 @@ writes update its status, archive location, and review/applied evidence.
    inspect proposal drift and service logs.
 5. Roll back by removing the staged MCP registration/service and restoring the
    prior runner routes; retain the admin-key CLI path.
+
+**Rollout status (2026-12-25):** steps 1–2, the service rebuild/recreate, and
+the `family-mcp-full` grant are live and verified (live role checks + golden
+comparison in the proposal's Eval section). The Caddy deny reload was
+completed the same day via the Caddy 2.11.9 update + recreate
+(`tier2-caddy-security-update`); public `/api/proposals*` returns 404.

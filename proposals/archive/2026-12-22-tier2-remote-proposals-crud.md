@@ -2,7 +2,7 @@
 
 - slug: tier2-remote-proposals-crud
 - date: 2026-12-22
-- status: open
+- status: applied
 - tier: 2
 - target user: chuck
 - source: split from the `proposals/2026-12-01-image-cap` branch (commit `6c85f62`); original request dated 2026-12-01
@@ -97,16 +97,34 @@ remain the only key source.
   intended MCP-route exposure (staged; live verification pending).
 - **Before:** current `main` has admin-only proposal GET/transition endpoints,
   no `POST /api/proposals`, and no per-key lifecycle role model.
-- **After (task branch, not deployed):** throwaway endpoint suite `64/64`
-  passed; standalone lifecycle suite `38/38` passed; original proposal unit
-  suite `67/67` passed; MCP client suite `15/15` passed in the local test
-  image. Isolated MCP `tools/list` and SSE smoke tests passed, and the staged
-  Caddyfile passes `caddy validate`. Live LiteLLM MCP verification and the
-  required golden-suite comparison are still pending before
-  acceptance/application.
-- **Negative controls:** a non-lifecycle family key must not be able to
-  transition a proposal, and an unmapped key must not gain access through the
-  new MCP route.
+- **Branch verification:** throwaway endpoint suite `64/64` passed; standalone
+  lifecycle suite `38/38` passed; original proposal unit suite `67/67`
+  passed; MCP client suite `15/15` passed. Staged Caddyfile passes
+  `caddy validate`.
+- **Live verification (2026-12-25, after deploy):** `mcp_harness` container,
+  skill-runner rebuild, LiteLLM config apply, and `family-mcp-full` grant all
+  live. `tools/list` via LiteLLM: chuck 173 tools incl. all 4
+  `harness_proposals_*`; dylan 166 incl. all 4; analyst/product/marketing keys
+  see 0 tools (default-deny); bogus key 401. E2E `tools/call`: chuck list 200
+  (50 proposals); dylan list 200 (read allowed); dylan transition → 403
+  "lifecycle role required"; chuck transition passes the role guard (409 on
+  unknown slug); invalid-slug create → 400 with no write.
+- **Golden comparison (matrix-main, live, fixed model):** baseline
+  `20261225T021311Z` 19/24 = post-change `20261225T025005Z` 19/24 (identical
+  pass rate 79.2%). Mechanical verdict `REGRESSION` from a single f01
+  pass→fail flip; root-caused as keyword variance, not behavior change: the
+  post-change f01 output was a correct retry strategy missing only the literal
+  needle "backoff", and a 3-sample probe (`20261225T025126Z`, no change
+  between runs) passed f01 3/3 with "backoff" while f06 failed without
+  "keyframe" — both fixtures are keyword-unstable and neither touches the
+  proposals/MCP surface. Accepted by Chuck 2026-12-25 with this evidence
+  recorded (`evals/results/cmp-tier2-remote-proposals-crud.json`).
+- **Negative controls (live):** non-lifecycle family key receives 403 on
+  transition; unmapped/other keys gain no MCP tools.
+- **Ops follow-up — RESOLVED 2026-12-25:** the Caddy 404 deny for
+  `/api/proposals*` was activated by the Caddy 2.11.9 update + recreate
+  (see `tier2-caddy-security-update`); public `/api/proposals*` now returns
+  404 and the generic proxy no longer forwards proposal paths.
 
 ## Risk and rollback
 
@@ -121,5 +139,14 @@ added.
 ## Files touched
 
 - `proposals/2026-12-22-tier2-remote-proposals-crud.md` (this record)
-- Implementation files listed above are task-branch changes; no deployment or
-  proposal status transition has been performed by this record update.
+- Deployed and verified live 2026-12-25 (MCP container, skill-runner rebuild,
+  LiteLLM config apply, access-group grant); accepted → applied by Chuck the
+  same day. The Caddy deny reload followed via the 2.11.9 update + recreate
+  later the same day (tier2-caddy-security-update).
+
+## Reviewed
+- reviewed: 2026-12-25T02:53:26.030793+00:00
+
+## Applied
+- applied: 2026-12-25T02:53:26.270773+00:00
+- reviewed: 2026-12-25T02:53:26.270773+00:00

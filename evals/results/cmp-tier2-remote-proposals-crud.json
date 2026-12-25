@@ -1,0 +1,58 @@
+{
+  "before": {
+    "label": "baseline",
+    "timestamp": "2026-12-25T02:11:40.115710+00:00",
+    "mode": "live",
+    "model": "matrix-main",
+    "pass_rate": 0.7917,
+    "summary": {
+      "total": 24,
+      "scored": 24,
+      "passed": 19,
+      "failed": 5,
+      "excluded_llm_judge": 0,
+      "skipped_stochastic": 0,
+      "errors": 0,
+      "pass_rate": 0.7917
+    }
+  },
+  "after": {
+    "label": "post-change",
+    "timestamp": "2026-12-25T02:48:55.032313+00:00",
+    "mode": "live",
+    "model": "matrix-main",
+    "pass_rate": 0.7917,
+    "summary": {
+      "total": 24,
+      "scored": 24,
+      "passed": 19,
+      "failed": 5,
+      "excluded_llm_judge": 0,
+      "skipped_stochastic": 0,
+      "errors": 0,
+      "pass_rate": 0.7917
+    }
+  },
+  "pass_rate_delta": 0.0,
+  "regressions": [
+    "f01"
+  ],
+  "improvements": [
+    "f06"
+  ],
+  "flips": [
+    {
+      "id": "f01",
+      "from": "pass",
+      "to": "fail"
+    },
+    {
+      "id": "f06",
+      "from": "fail",
+      "to": "pass"
+    }
+  ],
+  "first_pass_kpi_before": null,
+  "first_pass_kpi_after": null,
+  "verdict": "REGRESSION \u2014 do not apply (revert; Principle 4)"
+}

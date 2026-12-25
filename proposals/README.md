@@ -130,7 +130,12 @@ one-command revert path. The log is flag-only: never auto-deleted.
 (personal keys auto-sync, household opt-in); decided BEFORE P2-3 builds
 the gateway extraction callback.
 
-## Current state (2026-12-24)
+## Current state (2026-12-25)
+
+- Applied and archived [`tier2-remote-proposals-crud`](archive/2026-12-22-tier2-remote-proposals-crud.md): remote proposals lifecycle via the internal `mcp_harness` MCP SSE server with per-key roles (chuck lifecycle; family read/create with 403 on transitions). Deployed and verified live 2026-12-25 (MCP container, skill-runner rebuild, LiteLLM config apply, `family-mcp-full` grant); golden comparison baseline = post-change 19/24 with the f01 flip root-caused as keyword variance (3-sample probe). The Caddy deny reload followed via the Caddy 2.11.9 update the same day.
+- Applied and archived [`tier2-caddy-security-update`](archive/2026-12-25-tier2-caddy-security-update.md): Caddy edge proxy bumped 2.11.7 → 2.11.9 (security-maintenance bump; no specific advisory recorded) and recreated — which also activated the staged `/api/proposals*` 404 deny. Verified live: container on the 2.11.9 image, clean logs, public routes intact (`/api/proposals*` 404, pipeline upload 401 without key, llm vhost 200 with SSE).
+
+## Previous current state (2026-12-24)
 
 - Closed [`tier1-litellm-matrix-main-alias`](archive/2026-12-21-tier1-litellm-matrix-main-alias.md): accepted and marked **applied** at Chuck's direction. Live verification on 2026-12-24: `matrix-main` completion HTTP 200; `/v1/models` contains exactly six models including `matrix-main`/`matrix-main-fast`; `matrix-coder` and `matrix-coder-fast` are hidden and direct completions return HTTP 403 `Model is blocked`. Host/container config MD5 matches and `litellm-proxy` is healthy.
 - Applied and archived [`tier2-thor-motion-qc-skill-handoff`](archive/2026-12-24-tier2-thor-motion-qc-skill-handoff.md):
