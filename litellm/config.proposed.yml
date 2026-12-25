@@ -540,6 +540,16 @@ mcp_servers:
       - Authorization
     timeout: 7200
 
+  # Proposed 2026-12-24 — remote harness tools (tier2-remote-proposals-crud).
+  # Staged inert; apply only through scripts/litellm-config-apply.sh after the
+  # MCP container and family-mcp-full access-group grant are approved.
+  mcp_harness:
+    transport: sse
+    url: http://mcp_harness:8000/sse
+    extra_headers:
+      - Authorization
+    timeout: 7200
+
   mcp_kanban:
     transport: http
     url: http://mcp_kanban:3000/mcp

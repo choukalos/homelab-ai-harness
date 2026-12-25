@@ -397,6 +397,20 @@ services:
     networks:
       - ai-net
 
+  # --- Harness (mcp_harness): role-scoped harness tools ---------------------
+  # Thin caller-identity client; deliberately no service/Chuck key fallback.
+  # LiteLLM reaches it on ai-net; no host port or public Caddy route.
+  mcp_harness:
+    build:
+      context: ../mcp/servers/harness
+    container_name: mcp_harness
+    environment:
+      - SKILL_RUNNER_URL=http://skill-runner:8091
+      - HARNESS_TIMEOUT_S=20
+    restart: unless-stopped
+    networks:
+      - ai-net
+
   # --- Kanban (mcp_kanban): LLM task queue + grooming + execution ----------
   # Stateful service (not a thin client): Fastify GUI + REST + MCP
   # (streamable HTTP at /mcp) + in-process Pi agent sessions + orchestrator.

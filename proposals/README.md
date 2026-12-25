@@ -29,6 +29,21 @@ cli/proposals.sh dismiss <slug>
 cli/proposals.sh mark-applied <slug>
 ```
 
+Remote MCP access is provided by the staged `mcp_harness` server (not a public
+Caddy route). A staged Caddy 404 deny for `/api/proposals*` prevents the
+existing generic public `/api/*` proxy from exposing the runner routes; applying
+or reloading that config is separately gated. Its `harness_proposals_*` tools
+use the caller's LiteLLM key:
+Chuck's configured lifecycle identity and the admin key can perform explicit
+human lifecycle transitions; Dylan and other configured family identities can
+list/get/create only. New remote creates always start `open`, and the runner
+keeps the Markdown and MySQL records synchronized, including archive moves.
+Automated reflection/dreamer loops remain create-only and never transition.
+
+The CLI also supports `create [payload.json]` (JSON on stdin when omitted).
+For remote CLI use, set `PROPOSALS_REMOTE=1` and `PROPOSALS_API_KEY`; the
+default admin-key path is unchanged. Keys are never printed or committed.
+
 State lives in two places, keyed by **slug** (canonical):
 
 - **Markdown file** in this directory — the human-readable proposal
@@ -97,11 +112,12 @@ moves tiers until the golden suite (P0-1) has measured them safe AND
 Chuck approves the tier change. Negative results (an operation that earned
 demotion or failed to earn promotion) are recorded in the §3 registry.
 
-**Human transition path:** C-tier proposals transition ONLY through this
+**Human transition path:** C-tier proposals transition only through this
 directory's lifecycle (`cli/proposals.sh list/show/accept/dismiss/
-mark-applied`, admin key). Automated loops call `proposals.insert(...,
-status="open")` and NEVER transition — enforced by the propose-only AST
-guard (`skills/runner/memory/tests/test_propose_only_guard.py`).
+mark-applied`, admin key, or Chuck's explicitly invoked `mcp_harness`
+lifecycle identity). Automated loops call `proposals.insert(..., status="open")`
+and NEVER transition — enforced by the propose-only AST guard
+(`skills/runner/memory/tests/test_propose_only_guard.py`).
 
 **Uniform Tier logging (P1-4):** every automatic write lands in one sink
 (`MEMORY_TIER_LOG`, default `/home/chuck/data/user-model/tier_log.jsonl`

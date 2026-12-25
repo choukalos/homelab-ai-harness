@@ -31,7 +31,7 @@ from typing import Any, List, Optional
 from fastapi import FastAPI, Header, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
 from httpx import AsyncClient, Timeout
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from memory.identity import (
     RequestContext,
@@ -2570,12 +2570,66 @@ def sessions_get(
 
 
 # ---------------------------------------------------------------------------
-# Harness change proposals (Phase 3) — admin-key protected
+# Harness change proposals — role-aware MCP/LAN API
 # ---------------------------------------------------------------------------
-# The weekly harness_reflection skill (Tier 1, PROPPOSE ONLY) creates
-# `open` rows + markdown files in proposals/. Humans drive the lifecycle
-# (open -> accepted | dismissed -> applied) via cli/proposals.sh / these
-# endpoints. Admin-key guarded like /api/memory/* and /api/sessions/*.
+# The weekly harness_reflection and dreamer bridges remain propose-only. The
+# remote mcp_harness surface uses the caller's key; the existing admin key is
+# still accepted for CLI/LAN callers. Lifecycle user IDs are explicit config,
+# never raw key values.
+
+def _proposal_ids(env_name: str, default: str) -> set[str]:
+    raw = os.environ.get(env_name, default)
+    return {part.strip() for part in raw.split(",") if part.strip()}
+
+
+def _proposal_role(x_api_key: Optional[str]) -> str:
+    """Return admin/lifecycle/family, or reject without logging the key."""
+    if not x_api_key:
+        raise HTTPException(status_code=403, detail="Invalid or unauthorized API key")
+    admin_keys = {
+        part.strip() for part in MEMORY_ADMIN_API_KEY.split(",") if part.strip()
+    }
+    if x_api_key in admin_keys:
+        return "admin"
+    user_id = resolve_user_id(x_api_key)
+    guest_ids = _proposal_ids("MEMORY_GUEST_USER_IDS", "")
+    if user_id in (USER_UNKNOWN, USER_SERVICE) or user_id in guest_ids:
+        raise HTTPException(status_code=403, detail="Invalid or unauthorized API key")
+    if user_id in _proposal_ids("PROPOSALS_LIFECYCLE_USER_IDS", "chuck"):
+        return "lifecycle"
+    if user_id in _proposal_ids("PROPOSALS_FAMILY_USER_IDS", "chuck,dylan"):
+        return "family"
+    raise HTTPException(status_code=403, detail="Invalid or unauthorized API key")
+
+
+def _require_proposal_read_create(x_api_key: Optional[str]) -> str:
+    return _proposal_role(x_api_key)
+
+
+def _require_proposal_lifecycle(x_api_key: Optional[str]) -> str:
+    role = _proposal_role(x_api_key)
+    if role == "family":
+        raise HTTPException(
+            status_code=403,
+            detail="Proposal lifecycle requires the Chuck/lifecycle role",
+        )
+    return role
+
+
+class ProposalCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    slug: str
+    title: str
+    what: str
+    why: str
+    risk: str
+    eval: str
+    prediction: str
+    evidence: List[str] = Field(default_factory=list)
+    target_files: List[str] = Field(default_factory=list)
+    tier: int = Field(default=2, ge=1, le=3)
+
 
 @app.get("/api/proposals")
 def proposals_list(
@@ -2583,8 +2637,8 @@ def proposals_list(
     limit: int = 50,
     x_api_key: Optional[str] = Header(None),
 ) -> dict:
-    """List harness change proposals, newest first (admin)."""
-    _require_admin(x_api_key)
+    """List harness change proposals, newest first (family read or lifecycle)."""
+    _require_proposal_read_create(x_api_key)
     if status is not None and status not in proposals.STATUSES:
         raise HTTPException(
             status_code=400,
@@ -2601,8 +2655,8 @@ def proposals_list(
 
 @app.get("/api/proposals/{slug}")
 def proposals_show(slug: str, x_api_key: Optional[str] = Header(None)) -> dict:
-    """Show one proposal by slug (admin)."""
-    _require_admin(x_api_key)
+    """Show one proposal by slug (family read or lifecycle)."""
+    _require_proposal_read_create(x_api_key)
     try:
         row = proposals.get(slug)
     except proposals.ProposalsUnavailable:
@@ -2614,28 +2668,60 @@ def proposals_show(slug: str, x_api_key: Optional[str] = Header(None)) -> dict:
     return row
 
 
+@app.post("/api/proposals")
+def proposals_create(
+    body: ProposalCreateRequest, x_api_key: Optional[str] = Header(None)
+) -> dict:
+    """Create an open proposal; callers cannot choose a lifecycle status."""
+    _require_proposal_read_create(x_api_key)
+    try:
+        return proposals.create_remote(
+            slug=body.slug,
+            title=body.title,
+            what=body.what,
+            why=body.why,
+            risk=body.risk,
+            evaluation=body.eval,
+            prediction=body.prediction,
+            evidence=body.evidence,
+            target_files=body.target_files,
+            tier=body.tier,
+        )
+    except proposals.ProposalValidationError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    except proposals.ProposalStateError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except proposals.ProposalsUnavailable:
+        raise HTTPException(status_code=503, detail="Proposals index unavailable (MySQL)")
+    except Exception:  # noqa: BLE001 - do not expose internal/upstream details
+        logger.exception("Proposal create failed")
+        raise HTTPException(status_code=502, detail="Proposals create failed")
+
+
 @app.post("/api/proposals/{slug}/{new_status}")
 def proposals_transition(
     slug: str, new_status: str, x_api_key: Optional[str] = Header(None)
 ) -> dict:
-    """Transition a proposal's status (admin, human-driven).
+    """Transition a proposal's status (lifecycle/admin, human-driven).
 
-    Allowed: open -> accepted | dismissed; accepted -> applied. Anything
-    else is a 409 (the reflection skill never calls this — Tier 2 apply
-    steps are a human decision).
+    Allowed: open -> accepted | dismissed; accepted -> applied. Family
+    propose-only callers receive 403; invalid transitions remain 409.
     """
-    _require_admin(x_api_key)
+    _require_proposal_lifecycle(x_api_key)
     if new_status not in proposals.STATUSES:
         raise HTTPException(
             status_code=400,
             detail=f"Invalid status {new_status!r} (one of {list(proposals.STATUSES)})",
         )
     try:
-        row = proposals.transition(slug, new_status)
+        row = proposals.transition_synced(slug, new_status)
     except proposals.ProposalsUnavailable:
         raise HTTPException(status_code=503, detail="Proposals index unavailable (MySQL)")
-    except Exception as exc:  # noqa: BLE001
-        raise HTTPException(status_code=502, detail=f"Proposals update failed: {exc}")
+    except proposals.ProposalStateError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except Exception:  # noqa: BLE001 - do not expose internal/upstream details
+        logger.exception("Proposal update failed")
+        raise HTTPException(status_code=502, detail="Proposals update failed")
     if row is None:
         raise HTTPException(
             status_code=409,

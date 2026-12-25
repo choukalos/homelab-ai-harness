@@ -180,6 +180,11 @@ services:
       # become OPEN proposal records in proposals/ (never applied).
       - MEMORY_DREAMER_PROPOSALS_ENABLED=${MEMORY_DREAMER_PROPOSALS_ENABLED:-true}
       - MEMORY_DREAMER_PROPOSALS_DIR=${MEMORY_DREAMER_PROPOSALS_DIR:-/home/chuck/homelab/proposals}
+      # Remote proposals API: confined Markdown root + explicit user-ID roles.
+      # These are user IDs, not key values; family keys remain read/create only.
+      - PROPOSALS_DIR=/home/chuck/homelab/proposals
+      - PROPOSALS_LIFECYCLE_USER_IDS=${PROPOSALS_LIFECYCLE_USER_IDS:-chuck}
+      - PROPOSALS_FAMILY_USER_IDS=${PROPOSALS_FAMILY_USER_IDS:-chuck,dylan}
       # M3 profile auto-learn (memory_todo.md TODO 3 / Q13): profile
       # bullets auto-learn from consolidated memory (no approval gate);
       # files live OUTSIDE the repo, 0600, provenance + revertible.

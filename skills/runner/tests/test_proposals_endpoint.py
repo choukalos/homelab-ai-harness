@@ -55,12 +55,17 @@ from datetime import datetime, timedelta, timezone
 # Env must be set BEFORE importing main (identity resolver + modules read
 # it at import / first use).
 os.environ["SKILL_RUNNER_LOG_DIR"] = "/tmp/sr-test-logs"
-os.environ["MEMORY_USER_KEYS"] = "chuck=KEY_CHUCK,dylan=KEY_DYLAN,service=KEY_SERVICE"
-os.environ["KEY_CHUCK"] = "sk-test-chuck-key"
-os.environ["KEY_DYLAN"] = "sk-test-dylan-key"
-os.environ["KEY_SERVICE"] = "sk-test-service-key"
-os.environ["MEMORY_ADMIN_API_KEY"] = "sk-test-admin-key"
+os.environ["MEMORY_USER_KEYS"] = (
+    "chuck=KEY_CHUCK,dylan=KEY_DYLAN,service=KEY_SERVICE,coworker=KEY_GUEST"
+)
+os.environ["KEY_CHUCK"] = "test-chuck-key"
+os.environ["KEY_DYLAN"] = "test-dylan-key"
+os.environ["KEY_SERVICE"] = "test-service-key"
+os.environ["KEY_GUEST"] = "test-guest-key"
+os.environ["MEMORY_GUEST_USER_IDS"] = "coworker"
+os.environ["MEMORY_ADMIN_API_KEY"] = "test-admin-key"
 os.environ["SESSIONS_DATA_ROOT"] = tempfile.mkdtemp(prefix="proposals-e2e-")
+os.environ["PROPOSALS_DIR"] = tempfile.mkdtemp(prefix="proposals-api-files-")
 os.environ["MEMORY_ENABLED"] = "false"
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -88,11 +93,26 @@ def check(name: str, cond: bool, detail: str = ""):
         FAILURES.append(name)
 
 
-ADMIN = {"X-API-Key": "sk-test-admin-key"}
-USER = {"X-API-Key": "sk-test-chuck-key"}
+ADMIN = {"X-API-Key": os.environ["MEMORY_ADMIN_API_KEY"]}
+CHUCK = {"X-API-Key": os.environ["KEY_CHUCK"]}
+FAMILY = {"X-API-Key": os.environ["KEY_DYLAN"]}
+SERVICE = {"X-API-Key": os.environ["KEY_SERVICE"]}
+GUEST = {"X-API-Key": os.environ["KEY_GUEST"]}
+UNKNOWN = {"X-API-Key": "unknown"}
 
 SLUG_A = "add-inflight-job-checkpoint"
 SLUG_B = "publish-file-subdirectory-enum-test"
+CREATE_PAYLOAD = {
+    "slug": "tier2-api-create",
+    "title": "Remote API create test",
+    "what": "Create through the role-aware API",
+    "why": "Regression coverage",
+    "risk": "Dismiss the test proposal",
+    "eval": "Before/after endpoint checks",
+    "prediction": "The new record starts open",
+    "evidence": ["test:api-create"],
+    "target_files": ["docs/operations/example.md"],
+}
 
 # Ensure DB-down state (no lifespan ran; assert the degradation is real).
 check("proposals index DB-down (no live MySQL in test)",
@@ -102,14 +122,39 @@ check("proposals index DB-down (no live MySQL in test)",
 # Auth (DB-down state — 403 must fire before any DB access)
 # ---------------------------------------------------------------------------
 
-print("== proposals admin API: auth ==")
-for headers, label in [(None, "no key"), (USER, "user key")]:
+print("== proposals role API: auth ==")
+for headers, label in [
+    (None, "no key"),
+    (UNKNOWN, "unmapped key"),
+    (SERVICE, "service key"),
+    (GUEST, "guest key"),
+]:
     r = client.get("/api/proposals", headers=headers)
     check(f"list {label} -> 403", r.status_code == 403, f"got {r.status_code}")
     r = client.get(f"/api/proposals/{SLUG_A}", headers=headers)
     check(f"show {label} -> 403", r.status_code == 403, f"got {r.status_code}")
     r = client.post(f"/api/proposals/{SLUG_A}/accepted", headers=headers)
     check(f"transition {label} -> 403", r.status_code == 403, f"got {r.status_code}")
+    r = client.post("/api/proposals", headers=headers, json=CREATE_PAYLOAD)
+    check(f"create {label} -> 403", r.status_code == 403, f"got {r.status_code}")
+
+# Chuck is the configured lifecycle user; Dylan is family read/create only.
+# With the DB down, authorized calls reach the expected 503; family lifecycle
+# calls must fail closed with 403 before any DB access.
+for headers, label in [(CHUCK, "Chuck lifecycle"), (FAMILY, "Dylan family")]:
+    for method, path, label_suffix in [
+        ("GET", "/api/proposals", "list"),
+        ("GET", f"/api/proposals/{SLUG_A}", "show"),
+    ]:
+        r = client.request(method, path, headers=headers)
+        check(f"{label_suffix} {label} + DB down -> 503",
+              r.status_code == 503, f"got {r.status_code}")
+r = client.post(f"/api/proposals/{SLUG_A}/accepted", headers=CHUCK)
+check("Chuck lifecycle transition + DB down -> 503", r.status_code == 503)
+r = client.post(f"/api/proposals/{SLUG_A}/accepted", headers=FAMILY)
+check("Dylan family transition -> 403", r.status_code == 403, f"got {r.status_code}")
+r = client.post("/api/proposals", headers=FAMILY, json=CREATE_PAYLOAD)
+check("Dylan family create + DB down -> 503", r.status_code == 503, f"got {r.status_code}")
 
 # ---------------------------------------------------------------------------
 # Validation (DB down — 400 must fire before any DB access)
@@ -193,9 +238,22 @@ def _stub_transition(slug, new_status):
     return dict(updated)
 
 
+CREATE_CALLS = []
+
+
+def _stub_create_remote(**kwargs):
+    CREATE_CALLS.append(kwargs)
+    created = dict(kwargs)
+    created["status"] = "open"
+    created["created_at"] = "2026-12-24T00:00:00+00:00"
+    created["reviewed_at"] = None
+    return {"created": True, "proposal": created}
+
+
 proposals.list_proposals = _stub_list
 proposals.get = _stub_get
-proposals.transition = _stub_transition
+proposals.transition_synced = _stub_transition
+proposals.create_remote = _stub_create_remote
 proposals._DB_AVAILABLE = True
 
 print("== proposals admin API: happy path (stubbed module) ==")
@@ -224,8 +282,28 @@ check("show 200",
 r = client.get("/api/proposals/does-not-exist", headers=ADMIN)
 check("show missing -> 404", r.status_code == 404, f"got {r.status_code}")
 
-r = client.post(f"/api/proposals/{SLUG_A}/accepted", headers=ADMIN)
-check("transition open->accepted 200",
+# Family read/create is available without lifecycle rights.
+r = client.get("/api/proposals", headers=FAMILY)
+check("family list 200", r.status_code == 200, f"got {r.status_code}")
+r = client.get(f"/api/proposals/{SLUG_A}", headers=FAMILY)
+check("family show 200", r.status_code == 200, f"got {r.status_code}")
+r = client.post(f"/api/proposals/{SLUG_A}/accepted", headers=FAMILY)
+check("family transition remains 403 after auth", r.status_code == 403,
+      f"got {r.status_code}")
+
+r = client.post("/api/proposals", headers=FAMILY, json=CREATE_PAYLOAD)
+check("family create 200", r.status_code == 200, f"got {r.status_code}")
+check("family create forces open", r.json()["proposal"]["status"] == "open")
+check("create maps eval to storage helper",
+      CREATE_CALLS[-1]["evaluation"] == CREATE_PAYLOAD["eval"])
+r = client.post("/api/proposals", headers=FAMILY,
+                json={**CREATE_PAYLOAD, "status": "applied"})
+check("caller-selected applied status rejected", r.status_code == 422,
+      f"got {r.status_code}")
+
+# Chuck's resolved family identity has full lifecycle access.
+r = client.post(f"/api/proposals/{SLUG_A}/accepted", headers=CHUCK)
+check("Chuck lifecycle transition open->accepted 200",
       r.status_code == 200 and r.json()["status"] == "accepted"
       and r.json()["reviewed_at"] is not None)
 

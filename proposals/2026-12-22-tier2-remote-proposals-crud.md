@@ -9,27 +9,38 @@
 
 ## What
 
-Make the complete proposals lifecycle available remotely to family LiteLLM
-keys while preserving propose-only access for other family users.
+Make the complete proposals lifecycle available remotely through a general
+`mcp_harness` MCP server while preserving propose-only access for other family
+users. Chuck approved the MCP-only design and role assignment on 2026-12-24;
+no public Caddy route is in scope.
 
-1. Add a Caddy route on `siri.choukalos.com` for `/api/proposals/*`, proxying
-   to the skill-runner without creating a new DNS record.
+1. Add an internal `mcp_harness` SSE server with `harness_proposals_*` tools,
+   leaving the namespace available for future harness tools. LiteLLM forwards
+   the caller's Authorization header; the MCP server forwards it as X-API-Key
+   and has no Chuck/service-key fallback.
 2. Resolve the caller with the existing `resolve_user_id(x_api_key)` identity
-   mechanism and apply two roles:
+   mechanism and apply explicit roles:
    - **Chuck / lifecycle role:** read, create, accept, dismiss, and mark
-     applied. Configure the lifecycle user set explicitly rather than
-     hard-coding an undocumented key.
-   - **Other family keys / propose-only role:** read and create proposals;
+     applied. `PROPOSALS_LIFECYCLE_USER_IDS` defaults to `chuck`.
+   - **Family / propose-only role:** read and create proposals;
      lifecycle transitions return a clear `403`.
-   - Unmapped or unauthorized keys remain rejected.
-3. Add an idempotent `POST /api/proposals` create endpoint. It must validate
-   slugs, force new records to `open`, and never allow a caller to choose a
-   terminal or applied status.
-4. Preserve existing admin-key behavior for the CLI and LAN callers. Add a
-   remote CLI mode and document the route, role model, and rollback path.
+     `PROPOSALS_FAMILY_USER_IDS` defaults to `chuck,dylan` and can be extended
+     with resolved user IDs, never key values.
+   - Unmapped, guest, service, and unauthorized keys remain rejected.
+3. Add an idempotent `POST /api/proposals` create endpoint. It validates
+   slugs and repo-relative target files, forces new records to `open`, rejects
+   caller-supplied lifecycle statuses, and keeps Markdown/MySQL state in sync.
+4. Preserve existing admin-key behavior for the CLI and LAN callers. Add an
+   opt-in remote CLI mode (`PROPOSALS_REMOTE=1` + `PROPOSALS_API_KEY`) and
+   document the MCP route, role model, and rollback path.
+5. Stage a Caddy 404 deny for `/api/proposals*` ahead of the existing generic
+   public `/api/*` proxy, preventing that proxy from exposing the new runner
+   routes. This is a deny rule, not a public proposal route; applying or
+   reloading Caddy remains separately gated.
 
-This is a proposal record only. No route, endpoint, role, or deployment
-change has been implemented by this split.
+Implementation is on `task/remote-proposals-mcp-20261224`; this record remains
+open until the normal acceptance/application gates. Deployment and LiteLLM
+access-group changes are not performed by the implementation branch.
 
 ## Why
 
@@ -44,53 +55,71 @@ per-key role-model intent separately.
 
 ## Scope and files
 
-Implementation targets, not changes made by this proposal:
+Implementation targets:
 
-- `caddy/Caddyfile`
-- `skills/runner/main.py`
-- `skills/runner/proposals.py` only if the create path needs a wrapper
+- `mcp/servers/harness/` (new MCP server, container metadata, tests, README)
+- `skills/runner/main.py` (role-aware routes and create endpoint)
+- `skills/runner/proposals.py` (confined Markdown + MySQL lifecycle helper)
+- `skills/runner/tests/test_proposals_endpoint.py`
+- `skills/runner/tests/test_proposal_lifecycle.py` (new)
 - `cli/proposals.sh`
-- `docs/thor_public_access_model.md`
-- `proposals/README.md`
+- `caddy/Caddyfile` (staged MCP-only deny; not applied/reloaded)
+- `compose/compose.mcp.yml`, `compose/compose.skill-runner.yml`
+- `litellm/config.proposed.yml` (staged registration only)
+- `docs/harness/MCP_HARNESS_PROPOSALS.md`, `docs/thor_mcp_architecture.md`,
+  `docs/harness/IMPROVEMENT_STATE.md`
+- `README.md`, `mcp/servers/README.md`, `proposals/README.md`
 - `proposals/2026-12-22-tier2-remote-proposals-crud.md` (this record)
+
+The existing runner mount already confines proposal writes to
+`/home/chuck/homelab/proposals`; no repo-wide write mount is needed. The Caddy
+deny is required because the pre-existing generic public `/api/*` handler
+would otherwise forward proposal paths to skill-runner after deployment.
 
 No secret values belong in the proposal or Git. Existing protected key files
 remain the only key source.
 
 ## Preconditions and approval gates
 
-- Chuck must approve the public route and the lifecycle-role assignment
-  before implementation or deployment.
+- Chuck approved the MCP-only surface and lifecycle-role assignment on
+  2026-12-24. A direct public Caddy route would require a separate proposal.
 - Keep the admin-key path backward compatible and do not print or commit key
   material.
-- Review the public auth surface and test both family roles before applying.
+- Review the internal auth surface and test Admin, Chuck, Dylan, unknown,
+  guest, and service identities before deployment. Deployment, access-group
+  changes, Caddy reload, and service recreation remain separately gated.
 
 ## Eval
 
 - **Target cases:** admin lifecycle access; Chuck family-key full lifecycle;
   non-Chuck family-key read/create with `403` on accept/dismiss/mark-applied;
   unmapped-key rejection; invalid slug handling; idempotent create; and the
-  intended public-route exposure.
+  intended MCP-route exposure (staged; live verification pending).
 - **Before:** current `main` has admin-only proposal GET/transition endpoints,
   no `POST /api/proposals`, and no per-key lifecycle role model.
-- **After:** **PENDING — no implementation has been applied.** Record the
-  before/after API results and run `python3 tests/test_proposals_endpoint.py`
-  in the throwaway skill-runner container before acceptance. If harness
-  behavior changes, also record the required golden-suite comparison.
+- **After (task branch, not deployed):** throwaway endpoint suite `64/64`
+  passed; standalone lifecycle suite `38/38` passed; original proposal unit
+  suite `67/67` passed; MCP client suite `15/15` passed in the local test
+  image. Isolated MCP `tools/list` and SSE smoke tests passed, and the staged
+  Caddyfile passes `caddy validate`. Live LiteLLM MCP verification and the
+  required golden-suite comparison are still pending before
+  acceptance/application.
 - **Negative controls:** a non-lifecycle family key must not be able to
   transition a proposal, and an unmapped key must not gain access through the
-  new public route.
+  new MCP route.
 
 ## Risk and rollback
 
-The new route and role checks change the public auth surface. Mitigate with
-family-key identity resolution, explicit lifecycle-user configuration, slug
-validation, idempotent creation, and tests for both roles. Roll back by
-removing the Caddy route and restoring the prior runner endpoints; retain the
-admin-key path throughout.
+The new MCP/runner role checks change the internal auth surface. Mitigate with
+caller-key-only forwarding, family-key identity resolution, explicit
+lifecycle-user configuration, slug/content validation, idempotent creation,
+and tests for all roles. Roll back by removing the staged MCP registration and
+service, removing the staged Caddy deny, and restoring the prior runner
+endpoints; retain the admin-key path throughout. No public proposal route was
+added.
 
 ## Files touched
 
 - `proposals/2026-12-22-tier2-remote-proposals-crud.md` (this record)
-- Implementation files listed above are targets only; none were changed by
-  this proposal split.
+- Implementation files listed above are task-branch changes; no deployment or
+  proposal status transition has been performed by this record update.

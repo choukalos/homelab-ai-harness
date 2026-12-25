@@ -14,10 +14,13 @@
 #   SKILL_RUNNER_URL     base URL (default http://192.168.4.54:8091)
 #   MEMORY_ADMIN_API_KEY the admin key (or read from MEMORY_ADMIN_KEY_FILE)
 #   MEMORY_ADMIN_KEY_FILE path to a file containing the admin key
+#   PROPOSALS_REMOTE=1   use PROPOSALS_API_KEY instead of the admin key
+#   PROPOSALS_API_KEY    caller key for remote mode (never printed)
 #
 # Usage:
 #   proposals.sh list [status] [--limit N]
 #   proposals.sh show <slug>
+#   proposals.sh create [payload.json]   # JSON on stdin when omitted
 #   proposals.sh accept <slug>
 #   proposals.sh dismiss <slug>
 #   proposals.sh mark-applied <slug>
@@ -28,14 +31,24 @@ set -euo pipefail
 
 SKILL_RUNNER_URL="${SKILL_RUNNER_URL:-http://192.168.4.54:8091}"
 
-# Resolve the admin key: env var wins, else the key file, else error.
-ADMIN_KEY="${MEMORY_ADMIN_API_KEY:-}"
-if [[ -z "$ADMIN_KEY" && -n "${MEMORY_ADMIN_KEY_FILE:-}" && -f "${MEMORY_ADMIN_KEY_FILE}" ]]; then
-  ADMIN_KEY="$(tr -d '[:space:]' < "$MEMORY_ADMIN_KEY_FILE")"
-fi
-if [[ -z "$ADMIN_KEY" ]]; then
-  echo "ERROR: no admin key. Set MEMORY_ADMIN_API_KEY or MEMORY_ADMIN_KEY_FILE." >&2
-  exit 1
+# Resolve identity without ever printing it. Remote mode is explicitly
+# opt-in and uses the caller key; the default remains the admin-key path.
+API_KEY=""
+if [[ "${PROPOSALS_REMOTE:-0}" == "1" ]]; then
+  API_KEY="${PROPOSALS_API_KEY:-}"
+  if [[ -z "$API_KEY" ]]; then
+    echo "ERROR: remote mode requires PROPOSALS_API_KEY." >&2
+    exit 1
+  fi
+else
+  API_KEY="${MEMORY_ADMIN_API_KEY:-}"
+  if [[ -z "$API_KEY" && -n "${MEMORY_ADMIN_KEY_FILE:-}" && -f "$MEMORY_ADMIN_KEY_FILE" ]]; then
+    API_KEY="$(tr -d '[:space:]' < "$MEMORY_ADMIN_KEY_FILE")"
+  fi
+  if [[ -z "$API_KEY" ]]; then
+    echo "ERROR: no admin key. Set MEMORY_ADMIN_API_KEY or MEMORY_ADMIN_KEY_FILE." >&2
+    exit 1
+  fi
 fi
 
 json() { python3 -m json.tool 2>/dev/null || cat; }
@@ -43,7 +56,7 @@ json() { python3 -m json.tool 2>/dev/null || cat; }
 call() {
   # call METHOD PATH [JSON_BODY]
   local method="$1" path="$2" body="${3:-}"
-  local args=(-s -w '\n%{http_code}' -X "$method" -H "X-API-Key: $ADMIN_KEY" -H "Content-Type: application/json")
+  local args=(-s -w '\n%{http_code}' -X "$method" -H "X-API-Key: $API_KEY" -H "Content-Type: application/json")
   if [[ -n "$body" ]]; then
     args+=(-d "$body")
   fi
@@ -62,7 +75,7 @@ die_api() {
 }
 
 usage() {
-  sed -n '3,24p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '3,27p' "$0" | sed 's/^# \{0,1\}//'
   exit 1
 }
 
@@ -93,6 +106,19 @@ case "$cmd" in
     shift
     slug="${1:-}"; [[ -n "$slug" ]] || usage
     out="$(call GET "/api/proposals/$(python3 -c 'import urllib.parse,sys;print(urllib.parse.quote(sys.argv[1],safe=""))' "$slug")")"
+    code="${out##*$'\n'}"; body="${out%$'\n'*}"
+    die_api "$code" "$body"
+    ;;
+  create)
+    shift
+    payload_file="${1:-}"
+    if [[ -n "$payload_file" ]]; then
+      payload="$(<"$payload_file")"
+    else
+      payload="$(cat)"
+    fi
+    [[ -n "$payload" ]] || usage
+    out="$(call POST "/api/proposals" "$payload")"
     code="${out##*$'\n'}"; body="${out%$'\n'*}"
     die_api "$code" "$body"
     ;;

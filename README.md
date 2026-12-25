@@ -526,7 +526,7 @@ and `scripts/litellm-config-rollback.sh` to restore a backup.
 
 MCP (Model Context Protocol) servers are **standalone containers**, each with its own isolated Python environment. They run on the `ai-net` Docker network and communicate with the Skill Runner (and LiteLLM) over **SSE** transport (`GET /sse`) — with four streamable-HTTP exceptions (`mcp_kanban`, `mcp_filebridge`, `mcp_office_admin`, `mcp_roadtrip`: `POST /mcp`).
 
-**Seventeen MCP servers are currently deployed** via `compose.mcp.yml` (**161 tools total**, verified 2026-12-06 via LiteLLM `/mcp-rest/tools/list` — `mcp_office_admin` +7 and `mcp_roadtrip` +10 added 2026-12-06; `mcp_media` has since grown to 43 and `mcp_kanban` to 29).
+**Seventeen MCP servers are currently deployed** via `compose.mcp.yml` (**161 tools total**, verified 2026-12-06 via LiteLLM `/mcp-rest/tools/list` — `mcp_office_admin` +7 and `mcp_roadtrip` +10 added 2026-12-06; `mcp_media` has since grown to 43 and `mcp_kanban` to 29). `mcp_harness` is additionally staged on the remote-proposals task branch; it is not counted or deployed.
 
 | Server | Backend | Status | Deployed |
 |---|---|---|---|
@@ -543,6 +543,7 @@ MCP (Model Context Protocol) servers are **standalone containers**, each with it
 | `mcp_memory` | Long-term memory (mem0/Qdrant, hybrid BM25+dense search since 2026-11-14) — memory_search, memory_list, memory_remember, memory_get_profile, memory_correct, memory_get_project, memory_explain (M6 G9, 2026-12-12) | ✅ Implemented | ✅ Container on `ai-net` |
 | `mcp_datahub` | Data-Hub ingest/ETL API (health, ingest_file, load_log, category review loop, dataset registry) — 10 tools | ✅ Implemented | ✅ Container on `ai-net` |
 | `mcp_sessions` | Skill-runner scoped session endpoints — `sessions_ingest` (verbatim transcript, server-side ≤2 MiB split), `sessions_list`, `sessions_get` (owner-only read-back + citation) — 3 tools | ✅ Implemented | ✅ Container on `ai-net` |
+| `mcp_harness` | General internal harness namespace; initially four role-scoped proposal tools (`harness_proposals_list/get/create/transition`) | 🧪 Implemented on task branch; not deployed | 🔲 Not yet |
 | `mcp_kanban` | LLM task queue + grooming + execution (stateful; Fastify board UI LAN-only at `thor.local:3000`; streamable-HTTP MCP at `POST /mcp`; MySQL `ai_kanban` on Thor; per-key tool scoping chuck=admin / dylan=control) — 29 tools | ✅ Implemented | ✅ Container on `ai-net` |
 | `mcp_filebridge` | Homelab's single public file edge (pull/push/publish, work-area registry, TTL'd download tokens) — streamable HTTP `POST /mcp` — 5 tools | ✅ Implemented | ✅ Container on `ai-net` |
 | `mcp_office_admin` | Read-only personal office assistant — Google Calendar (code done; OAuth consent parked) + mail **CLOSED 2026-12-10: not happening** — all Yahoo third-party access paths dead for chuck's account (no app passwords, basic-auth IMAP discontinued, no individual mail OAuth; forwarding needs paid Yahoo plan — rejected); mail tools stay fail-closed stubs; **chuck-personal access group only — never in family-mcp-full**; state + OAuth token in `/home/chuck/data/ai-admin` (0700, backed up); docs: `mcp/servers/office_admin/README.md` — 7 tools | 🚧 Phase 1 (calendar code done; OAuth consent parked; mail closed) | ✅ Container on `ai-net` (fail-closed stubs) |
@@ -908,6 +909,7 @@ MCP server containers (separate Docker Compose project `ai-mcp`):
 - `mcp_media` — Media generation via the GPU-host media-pipeline on Matrix (storyboard, image gen/edit, I2V shots, TTS, music, SFX, upscale, assemble, fetch) + song transcription (`media_transcribe_song`: YouTube URL → guitar tab + timestamped lyrics, with transpose / target key / chord style / capo / shape-hint options)
 - `mcp_vision` — Image/video analysis via the configured matrix-main vision model (ffmpeg + yt-dlp)
 - `mcp_skills` — Cross-client skill gateway: 3 meta-tools (list_skills, run_skill, get_skill_job) wrapping the skill-runner; forwards the caller's LiteLLM key for per-user attribution
+- `mcp_harness` — Staged internal harness namespace; initially four caller-scoped proposal tools. Not deployed; see `docs/harness/MCP_HARNESS_PROPOSALS.md`.
 
 All run on `ai-net`. Accessed by the skill runner (via LiteLLM `/mcp-rest`) and any MCP client over SSE.
 

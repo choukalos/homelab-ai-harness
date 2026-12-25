@@ -204,6 +204,13 @@
 			reverse_proxy http://skill-runner:8091
 		}
 
+		# Remote proposals are MCP-only. Keep the new runner proposal routes
+		# out of the generic public /api/* proxy; applying this Caddy change
+		# is a separate deployment gate, just like the MCP service itself.
+		handle /api/proposals* {
+			respond "Not Found" 404
+		}
+
 		# Chat Gateway API — authenticated proxy to skill-runner
 		handle /api/* {
 			uri strip_prefix /api

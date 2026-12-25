@@ -1752,3 +1752,21 @@ not runtime file reads — verified by grep).
 - Consumer recreates, key-scope migration, and a fresh creative-v2 baseline
   were not re-verified in this review. The later closeout marked the proposal
   applied and archived its file; file↔DB drift was `0` at that closeout.
+
+---
+
+## Addendum 2026-12-24 — remote proposals MCP staged
+
+- `task/remote-proposals-mcp-20261224` implements the general `mcp_harness`
+  SSE namespace with caller-key-only proposal list/get/create/transition tools,
+  runner-side Admin/Chuck/Dylan/unknown/guest/service role checks, idempotent
+  open-only creation, and synchronized Markdown/MySQL lifecycle handling.
+- Focused verification: endpoint **64/64**, lifecycle **38/38**, original
+  proposal unit **67/67**, propose-only guard **93/93**, MCP client **15/15**;
+  Compose/YAML parsing, CLI forwarding mocks, Python compilation, and diff
+  checks passed. The staged Caddy deny for `/api/proposals*` prevents the
+  generic public proxy from exposing the new routes and passes `caddy validate`;
+  isolated MCP SSE and `tools/list` checks passed. No deployed MCP/LiteLLM
+  route, service deployment, Caddy reload, access-group, or proposal transition
+  was performed; `tier2-remote-proposals-crud` remains open for the normal
+  acceptance/application gates.
