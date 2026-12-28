@@ -34,8 +34,10 @@ config:
   # Board (MySQL ai_kanban — KANBAN_DB_* env; timestamps are bigint ms).
   kanban_db_host: thor.local
   kanban_db_port: 3306
-  # Spend: LiteLLM admin /spend/keys (LITELLM_MASTER_KEY), matched by
-  # sha256(LITELLM_KEY_<SLUG>); n/a when unavailable — never fabricated.
+  # Spend: host key-spend-watch sanitized snapshot (read-only), matched by
+  # sha256(LITELLM_KEY_<SLUG>) against key_hash. The runner has no master key;
+  # the LiteLLM admin /spend/keys endpoint is only an explicit nonproduction
+  # fallback. n/a when unavailable — never fabricated.
   # Domain KB: mcp_knowledge (kb_search / kb_list_documents) for the
   # agent's owned collection (product -> kb_bluebovine; Q15).
   max_tasks: 50

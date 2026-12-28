@@ -13,8 +13,6 @@ services:
     # Prereq: those dirs are chuck-owned (chown batch, fix_todo.md).
     user: "1000:1000"
     restart: unless-stopped
-    env_file:
-      - ../.env
     ports:
       - "${THOR_IP}:8091:8091"
     environment:
@@ -61,6 +59,20 @@ services:
       - PRESENTON_PASSWORDLESS=true
       # Key threading (auth_todo.md Phase 2.2): off by default (master key).
       - AUTH_KEY_THREADING_ENABLED=${AUTH_KEY_THREADING_ENABLED:-false}
+      # Explicit skill/identity pass-through. Do not restore a whole-.env
+      # carrier: these are the variables read by runner code and dynamic skills.
+      - HARNESS_DEFAULT_MODEL
+      - GITHUB_ACCESS_TOKEN
+      - GITHUB_USER_DYLAN
+      - LITELLM_KEY_CHUCK=${LITELLM_KEY_CHUCK}
+      - LITELLM_KEY_DYLAN=${LITELLM_KEY_DYLAN}
+      - LITELLM_KEY_PRODUCT=${LITELLM_KEY_PRODUCT}
+      - LITELLM_KEY_ANALYST=${LITELLM_KEY_ANALYST}
+      - LITELLM_KEY_STRATEGIST=${LITELLM_KEY_STRATEGIST}
+      - LITELLM_KEY_MARKETING=${LITELLM_KEY_MARKETING}
+      - PRESENTON_AUTH_USERNAME
+      - PRESENTON_AUTH_PASSWORD
+      - INVESTORHUB_DATABASE
       - PYTHONUNBUFFERED=1
       - TZ=America/Chicago
       # mem0's setup.py does os.makedirs(~/.mem0) at import time; with no
@@ -120,11 +132,8 @@ services:
       - MEMORY_WRITEBACK_TIMEOUT_MS=${MEMORY_WRITEBACK_TIMEOUT_MS}
       - MEMORY_ADMIN_TIMEOUT_MS=${MEMORY_ADMIN_TIMEOUT_MS}
       - MEMORY_MAX_CONTEXT_TOKENS=${MEMORY_MAX_CONTEXT_TOKENS}
-      # (MEMORY_EXTRACTION_MODEL pass-through removed 2026-12-21 — the
-      # override flows via env_file when set; the code default falls back
-      # to HARNESS_DEFAULT_MODEL, tier2-harness-default-model-consolidation.)
-      - MEMORY_EXTRACTION_INSTRUCTIONS=${MEMORY_EXTRACTION_INSTRUCTIONS}
-      # Phase 5: extraction instructions (empty = built-in default)
+      # Phase 5: extraction instructions (empty = built-in default; explicit
+      # override, with HARNESS_DEFAULT_MODEL fallback).
       - MEMORY_EXTRACTION_INSTRUCTIONS=${MEMORY_EXTRACTION_INSTRUCTIONS}
       # Identity (Phase 3): key -> user_id map (env var NAMES, not values)
       - SIRI_KEY_SERVICE=${SIRI_KEY_SERVICE}
@@ -134,7 +143,7 @@ services:
       # Defaults match the plan (guest=coworker, admin=chuck sees ALL
       # audiences); MEMORY_SPACES_JSON unset/empty = safe defaults
       # (household family-rw with guests EXCLUDED, public read-all).
-      # Values live in .env (also loaded via env_file above).
+      # Values live in .env and are passed through this explicit entry.
       - MEMORY_SPACES_JSON=${MEMORY_SPACES_JSON:-}
       - MEMORY_GUEST_USER_IDS=${MEMORY_GUEST_USER_IDS:-}
       - MEMORY_AUDIENCE_ADMIN_USERS=${MEMORY_AUDIENCE_ADMIN_USERS:-chuck}
@@ -190,6 +199,176 @@ services:
       # files live OUTSIDE the repo, 0600, provenance + revertible.
       - MEMORY_PROFILE_ENABLED=${MEMORY_PROFILE_ENABLED:-true}
       - MEMORY_PROFILE_DIR=${MEMORY_PROFILE_DIR:-/home/chuck/data/user-model}
+      # Optional runner/memory knobs remain explicit so operator overrides
+      # survive the per-service environment migration.
+      - MEMORY_EXTRACTION_MODEL
+      - MEMORY_EXTRACTION_MAX_TOKENS
+      - MEMORY_CONTEXT_PROFILE_TOKENS
+      - MEMORY_CONTEXT_PROJECT_TOKENS
+      - MEMORY_DEDUPE_WORDING_FLOOR
+      - MEMORY_PROFILE_DECAY_DAYS
+      - MEMORY_LESSONS_DIR
+      - MEMORY_TIER_LOG
+      - MEMORY_PROJECTS_ENABLED
+      - MEMORY_PROJECTS_WINDOW_DAYS
+      - MEMORY_PROJECTS_MAX_AGE_DAYS
+      - MEMORY_PROJECTS_GIT_REPO
+      - MEMORY_PROJECTS_DIR
+      - MEMORY_EVAL_ARTIFACT_DIR
+      - EXECUTION_TRACES_DIR
+      - SCHEDULER_COOLDOWN_OVERRIDES
+      - SKILL_RUNNER_DRY_RUN
+      - SKILL_RUNNER_LLM_TIMEOUT
+      # Weekly reviews read the host watcher's sanitized spend snapshot;
+      # the LiteLLM master key stays on the proxy and host key scripts.
+      - WEEKLY_AGENT_REVIEWS_SPEND_STATE_FILE
+      # Dynamic skill overrides: name-only entries inherit values from
+      # --env-file when set and remain unset otherwise (code defaults apply).
+      # This is an allowlist, not a whole-.env carrier; no secret values are
+      # written here. LITELLM_MASTER_KEY is intentionally excluded.
+      - ANNUAL_INVESTMENT_ARTIFACT_DIR
+      - ANNUAL_INVESTMENT_MODEL_ALIAS
+      - ANNUAL_INVESTMENT_PUBLIC_BASE
+      - ANNUAL_INVESTMENT_PUBLIC_ROOT
+      - ANNUAL_INVESTMENT_USER_EMAIL
+      - ARTIFACT_DIR
+      - BUSINESS_ANALYST_ARTIFACT_DIR
+      - BUSINESS_ANALYST_MAX_RUNTIME
+      - BUSINESS_ANALYST_MODEL_ALIAS
+      - CONTENT_WRITER_ARTIFACT_DIR
+      - CONTENT_WRITER_MAX_RUNTIME
+      - CONTENT_WRITER_MODEL_ALIAS
+      - DEEP_RESEARCH_ARTIFACT_DIR
+      - DEEP_RESEARCH_MAX_RUNTIME
+      - DEEP_RESEARCH_MODEL_ALIAS
+      - DEMO_BROWSE_DEFAULT_LIMIT
+      - DEMO_BROWSE_DEMO_DIR
+      - DEMO_BROWSE_MAX_RUNTIME
+      - DEMO_WORKFLOW_ARTIFACT_DIR
+      - DEMO_WORKFLOW_MAX_RUNTIME
+      - DEMO_WORKFLOW_MODEL_ALIAS
+      - GITHUB_USER_CHUCK
+      - HARNESS_GARDENER_ABLATION_DOC
+      - HARNESS_GARDENER_ARTIFACT_DIR
+      - HARNESS_GARDENER_EVAL_RESULTS
+      - HARNESS_GARDENER_MAX_DETERMINISTIC
+      - HARNESS_GARDENER_MAX_LLM_PROPOSALS
+      - HARNESS_GARDENER_MAX_PROPOSALS
+      - HARNESS_GARDENER_MIN_TOOL_CALLS
+      - HARNESS_GARDENER_MIN_TRACE_FAILURES
+      - HARNESS_GARDENER_MODEL_ALIAS
+      - HARNESS_GARDENER_PROPOSALS_DIR
+      - HARNESS_GARDENER_REGISTRY
+      - HARNESS_GARDENER_REPO
+      - HARNESS_GARDENER_TOOL_FAIL_RATIO
+      - HARNESS_GARDENER_TRACE_DAYS
+      - HARNESS_REFLECTION_ARTIFACT_DIR
+      - HARNESS_REFLECTION_GIT_REPO
+      - HARNESS_REFLECTION_GOLDEN_RESULTS
+      - HARNESS_REFLECTION_GREP_FOCUS
+      - HARNESS_REFLECTION_KANBAN_LOG_FETCH_LIMIT
+      - HARNESS_REFLECTION_MAX_CORRECTIONS
+      - HARNESS_REFLECTION_MAX_FAILURE_RECORDS
+      - HARNESS_REFLECTION_MAX_GIT_COMMITS
+      - HARNESS_REFLECTION_MAX_JOBS
+      - HARNESS_REFLECTION_MAX_KANBAN_EVENTS
+      - HARNESS_REFLECTION_MAX_KANBAN_TASKS
+      - HARNESS_REFLECTION_MAX_LESSONS
+      - HARNESS_REFLECTION_MAX_MEMORIES
+      - HARNESS_REFLECTION_MAX_PRESERVE
+      - HARNESS_REFLECTION_MAX_PROFILE_BULLETS
+      - HARNESS_REFLECTION_MAX_PROPOSALS
+      - HARNESS_REFLECTION_MAX_SESSIONS
+      - HARNESS_REFLECTION_MAX_SESSION_CHARS
+      - HARNESS_REFLECTION_MAX_SKILL_LESSONS
+      - HARNESS_REFLECTION_MAX_SUPERSEDES
+      - HARNESS_REFLECTION_MIN_BULLET_COUNT
+      - HARNESS_REFLECTION_MODEL_ALIAS
+      - HARNESS_REFLECTION_POINTER_FILE
+      - HARNESS_REFLECTION_PROPOSALS_DIR
+      - HARNESS_REFLECTION_STALE_DAYS
+      - HARNESS_REFLECTION_TRACE_DAYS
+      - HARNESS_REFLECTION_USER
+      - HOMELAB_REPORT_ARTIFACT_DIR
+      - HOMELAB_REPORT_MAX_RUNTIME
+      - HOMELAB_REPORT_MODEL
+      - INVESTMENT_BRIEF_ARTIFACT_DIR
+      - INVESTMENT_BRIEF_HUB_URL
+      - INVESTMENT_BRIEF_MAX_ARTIFACTS
+      - INVESTMENT_BRIEF_MAX_RUNTIME
+      - INVESTMENT_BRIEF_MODEL_ALIAS
+      - INVESTMENT_BRIEF_PUBLIC_BASE
+      - INVESTMENT_BRIEF_PUBLIC_ROOT
+      - INVESTMENT_BRIEF_PUBLISH_PATH
+      - LAN_MEDIA_BASE
+      - MARKETING_STRATEGY_ARTIFACT_DIR
+      - MARKETING_STRATEGY_MAX_RUNTIME
+      - MARKETING_STRATEGY_MODEL_ALIAS
+      - MARKET_RESEARCH_BRIEF_ARTIFACT_DIR
+      - MARKET_RESEARCH_BRIEF_DATED_DIR
+      - MARKET_RESEARCH_BRIEF_DATED_RETENTION
+      - MARKET_RESEARCH_BRIEF_MAX_RUNTIME
+      - MARKET_RESEARCH_BRIEF_MODEL_ALIAS
+      - MARKET_RESEARCH_BRIEF_PROFILES_DIR
+      - MARKET_RESEARCH_BRIEF_PUBLIC_BASE
+      - MARKET_RESEARCH_BRIEF_PUBLIC_ROOT
+      - MARKET_RESEARCH_BRIEF_YEARLY_MIN_BRIEFS
+      - MARKET_RESEARCH_BRIEF_YEARLY_MONTH
+      - MARKET_RESEARCH_REFERENCE_DIR
+      - MARKET_RESEARCH_REFERENCE_MAX_RUNTIME
+      - MARKET_RESEARCH_REFERENCE_MODEL_ALIAS
+      - MARKET_RESEARCH_REFERENCE_PROFILES_DIR
+      - MEMORY_PKG_PARENT
+      - MEMORY_REVIEW_ARTIFACT_DIR
+      - MEMORY_REVIEW_POINTER_FILE
+      - MONTHLY_ORG_REVIEW_LLM_TIMEOUT
+      - MONTHLY_ORG_REVIEW_MODEL_ALIAS
+      - MONTHLY_ORG_REVIEW_REPO_ROOT
+      - MORNING_BRIEF_ARTIFACT_DIR
+      - MORNING_BRIEF_MAX_RUNTIME
+      - MORNING_BRIEF_MODEL_ALIAS
+      - MORNING_BRIEF_PUBLIC_BASE
+      - MORNING_BRIEF_PUBLIC_ROOT
+      - MORNING_BRIEF_PUBLISH_PATH
+      - MORNING_BRIEF_SEEN_STORE
+      - PRESENTATION_BUILD_ARTIFACT_DIR
+      - PRESENTATION_BUILD_MAX_RUNTIME
+      - PRESENTATION_BUILD_MODEL_ALIAS
+      - PRESENTATION_UPDATE_MAX_RUNTIME
+      - PRESENTATION_UPDATE_MODEL_ALIAS
+      - PRESENTON_GENERATION_TIMEOUT
+      - PRESENTON_URL
+      - PUBLISH_FILE_BRIDGE_URL
+      - PUBLISH_FILE_TIMEOUT_S
+      - RECENT_ACTIVITY_ARTIFACT_DIR
+      - RECENT_ACTIVITY_CACHE_TTL
+      - RECENT_ACTIVITY_KB
+      - RECENT_ACTIVITY_MAX_GITHUB
+      - RECENT_ACTIVITY_MAX_JOBS
+      - RECENT_ACTIVITY_MAX_MEMORIES
+      - RECENT_ACTIVITY_MODEL_ALIAS
+      - RESEARCH_BRIEF_MAX_RESULTS_PER_QUERY
+      - RESEARCH_BRIEF_MAX_RUNTIME
+      - RESEARCH_BRIEF_MAX_TOTAL_SOURCES
+      - RESEARCH_BRIEF_MODEL_ALIAS
+      - RESOLUTIONS_BRIEF_ARTIFACT_DIR
+      - RESOLUTIONS_BRIEF_MODEL_ALIAS
+      - RESOLUTIONS_BRIEF_PUBLIC_BASE
+      - RESOLUTIONS_BRIEF_PUBLIC_ROOT
+      - SEARXNG_TIMEOUT
+      - SEARXNG_URL
+      - SESSIONS_DATA_ROOT
+      - SESSIONS_READ_MAX_BYTES
+      - SIRI_ASK_MAX_RUNTIME
+      - SIRI_ASK_MAX_TOKENS
+      - SIRI_ASK_MODEL_ALIAS
+      - SIRI_CHAT_MAX_RUNTIME
+      - SIRI_CHAT_MAX_TOOL_ROUNDS
+      - SIRI_CHAT_MODEL_ALIAS
+      - WEEKLY_AGENT_REVIEWS_LLM_TIMEOUT
+      - WEEKLY_AGENT_REVIEWS_MODEL_ALIAS
+      - WEEKLY_AGENT_REVIEWS_REPO_ROOT
+      - WEEKLY_AGENT_REVIEWS_SPEND_TIMEOUT
       - MEM0_TELEMETRY=false
     volumes:
       - ../skills:/app/skills:ro
@@ -198,6 +377,9 @@ services:
       - /home/chuck/data/logs/skill_runner:/home/chuck/data/logs/skill_runner
       - /home/chuck/homelab/scheduler:/app/scheduler:ro
       - /home/chuck/data/scheduler:/app/data/scheduler
+      # Read-only, sanitized per-key spend snapshot (no raw key values).
+      # Prerequisite: scripts/key-spend-watch.sh maintains this file.
+      - /home/chuck/data/security/state/key-spend-state.json:/home/chuck/data/security/state/key-spend-state.json:ro
       # mem0 local dir (config.json + history.db): durable so a drive
       # update/recreate doesn't lose it. The actual memories live in Qdrant
       # (data/qdrant); this is mem0's auxiliary local state.

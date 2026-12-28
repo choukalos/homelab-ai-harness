@@ -139,6 +139,7 @@ def load_skill(tmp: Path) -> types.ModuleType:
     os.environ["WEEKLY_AGENT_REVIEWS_MODEL_ALIAS"] = "matrix-coder"
     os.environ["LITELLM_BASE_URL"] = "http://127.0.0.1:9"  # unused (patched)
     os.environ["LITELLM_API_KEY"] = "test-key"
+    os.environ["WEEKLY_AGENT_REVIEWS_SPEND_STATE_FILE"] = str(tmp / "missing-spend-state.json")
     os.environ.pop("LITELLM_MASTER_KEY", None)
     os.environ.pop("LITELLM_KEY_PRODUCT", None)
 
@@ -874,6 +875,55 @@ def test_write_target_preflight():
               "errno=" in err_line or "Permission" in err_line, err_line)
 
 
+def test_spend_snapshot_without_admin_key():
+    print("test_spend_snapshot_without_admin_key")
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t)
+        snapshot = tmp / "spend.json"
+        os.environ["WEEKLY_AGENT_REVIEWS_SPEND_STATE_FILE"] = str(snapshot)
+        mod = load_skill(tmp)
+        # load_skill sets an isolated missing path; point both the module and
+        # runtime lookup at the fixture after import.
+        mod.SPEND_STATE_FILE = str(snapshot)
+        os.environ["WEEKLY_AGENT_REVIEWS_SPEND_STATE_FILE"] = str(snapshot)
+        key = "snapshot-test-key"
+        key_hash = mod.hashlib.sha256(key.encode("utf-8")).hexdigest()
+        snapshot.write_text(json.dumps({
+            "product": {
+                "total": 12.34,
+                "created_at": "2026-11-27T00:00:00Z",
+                "key_hash": key_hash,
+                "ts": 1770000000,
+            }
+        }))
+        os.environ["LITELLM_KEY_PRODUCT"] = key
+        os.environ.pop("LITELLM_MASTER_KEY", None)
+        out = mod._collect_spend("product")
+        check("snapshot supplies spend without master key",
+              out["spend"] == 12.34 and "host key-spend snapshot" in out["line"], str(out))
+        check("snapshot supplies creation date",
+              out["key_created"] == "2026-11-27", str(out))
+        # A hash mismatch must never attribute one key's spend to another.
+        os.environ["LITELLM_KEY_PRODUCT"] = "different-key"
+        mismatch = mod._collect_spend("product")
+        check("snapshot hash mismatch fails closed",
+              mismatch["spend"] is None and "hash mismatch" in mismatch["line"], str(mismatch))
+        # Pre-migration rows have no hash; do not attribute them until the
+        # host watcher refreshes them with the current key identity.
+        snapshot.write_text(json.dumps({"product": {"total": 12.34}}))
+        os.environ["LITELLM_KEY_PRODUCT"] = key
+        legacy = mod._collect_spend("product")
+        check("snapshot row without hash fails closed",
+              legacy["spend"] is None and "missing key hash" in legacy["line"], str(legacy))
+        for invalid_total in ("NaN", "-1"):
+            snapshot.write_text(json.dumps({"product": {
+                "total": invalid_total, "key_hash": key_hash,
+            }}))
+            invalid = mod._collect_spend("product")
+            check(f"snapshot invalid total {invalid_total} fails closed",
+                  invalid["spend"] is None and "invalid spend total" in invalid["line"], str(invalid))
+
+
 def main():
     tests = [
         test_bootstrap_no_prior_doc,
@@ -893,6 +943,7 @@ def main():
         test_missing_kb_collection_graceful,
         test_bad_params,
         test_write_target_preflight,
+        test_spend_snapshot_without_admin_key,
     ]
     for fn in tests:
         fn()

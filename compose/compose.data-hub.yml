@@ -23,13 +23,12 @@ services:
     build:
       context: /home/chuck/workspace/code/data-hub
     container_name: data-hub
-    env_file:
-      - ../.env
     environment:
       - MYSQL_HOST=thor.local
       - MYSQL_PORT=3306
       - MYSQL_USER=${DH_APP_USER}
       - MYSQL_PASSWORD=${DH_APP_PASS}
+      - TZ
       - FINANCE_DB=finance
       - INBOX_ROOT=/data
       - LITELLM_API_BASE=http://litellm-proxy:4000
@@ -55,13 +54,12 @@ services:
     build:
       context: /home/chuck/workspace/code/report-hub
     container_name: report-hub
-    env_file:
-      - ../.env
     environment:
       - MYSQL_HOST=thor.local
       - MYSQL_PORT=3306
       - MYSQL_USER=${DH_REPORTS_USER}
       - MYSQL_PASSWORD=${DH_REPORTS_PASS}
+      - TZ
       - FINANCE_DB=finance
       - REPORTS_DB=reports
     ports:

@@ -87,9 +87,10 @@ const envSchema = z
     GITHUB_TOKEN: optionalNonEmpty().describe("git push auth (deploy stage)"),
 
     // Per-user LLM spend attribution (Phase 2): name=full-key pairs, or
-    // name=ENV_VAR_NAME references resolved at boot (Phase 13.5 — the
-    // container carries the full .env via env_file, so USER_KEYS can be
-    // derived from MEMORY_USER_KEYS, the homelab-wide identity map).
+    // name=ENV_VAR_NAME references resolved at boot (Phase 13.5). Production
+    // receives only explicitly allowlisted owner variables; USER_KEYS can be
+    // derived from MEMORY_USER_KEYS without a whole-.env carrier. A local
+    // development .env is still supported by loadConfig().
     USER_KEYS: z
       .string()
       .optional()

@@ -126,8 +126,6 @@ services:
     container_name: plausible
     restart: unless-stopped
     command: sh -c "/entrypoint.sh db createdb && /entrypoint.sh db migrate && /entrypoint.sh run"
-    env_file:
-      - ../.env
     networks:
       - monitoring-net
       - public-net
@@ -157,6 +155,15 @@ services:
       - DATABASE_URL=postgresql://${PLAUSIBLE_DB_USER:-plausible}:${PLAUSIBLE_DB_PASS}@plausible-db:5432/${PLAUSIBLE_DB_NAME:-plausible}
       - CLICKHOUSE_DATABASE_URL=http://plausible-events-db:8123/plausible
       - DISABLE_REGISTRATION=true
+      # Plausible CLI/entrypoint and database settings. No unrelated .env
+      # credentials are needed by this container.
+      - PLAUSIBLE_ADMIN_EMAIL=${PLAUSIBLE_ADMIN_EMAIL}
+      - PLAUSIBLE_ADMIN_PASSWORD=${PLAUSIBLE_ADMIN_PASSWORD}
+      - PLAUSIBLE_URL=${PLAUSIBLE_URL}
+      - PLAUSIBLE_DB_USER
+      - PLAUSIBLE_DB_PASS=${PLAUSIBLE_DB_PASS}
+      - PLAUSIBLE_DB_NAME
+      - TZ
     depends_on:
       plausible-db:
         condition: service_healthy

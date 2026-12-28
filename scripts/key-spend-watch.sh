@@ -12,6 +12,8 @@
 #   metrics/key_spend.prom  litellm_key_spend_24h_usd / _limit_usd /
 #                           _total_usd{alias=...} gauges
 #   alerts.log              one line per spend-breach EPISODE
+#   state/key-spend-state.json — sanitized snapshot for weekly reviews
+#                             (key hashes, totals, creation timestamps; no raw keys)
 #
 # Cadence: systemd timer, every 5 min (scripts/systemd/key-watch.timer,
 # shared with key-auth-watch.sh via scripts/key-watch.sh).
@@ -66,7 +68,7 @@ WATCH_OUT="$(NOW_EPOCH="$NOW_EPOCH" \
   DEFAULT_LIMIT="$SPEND_LIMIT_DEFAULT" \
   OVERRIDES="$(printf '%s\n' "${SPEND_LIMIT_OVERRIDES[@]}")" \
   python3 - "$SPEND_TMP" <<'PY'
-import os, sys, json, time
+import os, sys, json, time, re
 
 now = int(os.environ["NOW_EPOCH"])
 state_file = os.environ["STATE_FILE"]
@@ -101,10 +103,18 @@ if os.path.exists(state_file):
 cutoff = now - window
 new_state = {}
 lines = []
-for r in rows:
-    # /spend/keys exposes the hash as `token` (not `key_hash`); unaliased
-    # keys (e.g. the memory-service key) are labeled by token prefix.
-    alias = r.get("key_alias") or (r.get("token") or r.get("key_hash") or "?")[:12]
+for index, r in enumerate(rows):
+    # /spend/keys normally exposes the hash as `token` (not `key_hash`).
+    # Accept only a 64-hex hash: if an API shape ever changes to return a
+    # raw token, it must never be copied into metrics/state or used as an
+    # alias. Unaliased keys are labeled by the validated hash prefix.
+    key_hash = ""
+    for candidate in (r.get("key_hash"), r.get("token")):
+        candidate = str(candidate or "").lower()
+        if re.fullmatch(r"[0-9a-f]{64}", candidate):
+            key_hash = candidate
+            break
+    alias = r.get("key_alias") or (key_hash[:12] if key_hash else f"unknown-{index}")
     total = float(r.get("spend") or 0)
     limit = overrides.get(alias, default_limit)
 
@@ -122,7 +132,15 @@ for r in rows:
     spend_window = round(sum(d[1] for d in deltas), 6)
     breached = spend_window > limit
 
-    new_state[alias] = {"total": total, "ts": now, "deltas": deltas}
+    new_state[alias] = {
+        "total": total,
+        "ts": now,
+        "deltas": deltas,
+        # Hash + creation metadata let the runner match the current owner
+        # key without receiving the raw key or the LiteLLM admin credential.
+        "key_hash": key_hash,
+        "created_at": str(r.get("created_at") or ""),
+    }
     lines.append(f"{alias}\t{spend_window}\t{total:.2f}\t{limit:g}\t{int(breached)}")
     if breached and not prev.get(alias, {}).get("breached", False):
         lines.append(f"ALERT\t{alias}\t{spend_window:.2f}\t{limit:g}")

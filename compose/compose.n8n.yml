@@ -1,10 +1,13 @@
+# Parked: not running and not provisioned. Before re-enabling, add real
+# N8N_DB_USER/N8N_DB_PASS/N8N_DB_NAME values to .env and deploy with
+# compose.core.yml so the external ai-net network exists. The standalone
+# n8n-only path does not define ai-net and is not a supported provisioning
+# path; do not use dummy credentials as a substitute for provisioning.
 services:
   n8n:
     image: n8nio/n8n:latest
     container_name: n8n
     restart: unless-stopped
-    env_file:
-      - ../.env
     networks:
       - ai-net
     ports:
@@ -28,8 +31,6 @@ services:
     image: postgres:16
     container_name: n8n-postgres
     restart: unless-stopped
-    env_file:
-      - ../.env
     networks:
       - ai-net
     environment:

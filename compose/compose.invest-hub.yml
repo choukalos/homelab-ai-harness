@@ -98,8 +98,6 @@ services:
     container_name: invest-hub-server
     restart: unless-stopped
     stop_grace_period: 30s
-    env_file:
-      - ../.env
     networks:
       - public-net
     extra_hosts:
@@ -122,6 +120,7 @@ services:
       - CORS_ORIGINS=https://invest.choukalos.com,https://api.choukalos.com
       - ADMIN_EMAIL=${INVEST_ADMIN_EMAIL}
       - ADMIN_PASSWORD=${INVEST_ADMIN_PASSWORD}
+      - DATABASE_URL=${DATABASE_URL}
       - TZ=${TZ}
 
   invest-hub-client:
@@ -138,10 +137,9 @@ services:
     container_name: invest-hub-client
     restart: unless-stopped
     stop_grace_period: 30s
-    env_file:
-      - ../.env
     environment:
       - BACKEND_HOST=invest-hub-server
+      - TZ
     networks:
       - public-net
     depends_on:

@@ -51,10 +51,6 @@ services:
     build:
       context: ../mcp/servers/search
     container_name: mcp_search
-    # Compose v5 project dir = compose/ (no .env there) — load the repo .env
-    # explicitly so ${SEARCH_API*} interpolate (kanban pattern).
-    env_file:
-      - ../.env
     environment:
       - SEARXNG_URL=http://searxng:8080
       - SEARXNG_TIMEOUT=10
@@ -71,6 +67,8 @@ services:
       - SEARCH_API=${SEARCH_API:-}
       - SEARCH_API_KEY=${SEARCH_API_KEY:-}
       - SEARCH_API_MODE=${SEARCH_API_MODE:-primary}
+      - SEARCH_API_TIMEOUT
+      - TZ
     restart: unless-stopped
     networks:
       - ai-net
@@ -422,10 +420,6 @@ services:
     container_name: mcp_kanban
     # Run as chuck (uid/gid 1000): /data writes must be chuck-owned.
     user: "1000:1000"
-    # Compose v5 project dir = compose/ (no .env there) — load the repo .env
-    # explicitly so ${KANBAN_*} / ${LITELLM_KEY_INTERNAL} interpolate (searxng pattern).
-    env_file:
-      - ../.env
     environment:
       # LiteLLM proxy (models + MCP tools) — internal ai-net URL.
       - LITELLM_BASE_URL=http://litellm-proxy:4000/v1
@@ -471,19 +465,30 @@ services:
       # Per-user LLM spend attribution (Phase 2): sessions for work owned by
       # a user run against the proxy with that user's key (LiteLLM bills the
       # spend to the user's key/budget). Values may be ENV-VAR NAMES (the
-      # template form of MEMORY_USER_KEYS) — resolved in-container at boot,
-      # since the container carries the full .env. USER_KEYS also drives MCP
-      # owner attribution (full-key match) and alias-keyed capability
-      # entries (Phase 13.3). Single source of truth: agent stand-up
-      # (key add-agent, Phase 13.5) needs no per-agent compose edit.
+      # template form of MEMORY_USER_KEYS) — resolved in-container at boot from
+      # the explicit credential allowlist below. USER_KEYS also drives MCP
+      # owner attribution (full-key match) and
+      # alias-keyed capability entries (Phase 13.3). A newly provisioned
+      # agent must be added here explicitly before its key is used; do not
+      # restore a whole-.env carrier to make that automatic.
+      - LITELLM_KEY_CHUCK=${LITELLM_KEY_CHUCK}
+      - LITELLM_KEY_DYLAN=${LITELLM_KEY_DYLAN}
+      - LITELLM_KEY_PRODUCT=${LITELLM_KEY_PRODUCT}
+      - LITELLM_KEY_ANALYST=${LITELLM_KEY_ANALYST}
+      - LITELLM_KEY_STRATEGIST=${LITELLM_KEY_STRATEGIST}
+      - LITELLM_KEY_MARKETING=${LITELLM_KEY_MARKETING}
+      - LITELLM_KEY_INTERNAL=${LITELLM_KEY_INTERNAL}
+      - SIRI_KEY_SERVICE=${SIRI_KEY_SERVICE}
       - USER_KEYS=${MEMORY_USER_KEYS}
       # Guests are excluded from Kanban by default. To provision a guest for
-      # Kanban explicitly, set KANBAN_GUEST_OWNERS=guest-<name> and add that
-      # alias to KANBAN_MCP_KEY_CAPABILITIES; ordinary guest key add/delete
-      # does not recreate or validate this container.
+      # Kanban explicitly, add its LITELLM_KEY_GUEST_<NAME> entry above, set
+      # KANBAN_GUEST_OWNERS=guest-<name>, and add that alias to
+      # KANBAN_MCP_KEY_CAPABILITIES. Ordinary guest key add/delete does not
+      # recreate or validate this container.
       - KANBAN_GUEST_OWNERS=${KANBAN_GUEST_OWNERS:-}
       # Workspace scratch sweep age (task-<id> / groom-<id> dirs; default 7).
       - WORKSPACE_CLEANUP_DAYS=7
+      - TZ
     # LAN-only web UI (presenton pattern: LAN-IP bind, not 0.0.0.0).
     ports:
       - "${THOR_IP:-192.168.4.54}:3000:3000"
@@ -523,10 +528,29 @@ services:
     container_name: mcp_office_admin
     # Run as chuck (uid/gid 1000): state writes must be chuck-owned.
     user: "1000:1000"
-    # Compose v5 project dir = compose/ (no .env there) — load the repo .env
-    # explicitly so ${GOOGLE_CLIENT_ID} / ${YAHOO_APP_PASSWORD} interpolate.
-    env_file:
-      - ../.env
+    environment:
+      - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID}
+      - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET}
+      - GOOGLE_TOKEN_PATH
+      - YAHOO_USERNAME=${YAHOO_USERNAME}
+      - YAHOO_APP_PASSWORD=${YAHOO_APP_PASSWORD}
+      - YAHOO_IMAP_HOST
+      - YAHOO_IMAP_PORT
+      - CALENDAR_MAX_EVENTS
+      - CALENDAR_DEFAULT_DAYS
+      - MAIL_MAX_MESSAGES
+      - MAIL_DEFAULT_LIMIT
+      - MAIL_BODY_MAX_BYTES
+      - MAIL_ATTACHMENT_MAX_BYTES
+      - SUMMARIZE_MAX_EVENTS
+      - SUMMARIZE_MAX_HIGHLIGHTS
+      - RATE_GLOBAL_PER_MIN
+      - RATE_READ_MESSAGE_PER_MIN
+      - AUDIT_DIR
+      - AUDIT_MAX_BYTES
+      - AUDIT_RETENTION_DAYS
+      - MCPS_HOST
+      - TZ
     volumes:
       - /home/chuck/data/ai-admin:/data/ai-admin
     restart: unless-stopped
@@ -542,8 +566,22 @@ services:
       context: ../mcp/servers/roadtrip
     container_name: mcp_roadtrip
     user: "1000:1000"
-    env_file:
-      - ../.env
+    environment:
+      - GOOGLE_MAPS_API_KEY=${GOOGLE_MAPS_API_KEY}
+      - MYSQL_DB_HOST=${MYSQL_DB_HOST:-thor.local}
+      - MYSQL_DB_PORT=${MYSQL_DB_PORT:-3306}
+      - AI_DB_USER=${AI_DB_USER}
+      - AI_DB_PASS=${AI_DB_PASS}
+      - AI_DB_NAME=${AI_DB_NAME:-homelab}
+      - ROADTRIP_MONTHLY_CAP_USD
+      - ROADTRIP_MAPS_DIR
+      - ROADTRIP_HOST_DATA_DIR
+      - ROADTRIP_METRICS_DIR
+      - ROADTRIP_SECURITY_METRICS_DIR
+      - ROADTRIP_MEMORY_URL
+      - ROADTRIP_MEMORY_TIMEOUT_S
+      - MCPS_HOST
+      - TZ
     volumes:
       # Prometheus textfile metrics (atomic roadtrip.prom writer; see
       # mcp/servers/roadtrip/metrics.py). node-exporter scrapes

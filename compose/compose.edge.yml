@@ -9,11 +9,10 @@ services:
     image: cloudflare/cloudflared:latest
     container_name: cloudflared
     restart: unless-stopped
-    env_file:
-      - ../.env
     command: tunnel --protocol http2 --no-autoupdate run --token ${CF_TUNNEL_TOKEN}
     environment:
       - TUNNEL_TOKEN=${CF_TUNNEL_TOKEN}
+      - TZ
     networks:
       - edge-net
 

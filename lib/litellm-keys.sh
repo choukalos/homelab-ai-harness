@@ -1418,6 +1418,27 @@ _key_add_agent() {
   fi
   grep -q "^${env_var}=" "${env_file}" && { echo "❌ ${env_var} already present in .env." >&2; exit 1; }
 
+  # The production containers no longer inherit the whole repo .env.  A new
+  # owner must be explicitly allowlisted before minting; otherwise the key
+  # would be created and then silently unavailable in both consumers.
+  local compose_file service target
+  for target in \
+    "compose/compose.skill-runner.yml:skill-runner" \
+    "compose/compose.mcp.yml:mcp_kanban"; do
+    compose_file=${target%%:*}
+    service=${target##*:}
+    if ! awk -v svc="${service}" -v var="${env_var}" '
+      $0 == "  " svc ":" { active = 1; next }
+      active && (/^  [^ ]/ || /^[^ ]/) { active = 0 }
+      active && $0 ~ "^[[:space:]]*-[[:space:]]*" var "=" { found = 1 }
+      END { exit(found ? 0 : 1) }
+    ' "${repo_root}/${compose_file}"; then
+      echo "❌ ${env_var} is not explicitly passed by ${service} in ${compose_file}." >&2
+      echo "  Add '- ${env_var}=\${${env_var}}' to that service before key add-agent." >&2
+      exit 1
+    fi
+  done
+
   # 1. Mint (work-type model + kanban pipeline model).
   local payload resp new_key
   payload=$(python3 -c "
@@ -1488,7 +1509,8 @@ PY
   fi
   echo "✅ 2/4 .env wired: ${env_var} + MEMORY_USER_KEYS + KANBAN_MCP_KEY_CAPABILITIES (${slug}:${capability})"
 
-  # 3. Recreate the consumers.
+  # 3. Recreate the consumers (both Compose files now use explicit owner
+  # entries; the preflight above guarantees the new key is in their env).
   cd "${repo_root}"
   local cmds=(
     "docker compose --env-file .env -f compose/compose.skill-runner.yml up -d skill-runner"

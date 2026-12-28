@@ -58,8 +58,10 @@ to an honest "no data" line, never a failure):
     creates on first write, may not exist yet) + kb_list_documents for
     facts added/updated in the window. Empty/missing collections are
     handled gracefully.
-  - spend: the agent's LiteLLM key (LITELLM_KEY_<SLUG>) total spend via
-    the admin /spend/keys endpoint (LITELLM_MASTER_KEY). If genuinely
+  - spend: the agent's LiteLLM key (LITELLM_KEY_<SLUG>) total spend from
+    the host key-spend watcher's sanitized snapshot (read-only, matched by
+    key hash). The admin /spend/keys endpoint (LITELLM_MASTER_KEY) remains
+    an explicit fallback for non-production callers. If genuinely
     unavailable the doc says "spend: n/a (source unavailable)" — never
     fabricated.
 
@@ -89,6 +91,7 @@ Constraints:
 import hashlib
 import json
 import logging
+import math
 import os
 import re
 import time
@@ -108,6 +111,10 @@ MODEL_ALIAS = os.environ.get("WEEKLY_AGENT_REVIEWS_MODEL_ALIAS") or os.environ.g
 LITELLM_BASE_URL = os.environ.get("LITELLM_BASE_URL", "http://litellm-proxy:4000").rstrip("/")
 LLM_TIMEOUT = int(os.environ.get("WEEKLY_AGENT_REVIEWS_LLM_TIMEOUT", "120"))
 SPEND_TIMEOUT = int(os.environ.get("WEEKLY_AGENT_REVIEWS_SPEND_TIMEOUT", "15"))
+SPEND_STATE_FILE = os.environ.get(
+    "WEEKLY_AGENT_REVIEWS_SPEND_STATE_FILE",
+    "/home/chuck/data/security/state/key-spend-state.json",
+)
 
 WINDOW_DAYS = 7
 DEFAULT_AGENTS = ["product", "strategist", "marketing", "analyst"]
@@ -729,17 +736,44 @@ def _kb_line(kb: dict) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Spend (LiteLLM admin API — never fabricated)
+# Spend (sanitized host snapshot first; optional admin API fallback)
 # ---------------------------------------------------------------------------
 
 
-def _collect_spend(slug: str) -> dict:
-    """Agent-key spend via LiteLLM admin /spend/keys (LITELLM_MASTER_KEY),
-    matched by sha256(LITELLM_KEY_<SLUG>).
+def _spend_from_entry(entry: dict, source: str) -> dict:
+    """Convert either snapshot or /spend/keys row to the review line."""
+    spend = entry.get("spend")
+    if spend is None:
+        spend = entry.get("total_spend")
+    if spend is None:
+        spend = entry.get("total")
+    if spend is None:
+        raise ValueError("spend total missing")
+    try:
+        spend_value = float(spend or 0.0)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("invalid spend total") from exc
+    if not math.isfinite(spend_value) or spend_value < 0:
+        raise ValueError("invalid spend total")
+    out: dict[str, Any] = {
+        "spend": spend_value,
+        "key_created": str(entry.get("created_at") or "")[:10] or None,
+    }
+    out["line"] = (
+        f"spend: ${out['spend']:.2f} (agent-key total — {source}; "
+        f"key created {out['key_created'] or 'n/a'}; windowed per-request spend "
+        "not exposed via API)"
+    )
+    return out
 
-    The endpoint exposes the key's TOTAL spend (per-request window logs are
-    not exposed via the API on this LiteLLM version — /key/info is 404), so
-    the line says so honestly. Any unavailable source -> n/a, never a
+
+def _collect_spend(slug: str) -> dict:
+    """Return the agent key's total spend without exposing admin credentials.
+
+    Production reads the host watcher's sanitized JSON snapshot and verifies
+    ``key_hash`` against sha256(LITELLM_KEY_<SLUG>). A stale/mismatched hash is
+    never used for attribution. The admin API remains a fallback for explicit
+    non-production configuration. Any unavailable source -> n/a, never a
     fabricated number.
     """
     out: dict[str, Any] = {
@@ -751,11 +785,33 @@ def _collect_spend(slug: str) -> dict:
     if not key:
         out["line"] = f"spend: n/a (LITELLM_KEY_{slug.upper()} not configured)"
         return out
+    key_hash = hashlib.sha256(key.encode("utf-8")).hexdigest()
+    snapshot_path = os.environ.get("WEEKLY_AGENT_REVIEWS_SPEND_STATE_FILE", SPEND_STATE_FILE)
+    snapshot_note = ""
+    try:
+        with Path(snapshot_path).open() as f:
+            snapshot = json.load(f)
+        entry = snapshot.get(slug) if isinstance(snapshot, dict) else None
+        if isinstance(entry, dict):
+            snapshot_hash = entry.get("key_hash") or entry.get("token") or ""
+            if not snapshot_hash:
+                snapshot_note = "snapshot row missing key hash; waiting for watcher refresh"
+            elif snapshot_hash != key_hash:
+                snapshot_note = "snapshot key hash mismatch"
+            else:
+                try:
+                    return _spend_from_entry(entry, "host key-spend snapshot")
+                except (TypeError, ValueError) as exc:
+                    snapshot_note = f"invalid snapshot row: {exc}"
+        else:
+            snapshot_note = "agent key not found in spend snapshot"
+    except (OSError, ValueError, TypeError) as exc:
+        snapshot_note = f"snapshot unavailable: {str(exc)[:80]}"
+
     master = os.environ.get("LITELLM_MASTER_KEY", "")
     if not (LITELLM_BASE_URL and master):
-        out["line"] = "spend: n/a (LiteLLM admin source unavailable)"
+        out["line"] = f"spend: n/a ({snapshot_note or 'no spend source configured'})"
         return out
-    key_hash = hashlib.sha256(key.encode("utf-8")).hexdigest()
     try:
         req = urllib.request.Request(LITELLM_BASE_URL + "/spend/keys")
         req.add_header("Authorization", f"Bearer {master}")
@@ -768,16 +824,7 @@ def _collect_spend(slug: str) -> dict:
         if not isinstance(entry, dict):
             out["line"] = "spend: n/a (agent key not found in LiteLLM /spend/keys)"
             return out
-        spend = entry.get("spend")
-        if spend is None:
-            spend = entry.get("total_spend")
-        out["spend"] = float(spend or 0.0)
-        out["key_created"] = str(entry.get("created_at") or "")[:10] or None
-        out["line"] = (
-            f"spend: ${out['spend']:.2f} (agent-key total — LiteLLM /spend/keys; "
-            f"key created {out['key_created'] or 'n/a'}; windowed per-request spend "
-            "not exposed via API)"
-        )
+        return _spend_from_entry(entry, "LiteLLM /spend/keys")
     except Exception as exc:  # noqa: BLE001
         logger.warning("weekly_agent_reviews: spend source unavailable for %s: %s", slug, exc)
         out["line"] = f"spend: n/a (source unavailable: {str(exc)[:80]})"
