@@ -278,7 +278,7 @@ from `.env` 2026-11-15 with the open-webui service; its only consumer was gone.)
 
 Runner registrations survive rotation (persistent `/runner/data` volumes +
 `DISABLE_AUTOMATIC_DEREGISTRATION` — only the API token changes). Containers
-that carry the whole `.env` (caddy, cloudflared, skill-runner, …) hold the
+that carry the whole `.env` (cloudflared, skill-runner, …) hold the
 old value until their next recreate; `key-sync-check.sh` tracks them.
 
 ### Caddy Gate Keys

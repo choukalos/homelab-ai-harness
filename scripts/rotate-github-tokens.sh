@@ -13,7 +13,7 @@
 #        (2026-11-21): github-runner, data-hub-runner, report-hub-runner
 #        (via ACCESS_TOKEN) + mcp_kanban (via GITHUB_TOKEN).
 #      - CARRIERS: every running container whose live env holds the old
-#        VALUE (whole-.env injection: caddy, cloudflared, skill-runner,
+#        VALUE (whole-.env injection: cloudflared, skill-runner,
 #        searxng, plausible, the hubs, ...). They do not USE the token;
 #        they are reported, not touched — they refresh on their next
 #        recreate, and key-sync-check tracks them until then.
@@ -57,8 +57,8 @@
 #   - .env is backed up before any edit; the new token is verified BEFORE
 #     the backup/swap, so a bad token leaves the system untouched.
 #   - Only DIRECT consumers are recreated — session-carrying or public-edge
-#     containers that merely carry the .env (skill-runner, caddy,
-#     cloudflared, ...) are left running.
+#     containers that merely carry the .env (skill-runner, cloudflared,
+#     ...) are left running.
 #   - Runner registrations survive rotation: the myoung34/github-runner
 #     containers persist /runner/data with DISABLE_AUTOMATIC_DEREGISTRATION,
 #     so only the API token changes — no re-registration needed.
