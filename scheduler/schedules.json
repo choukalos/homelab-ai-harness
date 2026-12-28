@@ -164,6 +164,29 @@
       },
       "enabled": true,
       "timezone": "America/Chicago"
+    },
+    {
+      "id": "annual-year-end-investment-brief",
+      "name": "Annual Year-End Investment Brief",
+      "cron": "0 9 31 12 *",
+      "skill": "annual_investment_brief",
+      "params": {
+        "publish": true
+      },
+      "enabled": true,
+      "timezone": "America/Chicago"
+    },
+    {
+      "id": "annual-new-year-resolutions-brief",
+      "name": "Annual Homelab New Year Resolutions Brief",
+      "cron": "30 9 31 12 *",
+      "skill": "new_year_resolutions_brief",
+      "params": {
+        "user": "chuck",
+        "publish": true
+      },
+      "enabled": true,
+      "timezone": "America/Chicago"
     }
   ]
 }

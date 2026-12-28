@@ -1,0 +1,37 @@
+name: annual_investment_brief
+version: "1.0"
+description: "Annual year-end investment brief — screens InvestorHub large-cap stocks using 1Y/3Y/5Y and decade total returns, compares sector ETFs and recent news, reviews holdings with percentage-only tax scenarios, and publishes a sanitized public HTML outlook."
+inputs:
+  - name: user_email
+    type: string
+    required: false
+    description: "InvestorHub account email; defaults to the configured annual brief account when omitted."
+  - name: publish
+    type: boolean
+    required: false
+    default: true
+    description: "Publish latest and dated HTML copies under the public /files/briefs/ drop zone."
+  - name: max_holdings
+    type: integer
+    required: false
+    default: 100
+    description: "Maximum distinct holdings to include in the review, capped at 200."
+  - name: news_days
+    type: integer
+    required: false
+    default: 45
+    description: "Recent-news freshness window in days, capped at 180."
+config:
+  cadence: yearly
+  review_rule: previous_complete_calendar_year
+  artifact_path: /home/chuck/data/media/annual_briefs/
+  publish_path: /home/chuck/data/media/public/briefs/annual_investment_brief.html
+  public_url: https://choukalos.com/files/briefs/annual_investment_brief.html
+tools:
+  - mcp_mysql
+  - mcp_search
+model_alias: matrix-main
+artifact_path: /home/chuck/data/media/annual_briefs/
+approval_gates: []
+channels: [cli, pi, n8n]
+max_runtime: 1800

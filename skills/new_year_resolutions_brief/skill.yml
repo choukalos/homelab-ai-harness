@@ -1,0 +1,29 @@
+name: new_year_resolutions_brief
+version: "1.0"
+description: "Annual homelab New Year resolutions brief — uses chuck's generalized memory and interaction themes to suggest 2–3 new habits or hobbies and 1–2 habits to reduce, with privacy-checked public HTML and no PII."
+inputs:
+  - name: user
+    type: string
+    required: false
+    description: "Personal memory user; scheduled runs must set this explicitly and service identity is refused."
+  - name: publish
+    type: boolean
+    required: false
+    default: true
+    description: "Publish latest and dated privacy-checked HTML copies under /files/briefs/."
+  - name: max_memories
+    type: integer
+    required: false
+    default: 80
+    description: "Maximum memory records to inspect read-only, capped at 200."
+config:
+  cadence: yearly
+  artifact_path: /home/chuck/data/media/annual_briefs/
+  publish_path: /home/chuck/data/media/public/briefs/new_year_resolutions_brief.html
+  public_url: https://choukalos.com/files/briefs/new_year_resolutions_brief.html
+tools: []
+model_alias: matrix-main
+artifact_path: /home/chuck/data/media/annual_briefs/
+approval_gates: []
+channels: [cli, pi, n8n]
+max_runtime: 600
