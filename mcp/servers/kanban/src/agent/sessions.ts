@@ -31,7 +31,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import type { AgentMessage, ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { calculateCost, type Model } from "@earendil-works/pi-ai/compat";
-import type { KanbanConfig } from "../config.js";
+import type { KanbanConfig, OwnerKeyStatus } from "../config.js";
 import type { IdeaSpec } from "../db/schema.js";
 import { extractMessageText, lastAssistantText } from "./grooming.js";
 
@@ -256,6 +256,9 @@ export class AgentRuntime {
     const service = await buildProfile("service", cfg.litellm.apiKey, cfg.model);
     const profiles = new Map<string, KeyProfile>([["service", service]]);
     for (const [name, key] of Object.entries(cfg.userKeys)) {
+      // Do not materialize a usable profile for a permanently rejected key.
+      // profileFor still recognizes the configured owner and fails closed.
+      if (cfg.ownerKeyStatus?.[name]?.state === "unavailable") continue;
       // Per-owner pipeline model (item 15): a mapped owner runs on its own
       // model (billed to the owner's key); unmapped owners stay on the
       // pipeline model.
@@ -276,12 +279,21 @@ export class AgentRuntime {
 
   /**
    * Pick the key profile for a session (Phase 2): a mapped owner name runs
-   * on that user's key; no owner or an unmapped owner falls back to the
-   * service key (with a log note in the latter case).
+   * on that user's key. A configured owner with a permanently rejected key
+   * fails closed; only a genuinely unknown owner retains the legacy service
+   * fallback. Transient validation failures keep the owner profile so the
+   * next attempt can retry with that same key.
    */
   profileFor(owner?: string): KeyProfile {
-    if (owner && this.profiles.has(owner)) return this.profiles.get(owner)!;
     if (owner) {
+      const status = this.cfg.ownerKeyStatus?.[owner];
+      if (status?.state === "unavailable") {
+        throw new OwnerKeyUnavailableError(owner, status);
+      }
+      if (this.profiles.has(owner)) return this.profiles.get(owner)!;
+      if (status?.state === "unverified") {
+        throw new OwnerKeyUnavailableError(owner, status);
+      }
       console.warn(
         `[agent] no USER_KEYS entry for owner ${JSON.stringify(owner)} — ` +
           `the session bills to the service key`,
@@ -438,6 +450,24 @@ export const TASK_KICKOFF_PROMPT = [
   "If a tool or model dependency is unavailable (e.g. a vision model is down), fall back",
   "to deterministic programmatic checks instead of waiting or retrying.",
 ].join(" ");
+
+/** An owner-scoped key failure; never a reason to bill to the service key. */
+export class OwnerKeyUnavailableError extends Error {
+  readonly owner: string;
+  readonly retryable: boolean;
+  readonly reason: string;
+
+  constructor(owner: string, status: OwnerKeyStatus) {
+    super(
+      `owner ${JSON.stringify(owner)} key is unavailable (${status.reason}); ` +
+        `refusing to fall back to the service key`,
+    );
+    this.name = "OwnerKeyUnavailableError";
+    this.owner = owner;
+    this.retryable = status.retryable;
+    this.reason = status.reason;
+  }
+}
 
 /** Thrown when a task run is aborted (stop/pause) — not a failure. */
 export class TaskAbortedError extends Error {

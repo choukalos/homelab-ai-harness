@@ -106,10 +106,12 @@ async function makeApp(opts: {
   groomSlowMs?: number;
   mcpKeyCapabilities?: Map<string, Set<string>>;
   userKeys?: Record<string, string>;
+  ownerKeyStatus?: KanbanConfig["ownerKeyStatus"];
   ownerModels?: Record<string, string>;
 } = {}) {
   const dir = mkdtempSync(path.join(tmpdir(), "ai-kanban-http-"));
   const cfg = testCfg(path.join(dir, "kanban.db"), opts.userKeys);
+  if (opts.ownerKeyStatus) cfg.ownerKeyStatus = opts.ownerKeyStatus;
   if (opts.ownerModels) cfg.ownerModels = opts.ownerModels;
   const db = await initDb(cfg);
   const mock: MockGrooming = createMockGrooming(undefined, { slowMs: opts.groomSlowMs });
@@ -1570,6 +1572,33 @@ test("MCP: alias-keyed capability entry resolves via USER_KEYS full-key match (P
   const bad = await call("sk-someone-else", "tools/list");
   assert.equal(bad.statusCode, 401, "non-matching key rejected");
   await app.close();
+});
+
+test("MCP: permanently rejected owner key is refused without affecting other owners", async () => {
+  const ctx = await makeApp({
+    userKeys: { chuck: "sk-chuck-rejected", dylan: "sk-dylan-valid" },
+    ownerKeyStatus: {
+      chuck: { state: "unavailable", retryable: false, reason: "HTTP 401", httpStatus: 401 },
+      dylan: { state: "available", retryable: false, reason: "validated" },
+    },
+    mcpKeyCapabilities: new Map([
+      ["chuck", new Set(["read"])],
+      ["dylan", new Set(["read"])],
+    ]),
+  });
+  const call = (key: string) => ctx.app.inject({
+    method: "POST",
+    url: "/mcp",
+    headers: {
+      "content-type": "application/json",
+      accept: "application/json, text/event-stream",
+      authorization: `Bearer ${key}`,
+    },
+    payload: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list", params: {} }),
+  });
+  assert.equal((await call("sk-chuck-rejected")).statusCode, 401);
+  assert.equal((await call("sk-dylan-valid")).statusCode, 200);
+  await ctx.app.close();
 });
 
 test("MCP: alias entry survives key rotation (map unchanged, USER_KEYS updated)", async () => {

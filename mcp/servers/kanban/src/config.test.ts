@@ -373,26 +373,64 @@ test("parseConfig: USER_KEYS lands in cfg.userKeys (absent → {})", () => {
   assert.deepEqual(parseConfig({ ...baseEnv }).userKeys, {});
 });
 
-test("validateUserKeysAtBoot: accepts keys the proxy serves, fails on rejection", async () => {
+test("validateUserKeysAtBoot: isolates rejected and transient owner failures", async () => {
   const cfg = {
     litellm: { baseUrl: "https://llm.example.com/v1", apiKey: "sk-service" },
-    userKeys: { chuck: "sk-chuck", dylan: "sk-dylan" },
+    userKeys: { chuck: "sk-chuck", dylan: "sk-dylan", analyst: "sk-analyst", marketing: "sk-marketing" },
   };
-  // Both keys accepted (200).
-  await validateUserKeysAtBoot(cfg, mockFetch({ body: { data: [{ id: "m" }] } }));
-  // One key rejected (403) → ConfigError naming the user.
+  const statuses = await validateUserKeysAtBoot(cfg, mockFetch({ body: { data: [{ id: "m" }] } }));
+  assert.equal(statuses.chuck?.state, "available");
+
   const failing: FetchLike = (async (_input, init) => {
     const headers = (init?.headers ?? {}) as Record<string, string>;
     const auth = headers.Authorization ?? "";
-    const rejected = auth === "Bearer sk-dylan";
-    return new Response(rejected ? "" : JSON.stringify({ data: [{ id: "m" }] }), {
-      status: rejected ? 403 : 200,
+    if (auth === "Bearer sk-marketing") throw new Error("ECONNREFUSED");
+    const status = auth === "Bearer sk-dylan" ? 403 : auth === "Bearer sk-analyst" ? 503 : 200;
+    return new Response(status === 200 ? JSON.stringify({ data: [{ id: "m" }] }) : "", {
+      status,
       headers: { "content-type": "application/json" },
     });
   }) as FetchLike;
-  await assert.rejects(() => validateUserKeysAtBoot(cfg, failing), /USER_KEYS entry dylan/);
+  const isolated = await validateUserKeysAtBoot(cfg, failing);
+  assert.equal(isolated.chuck?.state, "available");
+  assert.deepEqual(
+    { state: isolated.dylan?.state, retryable: isolated.dylan?.retryable, httpStatus: isolated.dylan?.httpStatus },
+    { state: "unavailable", retryable: false, httpStatus: 403 },
+  );
+  assert.deepEqual(
+    { state: isolated.analyst?.state, retryable: isolated.analyst?.retryable, httpStatus: isolated.analyst?.httpStatus },
+    { state: "unverified", retryable: true, httpStatus: 503 },
+  );
+  assert.equal(isolated.marketing?.state, "unverified");
+  assert.equal(isolated.marketing?.retryable, true);
   // No user keys → no-op.
-  await validateUserKeysAtBoot({ litellm: cfg.litellm, userKeys: {} }, mockFetch({}));
+  assert.deepEqual(await validateUserKeysAtBoot({ litellm: cfg.litellm, userKeys: {} }, mockFetch({})), {});
+});
+
+test("parseUserKeys: guests are filtered before env resolution unless explicitly allowed", () => {
+  const env = { LITELLM_KEY_CHUCK: "sk-chuck" };
+  assert.deepEqual(
+    parseUserKeys("chuck=LITELLM_KEY_CHUCK,guest-old=LITELLM_KEY_GUEST_OLD", { env }),
+    { chuck: "sk-chuck" },
+  );
+  assert.deepEqual(
+    parseUserKeys("guest-new=LITELLM_KEY_GUEST_NEW", {
+      env: { LITELLM_KEY_GUEST_NEW: "sk-guest-new" },
+      includeGuestOwners: ["guest-new"],
+    }),
+    { "guest-new": "sk-guest-new" },
+  );
+  assert.deepEqual(parseConfig({
+    ...baseEnv,
+    USER_KEYS: "guest-old=LITELLM_KEY_GUEST_OLD",
+  }).userKeys, {});
+  const missingOwner = parseConfig({
+    ...baseEnv,
+    USER_KEYS: "chuck=LITELLM_KEY_RETIRED_CHUCK",
+  });
+  assert.deepEqual(missingOwner.userKeys, {});
+  assert.equal(missingOwner.ownerKeyStatus?.chuck?.state, "unavailable");
+  assert.equal(missingOwner.ownerKeyStatus?.chuck?.retryable, false);
 });
 
 test("loadConfig reads .env and skips model validation when told", async () => {

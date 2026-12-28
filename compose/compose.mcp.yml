@@ -477,6 +477,11 @@ services:
       # entries (Phase 13.3). Single source of truth: agent stand-up
       # (key add-agent, Phase 13.5) needs no per-agent compose edit.
       - USER_KEYS=${MEMORY_USER_KEYS}
+      # Guests are excluded from Kanban by default. To provision a guest for
+      # Kanban explicitly, set KANBAN_GUEST_OWNERS=guest-<name> and add that
+      # alias to KANBAN_MCP_KEY_CAPABILITIES; ordinary guest key add/delete
+      # does not recreate or validate this container.
+      - KANBAN_GUEST_OWNERS=${KANBAN_GUEST_OWNERS:-}
       # Workspace scratch sweep age (task-<id> / groom-<id> dirs; default 7).
       - WORKSPACE_CLEANUP_DAYS=7
     # LAN-only web UI (presenton pattern: LAN-IP bind, not 0.0.0.0).

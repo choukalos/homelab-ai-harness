@@ -101,7 +101,13 @@ export function registerMcpRoutes(app: FastifyInstance, deps: McpRouteDeps): voi
       }
       allowed = undefined; // full tool set for the proxy's global registry
     } else {
-      const resolved = resolveMcpCapabilities(bearer, deps.cfg.litellm.apiKey, mapping, deps.cfg.userKeys);
+      const resolved = resolveMcpCapabilities(
+        bearer,
+        deps.cfg.litellm.apiKey,
+        mapping,
+        deps.cfg.userKeys,
+        deps.cfg.ownerKeyStatus,
+      );
       if (!resolved) {
         reply.code(401).send({
           jsonrpc: "2.0",

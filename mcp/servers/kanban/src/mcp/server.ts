@@ -171,8 +171,14 @@ export function resolveMcpCapabilities(
   kanbanKey: string,
   mapping: Map<string, Set<string>> = new Map(),
   userKeys: Record<string, string> = {},
+  ownerKeyStatus: Record<string, { state: string }> = {},
 ): Set<string> | null {
   if (bearerKey === kanbanKey) return new Set(MCP_TOOL_NAMES);
+  // A key rejected during boot must not retain Kanban access merely because
+  // it is still present in USER_KEYS for attribution/audit purposes.
+  for (const [name, key] of Object.entries(userKeys)) {
+    if (key === bearerKey && ownerKeyStatus[name]?.state === "unavailable") return null;
+  }
   for (const [keyref, caps] of mapping) {
     const aliasKey = userKeys[keyref];
     if (aliasKey !== undefined) {

@@ -100,6 +100,12 @@ const envSchema = z
           "chuck=LITELLM_KEY_CHUCK); sessions for work owned by a user run " +
           "against the proxy with that user's key",
       ),
+    // Guest identities belong to memory/search/vision, not Kanban. An
+    // operator can opt a specific guest into Kanban explicitly when that
+    // guest is also provisioned with Kanban capabilities.
+    KANBAN_GUEST_OWNERS: optionalNonEmpty().describe(
+      "comma-separated guest-* owners explicitly allowed into Kanban USER_KEYS; empty excludes all guests",
+    ),
 
     // Database
     DB_DRIVER: z
@@ -213,6 +219,16 @@ const envSchema = z
     }
   });
 
+export interface OwnerKeyStatus {
+  /** available = validated; unavailable = permanent auth rejection; unverified = retryable validation failure. */
+  state: "available" | "unavailable" | "unverified";
+  /** Transient failures stay retryable and never trigger service-key fallback. */
+  retryable: boolean;
+  /** Human-readable reason for logs and owner-scoped session errors; never contains a key. */
+  reason: string;
+  httpStatus?: number;
+}
+
 export interface KanbanConfig {
   litellm: { baseUrl: string; apiKey: string };
   model: string;
@@ -226,6 +242,8 @@ export interface KanbanConfig {
    * bills to the service key (LITELLM_API_KEY).
    */
   userKeys: Record<string, string>;
+  /** Per-owner boot validation state, populated by loadConfig. Optional for tests/legacy callers. */
+  ownerKeyStatus?: Record<string, OwnerKeyStatus>;
   db: {
     driver: "sqlite" | "mysql";
     sqlitePath: string;
@@ -287,6 +305,11 @@ export function parseConfig(
   const parsed = envSchema.safeParse(env);
   if (!parsed.success) throw new ConfigError(formatZodError(parsed.error));
   const v = parsed.data;
+  const parsedUserKeys = parseUserKeysDetailed(v.USER_KEYS, {
+    env,
+    includeGuestOwners: parseGuestOwners(v.KANBAN_GUEST_OWNERS),
+    missingKey: "unavailable",
+  });
   return {
     litellm: {
       baseUrl: v.LITELLM_BASE_URL.replace(/\/+$/, ""),
@@ -295,7 +318,8 @@ export function parseConfig(
     model: v.MODEL,
     modelCost: undefined, // populated by loadConfig from the proxy's /model/info
     githubToken: v.GITHUB_TOKEN,
-    userKeys: parseUserKeys(v.USER_KEYS),
+    userKeys: parsedUserKeys.userKeys,
+    ownerKeyStatus: parsedUserKeys.ownerKeyStatus,
     db: {
       driver: v.DB_DRIVER,
       sqlitePath: v.SQLITE_PATH,
@@ -345,24 +369,69 @@ const ENV_LINE_RE = /^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)$/;
  * An unset/empty referenced var throws (fail fast, consistent with the rest
  * of this parser).
  */
-export function parseUserKeys(value: string | undefined): Record<string, string> {
-  if (!value || value.trim() === "") return {};
+export interface ParseUserKeysOptions {
+  /** Environment used to resolve name=ENV_VAR_NAME entries (defaults to process.env). */
+  env?: Record<string, string | undefined>;
+  /** Guest owners explicitly provisioned for Kanban; all other guest-* entries are ignored. */
+  includeGuestOwners?: readonly string[];
+  /** Strict mode is the legacy parser behavior; config loading marks missing owners unavailable. */
+  missingKey?: "throw" | "unavailable";
+}
+
+export interface ParsedUserKeys {
+  userKeys: Record<string, string>;
+  ownerKeyStatus: Record<string, OwnerKeyStatus>;
+}
+
+export function parseUserKeysDetailed(
+  value: string | undefined,
+  opts: ParseUserKeysOptions = {},
+): ParsedUserKeys {
+  if (!value || value.trim() === "") return { userKeys: {}, ownerKeyStatus: {} };
+  const env = opts.env ?? process.env;
+  const includedGuests = new Set(opts.includeGuestOwners ?? []);
   const out: Record<string, string> = {};
+  const ownerKeyStatus: Record<string, OwnerKeyStatus> = {};
+  const seenNames = new Set<string>();
   for (const part of value.split(",")) {
     const entry = part.trim();
     if (entry === "") continue;
     const eq = entry.indexOf("=");
+    const entryName = (eq >= 0 ? entry.slice(0, eq) : entry).trim();
+    // Filter before resolving the reference: a retired guest key may have
+    // no environment variable left, and must not prevent Kanban startup.
+    if (entryName.startsWith("guest-") && !includedGuests.has(entryName)) continue;
     if (eq <= 0) {
       throw new ConfigError(`USER_KEYS entry ${JSON.stringify(entry)} is malformed (expected name=full-key or name=ENV_VAR_NAME)`);
     }
     const name = entry.slice(0, eq).trim();
     let key = entry.slice(eq + 1).trim();
     if (name === "") throw new ConfigError(`USER_KEYS entry ${JSON.stringify(entry)} has an empty name`);
-    if (key === "") throw new ConfigError(`USER_KEYS entry ${JSON.stringify(entry)} has an empty key`);
+    if (seenNames.has(name)) throw new ConfigError(`USER_KEYS has duplicate name ${JSON.stringify(name)}`);
+    seenNames.add(name);
+    if (key === "") {
+      if (opts.missingKey === "unavailable") {
+        ownerKeyStatus[name] = {
+          state: "unavailable",
+          retryable: false,
+          reason: "configured key is empty",
+        };
+        continue;
+      }
+      throw new ConfigError(`USER_KEYS entry ${JSON.stringify(entry)} has an empty key`);
+    }
     if (/^[A-Z_][A-Z0-9_]*$/.test(key)) {
       const rawRef = key;
-      const resolved = process.env[rawRef];
+      const resolved = env[rawRef];
       if (!resolved || resolved.trim() === "") {
+        if (opts.missingKey === "unavailable") {
+          ownerKeyStatus[name] = {
+            state: "unavailable",
+            retryable: false,
+            reason: `referenced environment variable ${rawRef} is unset or empty`,
+          };
+          continue;
+        }
         throw new ConfigError(`USER_KEYS entry ${JSON.stringify(entry)} references env var ${rawRef}, which is unset or empty`);
       }
       key = resolved;
@@ -378,10 +447,16 @@ export function parseUserKeys(value: string | undefined): Record<string, string>
         continue;
       }
     }
-    if (name in out) throw new ConfigError(`USER_KEYS has duplicate name ${JSON.stringify(name)}`);
     out[name] = key;
   }
-  return out;
+  return { userKeys: out, ownerKeyStatus };
+}
+
+export function parseUserKeys(
+  value: string | undefined,
+  opts: ParseUserKeysOptions = {},
+): Record<string, string> {
+  return parseUserKeysDetailed(value, opts).userKeys;
 }
 
 /**
@@ -389,6 +464,14 @@ export function parseUserKeys(value: string | undefined): Record<string, string>
  * be non-empty and unique. Malformed entries throw a ConfigError (fail fast,
  * PLAN.md §1). Empty/unset → [] (no standing agents; the agent slot is inert).
  */
+function parseGuestOwners(value: string | undefined): string[] {
+  if (!value || value.trim() === "") return [];
+  return value
+    .split(",")
+    .map((name) => name.trim())
+    .filter((name) => name.startsWith("guest-"));
+}
+
 export function parseAgentSlugs(value: string | undefined): string[] {
   if (!value || value.trim() === "") return [];
   const out: string[] = [];
@@ -540,15 +623,17 @@ export async function validateModelAtBoot(
 }
 
 /**
- * Validate the per-user keys (USER_KEYS) against the LiteLLM proxy at boot
- * (fail fast, like validateModelAtBoot): a rejected user key aborts startup
- * with a clear error (catches rotated/expired keys before any work bills
- * to the wrong place).
+ * Validate each configured owner key without allowing one owner to take down
+ * the service. Service-key/model validation is deliberately separate and
+ * remains fail-fast. Authentication rejection is permanent for this boot;
+ * network/5xx/other failures are unverified and retryable. In either case the
+ * owner keeps their own identity—never a service-key fallback.
  */
 export async function validateUserKeysAtBoot(
   cfg: Pick<KanbanConfig, "litellm" | "userKeys">,
   fetchImpl: FetchLike = fetch,
-): Promise<void> {
+): Promise<Record<string, OwnerKeyStatus>> {
+  const statuses: Record<string, OwnerKeyStatus> = {};
   for (const [name, key] of Object.entries(cfg.userKeys)) {
     const url = `${cfg.litellm.baseUrl}/models`;
     let res: Response;
@@ -558,20 +643,52 @@ export async function validateUserKeysAtBoot(
         signal: AbortSignal.timeout(15_000),
       });
     } catch (err) {
-      throw new ConfigError(
-        `cannot validate USER_KEYS entry ${name} against the LiteLLM proxy at ${url}: ` +
-          `${(err as Error).message}`,
+      statuses[name] = {
+        state: "unverified",
+        retryable: true,
+        reason: `key validation could not reach LiteLLM: ${(err as Error).message}`,
+      };
+      console.warn(
+        `[config] USER_KEYS entry ${JSON.stringify(name)} could not be validated; ` +
+          `owner sessions will use that owner's key and remain retryable`,
       );
+      continue;
     }
-    if (!res.ok) {
-      const body = await res.text().catch(() => "");
-      throw new ConfigError(
-        `USER_KEYS entry ${name} was rejected by the LiteLLM proxy ` +
-          `(HTTP ${res.status} ${res.statusText}) — the user's key is missing/rotated: ` +
-          `${body.slice(0, 300) || "(no body)"}`,
+    if (res.ok) {
+      statuses[name] = { state: "available", retryable: false, reason: "validated" };
+      continue;
+    }
+
+    const body = await res.text().catch(() => "");
+    const authRejected =
+      res.status === 401 ||
+      res.status === 403 ||
+      (res.status === 400 && /expired_key|invalid_key|invalid.*api.?key|api.?key.*invalid/i.test(body));
+    if (authRejected) {
+      statuses[name] = {
+        state: "unavailable",
+        retryable: false,
+        reason: `LiteLLM rejected the owner key (HTTP ${res.status})`,
+        httpStatus: res.status,
+      };
+      console.warn(
+        `[config] USER_KEYS entry ${JSON.stringify(name)} was rejected (HTTP ${res.status}); ` +
+          `marking only that owner unavailable`,
+      );
+    } else {
+      statuses[name] = {
+        state: "unverified",
+        retryable: true,
+        reason: `key validation returned HTTP ${res.status}`,
+        httpStatus: res.status,
+      };
+      console.warn(
+        `[config] USER_KEYS entry ${JSON.stringify(name)} validation returned HTTP ${res.status}; ` +
+          `leaving the owner retryable`,
       );
     }
   }
+  return statuses;
 }
 
 function extractModelIds(payload: unknown): string[] {
@@ -706,7 +823,7 @@ export async function fetchModelCostRates(
  *   fallback as the pipeline model's cost rates).
  */
 export async function validateOwnerModelsAtBoot(
-  cfg: Pick<KanbanConfig, "litellm" | "model" | "userKeys" | "ownerModels" | "ownerModelCosts">,
+  cfg: Pick<KanbanConfig, "litellm" | "model" | "userKeys" | "ownerModels" | "ownerModelCosts" | "ownerKeyStatus">,
   modelInfo: ModelInfoEntry[] | undefined,
   fetchImpl: FetchLike = fetch,
 ): Promise<void> {
@@ -721,6 +838,13 @@ export async function validateOwnerModelsAtBoot(
     return;
   }
   for (const [alias, model] of entries) {
+    if (cfg.ownerKeyStatus?.[alias]?.state === "unavailable") {
+      console.warn(
+        `[config] KANBAN_OWNER_MODELS alias ${JSON.stringify(alias)} has an unavailable owner key ` +
+          `— skipping that owner's model validation`,
+      );
+      continue;
+    }
     if (!(alias in cfg.userKeys)) {
       console.warn(
         `[config] KANBAN_OWNER_MODELS alias ${JSON.stringify(alias)} has no USER_KEYS entry ` +
@@ -778,8 +902,8 @@ export async function loadConfig(opts: LoadConfigOptions = {}): Promise<KanbanCo
     // per-owner model map (validation + per-model rates, item 15).
     const modelInfo = await fetchModelInfo(cfg, opts.fetchImpl);
     cfg.modelCost = modelInfo ? extractModelCostRates(modelInfo, cfg.model) : undefined;
+    cfg.ownerKeyStatus = await validateUserKeysAtBoot(cfg, opts.fetchImpl);
     await validateOwnerModelsAtBoot(cfg, modelInfo, opts.fetchImpl);
-    await validateUserKeysAtBoot(cfg, opts.fetchImpl);
   }
   return cfg;
 }

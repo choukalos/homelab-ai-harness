@@ -8,6 +8,7 @@ import type { KanbanConfig } from "../config.js";
 import type { IdeaSpec } from "../db/schema.js";
 import {
   AgentRuntime,
+  OwnerKeyUnavailableError,
   EMPTY_RETRY_PROMPT,
   LITELLM_PROVIDER,
   SessionApiError,
@@ -221,6 +222,38 @@ test("AgentRuntime key profiles: per-user agent dirs + auth.json; profileFor pic
       assert.equal(rt.profileFor().name, "service");
       assert.equal(rt.profileFor("").name, "service");
       assert.equal(rt.profileFor("unknown-user").name, "service");
+    } finally {
+      rt.dispose();
+    }
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("AgentRuntime rejected owner fails closed; transient owner stays retryable; unknown owner keeps legacy fallback", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "ai-kanban-agent-"));
+  try {
+    const rt = await AgentRuntime.create(
+      {
+        ...cfg,
+        userKeys: { chuck: "sk-chuck", dylan: "sk-dylan" },
+        ownerKeyStatus: {
+          chuck: { state: "unavailable", retryable: false, reason: "HTTP 401", httpStatus: 401 },
+          dylan: { state: "unverified", retryable: true, reason: "HTTP 503", httpStatus: 503 },
+        },
+      },
+      { dataDir: dir },
+    );
+    try {
+      assert.deepEqual(rt.userProfileNames(), ["dylan"]);
+      assert.throws(() => rt.profileFor("chuck"), OwnerKeyUnavailableError);
+      await assert.rejects(
+        rt.createSession({ role: "task", cwd: "/tmp", owner: "chuck" }),
+        OwnerKeyUnavailableError,
+      );
+      assert.equal(rt.profileFor("dylan").name, "dylan", "transient failure retains the owner profile for retry");
+      assert.equal(rt.profileFor("unknown-user").name, "service", "genuinely unknown owner keeps legacy fallback");
+      assert.equal(rt.profileFor().name, "service");
     } finally {
       rt.dispose();
     }
