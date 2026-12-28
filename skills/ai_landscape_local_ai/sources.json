@@ -1,0 +1,291 @@
+{
+  "schema_version": "1.0",
+  "registry_version": "2026-12-28",
+  "collection_policy": {
+    "timeout_seconds": 12,
+    "max_workers": 4,
+    "max_bytes_per_capture": 2000000,
+    "user_agent": "ai-landscape_local_ai/1.0 (+monthly public-source snapshot)",
+    "rules": [
+      "Use direct HTTPS GETs for public sources; do not contact MCP servers directly.",
+      "Record HTTP status, observation time, content type, byte count, and capture digest.",
+      "HTTP 401/402/403 is never treated as data; record paywalled/blocked and leave the claim unknown.",
+      "Only exact model IDs and exact hardware model/part numbers are matched.",
+      "OpenRouter usage is an API-token popularity proxy, not users or market share; Hugging Face, GitHub, explicitly mapped workflow usage, and Reddit evidence remain separate."
+    ]
+  },
+  "sources": [
+    {
+      "source_id": "openrouter-rankings-md",
+      "url": "https://openrouter.ai/rankings.md",
+      "kind": "openrouter_rankings",
+      "enabled": true,
+      "methodology": "Markdown twin of the OpenRouter rankings page. Weekly tokens processed through the OpenRouter API across text and media modalities; this is an API-usage popularity proxy, not users or market share."
+    },
+    {
+      "source_id": "openrouter-rankings",
+      "url": "https://openrouter.ai/rankings",
+      "kind": "openrouter_rankings_html",
+      "enabled": false,
+      "methodology": "HTML rankings page retained as a discovery fallback; rankings.md is the prioritized clean capture."
+    },
+    {
+      "source_id": "openrouter-models",
+      "url": "https://openrouter.ai/api/v1/models",
+      "kind": "openrouter_models",
+      "enabled": true,
+      "methodology": "OpenRouter public model catalog. Model IDs and catalog metadata are matched exactly; created timestamps are catalog metadata, not official release dates."
+    },
+    {
+      "source_id": "artificial-analysis-models",
+      "url": "https://artificialanalysis.ai/models",
+      "kind": "artificial_analysis",
+      "enabled": true,
+      "methodology": "Capture the public page and extract only explicitly labelled evaluation metrics. Preserve the evaluation version and as-of date; if the page cannot be decoded, mark the claim unverifiable rather than guessing."
+    },
+    {
+      "source_id": "artificial-analysis-leaderboard",
+      "url": "https://artificialanalysis.ai/leaderboards/models",
+      "kind": "artificial_analysis",
+      "enabled": true,
+      "methodology": "Public Artificial Analysis leaderboard capture. Evaluation names, versions, and as-of dates must accompany every numeric score."
+    },
+    {
+      "source_id": "hugging-face-models",
+      "url": "https://huggingface.co/api/models?limit=100&sort=downloads&direction=-1",
+      "kind": "hugging_face",
+      "enabled": true,
+      "methodology": "Hugging Face public model API. Downloads are a separate catalog popularity signal; license tags and exact model IDs are metadata, not a compatibility requirement."
+    },
+    {
+      "source_id": "github-qwen-releases",
+      "url": "https://api.github.com/repos/QwenLM/Qwen3/releases?per_page=5",
+      "kind": "github_releases",
+      "enabled": true,
+      "methodology": "GitHub public releases API for QwenLM/Qwen3. Release title, URL, and published date are announcements; no usage metric is inferred.",
+      "repository": "QwenLM/Qwen3",
+      "watchlist_model_id": "qwen/qwen3-32b"
+    },
+    {
+      "source_id": "github-flux-releases",
+      "url": "https://api.github.com/repos/black-forest-labs/flux/releases?per_page=5",
+      "kind": "github_releases",
+      "enabled": true,
+      "methodology": "GitHub public releases API for black-forest-labs/flux. Release title, URL, and published date are announcements; no usage metric is inferred.",
+      "repository": "black-forest-labs/flux",
+      "watchlist_model_id": "black-forest-labs/FLUX.1-schnell"
+    },
+    {
+      "source_id": "github-stability-releases",
+      "url": "https://api.github.com/repos/Stability-AI/generative-models/releases?per_page=5",
+      "kind": "github_releases",
+      "enabled": true,
+      "methodology": "GitHub public releases API for Stability-AI/generative-models. Release title, URL, and published date are announcements; no usage metric is inferred.",
+      "repository": "Stability-AI/generative-models",
+      "watchlist_model_id": "stabilityai/stable-diffusion-3.5-large"
+    },
+    {
+      "source_id": "reddit-localllama",
+      "url": "https://www.reddit.com/r/LocalLLaMA/new.json?limit=10",
+      "kind": "reddit",
+      "enabled": true,
+      "methodology": "Public Reddit JSON endpoint for explicitly mapped local-AI workflow discussions. Blocked responses are flagged; scores and comments are not combined with other popularity proxies."
+    },
+    {
+      "source_id": "reddit-machinelearning",
+      "url": "https://www.reddit.com/r/MachineLearning/new.json?limit=10",
+      "kind": "reddit",
+      "enabled": false,
+      "methodology": "Reserved discovery endpoint; only explicitly mapped workflow discussions may be used."
+    },
+    {
+      "source_id": "microcenter-local-llm-search",
+      "url": "https://www.microcenter.com/search/search_results.aspx?Ntt=local+LLM",
+      "kind": "microcenter_discovery",
+      "enabled": true,
+      "methodology": "Discovery-only Micro Center search for the local-LLM/memory guide. HTTP 403 is recorded as inaccessible; no guide content or price is inferred."
+    },
+    {
+      "source_id": "microcenter-memory-search",
+      "url": "https://www.microcenter.com/search/search_results.aspx?Ntt=128GB+DDR5",
+      "kind": "microcenter_discovery",
+      "enabled": true,
+      "methodology": "Discovery-only exact-SKU search. A capacity-only result is insufficient; manufacturer part number, configuration, URL, and observation date are required."
+    },
+    {
+      "source_id": "microcenter-dgx-spark",
+      "url": "https://www.microcenter.com/site/brands/nvidia-dgx-spark.aspx",
+      "kind": "microcenter_discovery",
+      "enabled": true,
+      "methodology": "Micro Center DGX Spark listing discovery. The listing is not used unless an exact model/part number and configuration can be captured."
+    },
+    {
+      "source_id": "nvidia-dgx-spark",
+      "url": "https://docs.nvidia.com/dgx/dgx-spark/hardware.html",
+      "kind": "hardware",
+      "enabled": true,
+      "methodology": "Official NVIDIA DGX Spark hardware overview. Unified system memory is recorded separately from discrete VRAM.",
+      "hardware_id": "dgx-spark-128gb"
+    },
+    {
+      "source_id": "nvidia-rtx-5090",
+      "url": "https://www.nvidia.com/en-us/geforce/graphics-cards/50-series/rtx-5090/",
+      "kind": "hardware",
+      "enabled": true,
+      "methodology": "Official NVIDIA product page and schema.org Product/Offer metadata. List price and VRAM are separate captured observations.",
+      "hardware_id": "rtx-5090"
+    },
+    {
+      "source_id": "nvidia-rtx-5000",
+      "url": "https://www.nvidia.com/en-us/products/workstations/rtx-5000/",
+      "kind": "hardware",
+      "enabled": true,
+      "methodology": "Official NVIDIA RTX 5000 Ada Generation product page quick-specification table.",
+      "hardware_id": "rtx-5000"
+    },
+    {
+      "source_id": "nvidia-rtx-6000",
+      "url": "https://www.nvidia.com/en-us/products/workstations/rtx-6000/",
+      "kind": "hardware",
+      "enabled": true,
+      "methodology": "Official NVIDIA RTX 6000 Ada Generation product page quick-specification table.",
+      "hardware_id": "rtx-6000"
+    },
+    {
+      "source_id": "apple-mac-studio",
+      "url": "https://www.apple.com/mac-studio/",
+      "kind": "hardware",
+      "enabled": true,
+      "methodology": "Official Apple Mac Studio page. M5 Max/M5 Ultra family information is not treated as an exact 128GB SKU.",
+      "hardware_id": "mac-studio-m5-128gb"
+    },
+    {
+      "source_id": "official-anthropic-claude-opus-4-6",
+      "url": "https://www.anthropic.com/news/claude-opus-4-6",
+      "kind": "official_release",
+      "enabled": true,
+      "methodology": "Official lab or repository page pinned by the versioned watchlist. Capture title/date when available; absence of a parseable release is unknown, not a claim of no release.",
+      "watchlist_model_id": "anthropic/claude-opus-4.6"
+    },
+    {
+      "source_id": "official-openai-gpt-5-1",
+      "url": "https://openai.com/index/gpt-5-1/",
+      "kind": "official_release",
+      "enabled": true,
+      "methodology": "Official lab or repository page pinned by the versioned watchlist. Capture title/date when available; absence of a parseable release is unknown, not a claim of no release.",
+      "watchlist_model_id": "openai/gpt-5.1"
+    },
+    {
+      "source_id": "official-google-gemini",
+      "url": "https://ai.google.dev/gemini-api/docs/models/gemini",
+      "kind": "official_release",
+      "enabled": true,
+      "methodology": "Official lab or repository page pinned by the versioned watchlist. Capture title/date when available; absence of a parseable release is unknown, not a claim of no release.",
+      "watchlist_model_id": "google/gemini-3.1-pro-preview"
+    },
+    {
+      "source_id": "official-qwen3",
+      "url": "https://github.com/QwenLM/Qwen3",
+      "kind": "official_release",
+      "enabled": true,
+      "methodology": "Official lab or repository page pinned by the versioned watchlist. Capture title/date when available; absence of a parseable release is unknown, not a claim of no release.",
+      "watchlist_model_id": "qwen/qwen3-32b"
+    },
+    {
+      "source_id": "official-deepseek-v3-2",
+      "url": "https://github.com/deepseek-ai/DeepSeek-V3.2",
+      "kind": "official_release",
+      "enabled": true,
+      "methodology": "Official lab or repository page pinned by the versioned watchlist. Capture title/date when available; absence of a parseable release is unknown, not a claim of no release.",
+      "watchlist_model_id": "deepseek/deepseek-v3.2"
+    },
+    {
+      "source_id": "official-flux",
+      "url": "https://github.com/black-forest-labs/flux",
+      "kind": "official_release",
+      "enabled": true,
+      "methodology": "Official lab or repository page pinned by the versioned watchlist. Capture title/date when available; absence of a parseable release is unknown, not a claim of no release.",
+      "watchlist_model_id": "black-forest-labs/FLUX.1-schnell"
+    },
+    {
+      "source_id": "official-stability",
+      "url": "https://github.com/Stability-AI/generative-models",
+      "kind": "official_release",
+      "enabled": true,
+      "methodology": "Official lab or repository page pinned by the versioned watchlist. Capture title/date when available; absence of a parseable release is unknown, not a claim of no release.",
+      "watchlist_model_id": "stabilityai/stable-diffusion-3.5-large"
+    },
+    {
+      "source_id": "official-suno",
+      "url": "https://suno.com/",
+      "kind": "official_release",
+      "enabled": true,
+      "methodology": "Official lab or repository page pinned by the versioned watchlist. Capture title/date when available; absence of a parseable release is unknown, not a claim of no release.",
+      "watchlist_model_id": "suno.ai/v3.5"
+    },
+    {
+      "source_id": "hf-llama",
+      "url": "https://huggingface.co/api/models/meta-llama/llama-3.3-70b-instruct",
+      "kind": "hugging_face_model",
+      "enabled": false,
+      "methodology": "Exact Hugging Face model metadata for meta-llama/llama-3.3-70b-instruct. Downloads, license tags, and createdAt remain separate metadata fields.",
+      "watchlist_model_id": "meta-llama/llama-3.3-70b-instruct"
+    },
+    {
+      "source_id": "hf-qwen",
+      "url": "https://huggingface.co/api/models/qwen/qwen3-32b",
+      "kind": "hugging_face_model",
+      "enabled": false,
+      "methodology": "Exact Hugging Face model metadata for qwen/qwen3-32b. Downloads, license tags, and createdAt remain separate metadata fields.",
+      "watchlist_model_id": "qwen/qwen3-32b"
+    },
+    {
+      "source_id": "hf-deepseek",
+      "url": "https://huggingface.co/api/models/deepseek-ai/DeepSeek-V3.2",
+      "kind": "hugging_face_model",
+      "enabled": false,
+      "methodology": "Exact Hugging Face model metadata for deepseek-ai/DeepSeek-V3.2. Downloads, license tags, and createdAt remain separate metadata fields.",
+      "watchlist_model_id": "deepseek-ai/DeepSeek-V3.2"
+    },
+    {
+      "source_id": "hf-mistral",
+      "url": "https://huggingface.co/api/models/mistralai/Mistral-7B-v0.1",
+      "kind": "hugging_face_model",
+      "enabled": false,
+      "methodology": "Exact Hugging Face model metadata for mistralai/Mistral-7B-v0.1. Downloads, license tags, and createdAt remain separate metadata fields.",
+      "watchlist_model_id": "mistralai/Mistral-7B-v0.1"
+    },
+    {
+      "source_id": "hf-flux",
+      "url": "https://huggingface.co/api/models/black-forest-labs/FLUX.1-schnell",
+      "kind": "hugging_face_model",
+      "enabled": false,
+      "methodology": "Exact Hugging Face model metadata for black-forest-labs/FLUX.1-schnell. Downloads, license tags, and createdAt remain separate metadata fields.",
+      "watchlist_model_id": "black-forest-labs/FLUX.1-schnell"
+    },
+    {
+      "source_id": "hf-stability",
+      "url": "https://huggingface.co/api/models/stabilityai/stable-diffusion-3.5-large",
+      "kind": "hugging_face_model",
+      "enabled": false,
+      "methodology": "Exact Hugging Face model metadata for stabilityai/stable-diffusion-3.5-large. Downloads, license tags, and createdAt remain separate metadata fields.",
+      "watchlist_model_id": "stabilityai/stable-diffusion-3.5-large"
+    },
+    {
+      "source_id": "hf-wan",
+      "url": "https://huggingface.co/api/models/Wan-AI/Wan2.2-T2V-A14B",
+      "kind": "hugging_face_model",
+      "enabled": false,
+      "methodology": "Exact Hugging Face model metadata for Wan-AI/Wan2.2-T2V-A14B. Downloads, license tags, and createdAt remain separate metadata fields.",
+      "watchlist_model_id": "Wan-AI/Wan2.2-T2V-A14B"
+    },
+    {
+      "source_id": "hf-voxtral",
+      "url": "https://huggingface.co/api/models/mistralai/voxtral-small-24b-2507",
+      "kind": "hugging_face_model",
+      "enabled": false,
+      "methodology": "Exact Hugging Face model metadata for mistralai/voxtral-small-24b-2507. Downloads, license tags, and createdAt remain separate metadata fields.",
+      "watchlist_model_id": "mistralai/voxtral-small-24b-2507"
+    }
+  ]
+}
