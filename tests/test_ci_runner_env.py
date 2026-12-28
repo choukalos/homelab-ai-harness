@@ -60,22 +60,29 @@ class CiRunnerEnvTests(unittest.TestCase):
             self.assertIn(expected, volumes, name)
             self.assertNotIn("LITELLM_MASTER_KEY", str(volumes), name)
 
-    def test_required_values_are_explicit_and_tz_is_optional(self):
+    def test_required_values_are_name_only_and_tz_is_optional(self):
         for name, required in REQUIRED.items():
             env = self.services[name].get("environment") or []
             entries = {str(item).split("=", 1)[0]: str(item) for item in env}
             for variable in required:
-                self.assertIn(f"{variable}=${{{variable}}}", entries.get(variable, ""), name)
+                self.assertEqual(entries.get(variable), variable, name)
             self.assertIn("TZ", entries, name)
             self.assertNotIn("TZ=", entries["TZ"], name)
 
-    def test_shims_contain_no_credential_assignments(self):
+    def test_shims_are_credential_free_self_references(self):
         for shim in set(SHIMS.values()):
-            text = shim.read_text()
-            self.assertNotRegex(text, r"(?m)^\s*(?:export\s+)?[A-Za-z_][A-Za-z0-9_]*\s*=\s*\S+")
-            for variable in REQUIRED["github-runner" if shim.name == "invest-hub.env" else "data-hub-runner"]:
-                self.assertIn(f": \"${{{variable}:?", text)
-                self.assertIn(f"export {variable}", text)
+            required = REQUIRED["github-runner" if shim.name == "invest-hub.env" else "data-hub-runner"]
+            lines = [
+                line.strip() for line in shim.read_text().splitlines()
+                if line.strip() and not line.lstrip().startswith("#")
+            ]
+            self.assertEqual(len(lines), len(required), shim)
+            seen = set()
+            for line in lines:
+                match = re.fullmatch(r"export ([A-Z_][A-Z0-9_]*)=\$\{\1:\?[^}]+\}", line)
+                self.assertIsNotNone(match, f"{shim}: {line}")
+                seen.add(match.group(1))
+            self.assertEqual(seen, required, shim)
 
     def test_shim_exports_values_and_fails_closed_when_missing(self):
         shim = SHIMS["github-runner"]

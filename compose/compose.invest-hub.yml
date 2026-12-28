@@ -9,13 +9,13 @@ services:
     environment:
       - REPO_URL=https://github.com/choukalos/invest-hub
       - ACCESS_TOKEN=${GITHUB_ACCESS_TOKEN}
-      # Only the variables used by this repository's Compose deployment.
-      # The credential-free shim at ../.env verifies and exports these values.
-      - GITHUB_ACCESS_TOKEN=${GITHUB_ACCESS_TOKEN}
-      - DATABASE_URL=${DATABASE_URL}
-      - INVEST_ADMIN_EMAIL=${INVEST_ADMIN_EMAIL}
-      - INVEST_ADMIN_PASSWORD=${INVEST_ADMIN_PASSWORD}
-      - INVEST_JWT_SECRET=${INVEST_JWT_SECRET}
+      # Name-only entries inherit only from the deployment --env-file. The
+      # credential-free shim at ../.env verifies and exports these values.
+      - GITHUB_ACCESS_TOKEN
+      - DATABASE_URL
+      - INVEST_ADMIN_EMAIL
+      - INVEST_ADMIN_PASSWORD
+      - INVEST_JWT_SECRET
       - TZ
       - RUNNER_NAME=invest-hub-runner
       - RUNNER_SCOPE=repo
@@ -52,14 +52,14 @@ services:
     environment:
       - REPO_URL=https://github.com/choukalos/data-hub
       - ACCESS_TOKEN=${GITHUB_ACCESS_TOKEN}
-      # Only the variables used by this repository's Compose deployment.
-      # The credential-free shim at ../.env verifies and exports these values.
-      - GITHUB_ACCESS_TOKEN=${GITHUB_ACCESS_TOKEN}
-      - DH_APP_USER=${DH_APP_USER}
-      - DH_APP_PASS=${DH_APP_PASS}
-      - DH_REPORTS_USER=${DH_REPORTS_USER}
-      - DH_REPORTS_PASS=${DH_REPORTS_PASS}
-      - LITELLM_KEY_INTERNAL=${LITELLM_KEY_INTERNAL}
+      # Name-only entries inherit only from the deployment --env-file. The
+      # credential-free shim at ../.env verifies and exports these values.
+      - GITHUB_ACCESS_TOKEN
+      - DH_APP_USER
+      - DH_APP_PASS
+      - DH_REPORTS_USER
+      - DH_REPORTS_PASS
+      - LITELLM_KEY_INTERNAL
       - TZ
       - RUNNER_NAME=data-hub-runner
       - RUNNER_SCOPE=repo
@@ -84,14 +84,14 @@ services:
     environment:
       - REPO_URL=https://github.com/choukalos/report-hub
       - ACCESS_TOKEN=${GITHUB_ACCESS_TOKEN}
-      # Only the variables used by this repository's Compose deployment.
-      # The credential-free shim at ../.env verifies and exports these values.
-      - GITHUB_ACCESS_TOKEN=${GITHUB_ACCESS_TOKEN}
-      - DH_APP_USER=${DH_APP_USER}
-      - DH_APP_PASS=${DH_APP_PASS}
-      - DH_REPORTS_USER=${DH_REPORTS_USER}
-      - DH_REPORTS_PASS=${DH_REPORTS_PASS}
-      - LITELLM_KEY_INTERNAL=${LITELLM_KEY_INTERNAL}
+      # Name-only entries inherit only from the deployment --env-file. The
+      # credential-free shim at ../.env verifies and exports these values.
+      - GITHUB_ACCESS_TOKEN
+      - DH_APP_USER
+      - DH_APP_PASS
+      - DH_REPORTS_USER
+      - DH_REPORTS_PASS
+      - LITELLM_KEY_INTERNAL
       - TZ
       - RUNNER_NAME=report-hub-runner
       - RUNNER_SCOPE=repo

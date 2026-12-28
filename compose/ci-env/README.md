@@ -2,11 +2,13 @@
 
 The self-hosted runners in `compose.invest-hub.yml` mount these files at
 `/home/github-runner/work/.env` **read-only**. The existing deploy workflows
-still run `source ../.env`; these shims assert that the required values are
-present and export them to the workflow shell. They contain no credentials.
+still run `source ../.env`; these shims export the required values to the
+workflow shell. Each line is also valid Docker Compose env-file syntax and
+fails closed when a required value is missing. The shims contain no credentials.
 
 Each runner receives only the variables required by its repository's Compose
-file through explicit `environment` entries in `compose.invest-hub.yml`:
+file through name-only `environment` entries in `compose.invest-hub.yml`,
+inherited from the deployment's `--env-file`:
 
 - `github-runner`: Invest Hub deployment variables.
 - `data-hub-runner` and `report-hub-runner`: the shared Data/Report Hub Compose
