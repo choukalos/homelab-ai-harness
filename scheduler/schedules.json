@@ -187,6 +187,18 @@
       },
       "enabled": true,
       "timezone": "America/Chicago"
+    },
+    {
+      "id": "monthly-ai-landscape-local-ai-brief",
+      "name": "Monthly AI Landscape and Local-AI Brief",
+      "cron": "0 10 1 * *",
+      "skill": "ai_landscape_local_ai",
+      "params": {
+        "publish": true
+      },
+      "enabled": false,
+      "timezone": "America/Chicago",
+      "note": "Disabled until docs/operations/ai-landscape-local-ai-cutover.md manual Thor cutover. After enablement, each scheduled brief auto-publishes only after automated schema, provenance, sanitization, and render QA."
     }
   ]
 }

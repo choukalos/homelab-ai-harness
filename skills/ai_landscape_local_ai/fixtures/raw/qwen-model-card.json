@@ -1,0 +1,8 @@
+{
+  "id": "qwen/qwen3-32b",
+  "requirements": {
+    "precision": "FP8",
+    "vram_gb": 32
+  },
+  "local_guidance": "32 GB VRAM captured for FP8 local inference; system memory unknown."
+}

@@ -1,0 +1,94 @@
+name: ai_landscape_local_ai
+version: "1.0"
+description: "Monthly AI landscape and local-AI brief — deterministic, well-sourced frontier-lab, open-weight model, media-model, hardware, pricing, compatibility and agentic-evaluation snapshot with private Markdown/HTML/JSON artifacts and sanitized public publishing after automated QA."
+inputs:
+  - name: publish
+    type: boolean
+    required: false
+    default: false
+    description: "Publish only the sanitized, QA-passed HTML brief to the existing public /files/ brief drop zone; dry-run always suppresses publishing."
+  - name: dry_run
+    type: boolean
+    required: false
+    default: false
+    description: "Use the committed current fixture, write private evidence, and never publish."
+  - name: fixture
+    type: string
+    required: false
+    description: "current/previous or a fixture JSON filename under skills/ai_landscape_local_ai/fixtures/."
+  - name: snapshot_path
+    type: string
+    required: false
+    description: "Optional validated snapshot JSON input; useful for deterministic reruns."
+  - name: previous_snapshot_path
+    type: string
+    required: false
+    description: "Optional previous snapshot JSON for comparable evaluation and exact-SKU deltas."
+  - name: previous_fixture
+    type: string
+    required: false
+    description: "Previous fixture name for dry-run comparisons."
+  - name: artifact_dir
+    type: string
+    required: false
+    description: "Private runtime artifact root; overrides the configured /home/chuck/data/media/ai_landscape_local_ai/ default."
+  - name: public_root
+    type: string
+    required: false
+    description: "Public drop-zone root; overrides the configured /home/chuck/data/media/public default."
+  - name: force
+    type: boolean
+    required: false
+    default: false
+    description: "Bypass the skill-level 24-hour cooldown for an explicitly requested rerun."
+  - name: now
+    type: string
+    required: false
+    description: "ISO timestamp used for deterministic period and artifact naming."
+  - name: report_month
+    type: string
+    required: false
+    description: "Explicit previous calendar month in YYYY-MM form for a backfill or fixture run."
+  - name: timeout_seconds
+    type: integer
+    required: false
+    default: 12
+    description: "Per-source HTTPS timeout in seconds; bounded by the collection policy."
+  - name: cooldown_hours
+    type: integer
+    required: false
+    default: 24
+    description: "Minimum hours between successful skill runs; force overrides it."
+  - name: max_workers
+    type: integer
+    required: false
+    default: 4
+    description: "Maximum concurrent bounded source captures."
+  - name: max_runtime
+    type: integer
+    required: false
+    default: 600
+    description: "Skill and collection runtime budget in seconds; stale lock recovery and pre-publication deadline use this bound."
+config:
+  artifact_dir: /home/chuck/data/media/ai_landscape_local_ai/
+  public_root: /home/chuck/data/media/public
+  public_base: "https://choukalos.com/files"
+  public_subdir: briefs/ai-landscape-local-ai
+  snapshot_schema: snapshot_schema.json
+  watchlist: watchlist.json
+  baseline: baseline.json
+  source_registry: sources.json
+  collection_policy:
+    timeout_seconds: 12
+    max_workers: 4
+    max_bytes_per_capture: 2000000
+    runtime_budget_seconds: 600
+    user_agent: "ai-landscape-local-ai/1.0 (+monthly public-source snapshot)"
+  private_history: snapshots/
+  public_outputs: [latest.html, YYYY-MM.html]
+tools: []
+model_alias: matrix-main
+artifact_path: /home/chuck/data/media/ai_landscape_local_ai/
+approval_gates: []
+channels: [cli, pi, scheduler]
+max_runtime: 600

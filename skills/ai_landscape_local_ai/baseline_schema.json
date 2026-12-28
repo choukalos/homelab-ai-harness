@@ -1,0 +1,247 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://choukalos.com/schemas/ai-landscape-local-ai/baseline-1.0.json",
+  "title": "AI landscape reviewed hardware seed baseline",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "baseline_id",
+    "observed_at",
+    "hardware"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "baseline_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "observed_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "review_note": {
+      "type": "string"
+    },
+    "hardware": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/hardware"
+      }
+    }
+  },
+  "$defs": {
+    "hardware": {
+      "type": "object",
+      "required": [
+        "hardware_id",
+        "requested_name",
+        "identity_status",
+        "model_part_number",
+        "configuration",
+        "source_url",
+        "observed_at",
+        "methodology",
+        "price_observations",
+        "excluded_from_calculations",
+        "snapshot_id"
+      ],
+      "properties": {
+        "hardware_id": {
+          "type": "string"
+        },
+        "requested_name": {
+          "type": "string"
+        },
+        "identity_status": {
+          "enum": [
+            "resolved",
+            "unresolved"
+          ]
+        },
+        "manufacturer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "model_part_number": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "configuration": {
+          "type": "string"
+        },
+        "memory_gb": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "vram_gb": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "memory_kind": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_url": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uri"
+        },
+        "related_source_url": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uri"
+        },
+        "observed_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "methodology": {
+          "type": "string"
+        },
+        "resolution_reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "price_observations": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/price_observation"
+          }
+        },
+        "price_status": {
+          "type": "string"
+        },
+        "deployment_requirements": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "excluded_from_calculations": {
+          "type": "boolean"
+        },
+        "snapshot_id": {
+          "type": "string"
+        }
+      }
+    },
+    "price_observation": {
+      "type": "object",
+      "required": [
+        "observed_at",
+        "price_usd",
+        "currency",
+        "source_id",
+        "source_url",
+        "metric",
+        "methodology",
+        "snapshot_id"
+      ],
+      "properties": {
+        "observed_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "price_usd": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "currency": {
+          "const": "USD"
+        },
+        "source_id": {
+          "type": "string"
+        },
+        "source_url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "publication_date": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date"
+        },
+        "metric": {
+          "type": "string"
+        },
+        "methodology": {
+          "type": "string"
+        },
+        "snapshot_id": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string"
+        }
+      }
+    },
+    "provenance": {
+      "type": "object",
+      "required": [
+        "source_id",
+        "source_url",
+        "observed_at",
+        "metric",
+        "methodology",
+        "snapshot_id"
+      ],
+      "properties": {
+        "source_id": {
+          "type": "string"
+        },
+        "source_url": {
+          "type": "string",
+          "format": "uri"
+        },
+        "observed_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "publication_date": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "date"
+        },
+        "metric": {
+          "type": "string"
+        },
+        "methodology": {
+          "type": "string"
+        },
+        "snapshot_id": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

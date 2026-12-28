@@ -71,3 +71,11 @@ litellm/config.yml.pre-*
 # local python venvs (test runs)
 .venv/
 egg-info/
+
+# AI landscape runtime evidence is private and outside git. Committed
+# synthetic fixtures live under fixtures/ and are test inputs, not runtime
+# captures or snapshot history.
+skills/ai_landscape_local_ai/raw/
+skills/ai_landscape_local_ai/snapshots/
+skills/ai_landscape_local_ai/last_success.json
+skills/ai_landscape_local_ai/.run.lock

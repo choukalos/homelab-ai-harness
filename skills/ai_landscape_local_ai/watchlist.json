@@ -1,10 +1,10 @@
 {
   "schema_version": "1.0",
-  "watchlist_version": "2026-12-28",
+  "watchlist_version": "2026-12-28-r2",
   "reviewed_at": "2026-12-28",
   "purpose": "Versioned input to the monthly AI landscape and local-AI brief. IDs are exact catalog/model identifiers; a catalog creation timestamp is not treated as an official release date.",
   "new_entrant_rules": {
-    "definition": "A new entrant is an entry explicitly marked new_entrant=true by the versioned watchlist review, or an entry whose first_observed_at falls in the current observation month. It is never inferred from a popularity rank, download count, or eval score.",
+    "definition": "For a snapshot, a new entrant has first_observed_at in the current observation month or an explicit new_entrant=true review from that month. Older explicit review flags expire on the next monthly run. Status is never inferred from a popularity rank, download count, or eval score.",
     "reporting": "New entrants are rendered in a separate section and are excluded from delta comparisons until they have a prior comparable observation.",
     "review_required": true,
     "official_release_evidence_required": true
@@ -56,12 +56,15 @@
       "family": "open_weight_llm",
       "lab": "Meta",
       "license": "llama3.3",
-      "license_url": "https://huggingface.co/meta-llama/llama-3.3-70b-instruct",
-      "official_url": "https://huggingface.co/meta-llama/llama-3.3-70b-instruct",
+      "license_url": "https://huggingface.co/meta-llama/Llama-3.3-70B-Instruct",
+      "official_url": "https://huggingface.co/meta-llama/Llama-3.3-70B-Instruct",
       "first_observed_at": "2024-11-26",
       "new_entrant": false,
       "review_status": "reviewed",
-      "reviewed_at": "2026-12-28"
+      "reviewed_at": "2026-12-28",
+      "catalog_aliases": {
+        "hugging_face": "meta-llama/Llama-3.3-70B-Instruct"
+      }
     },
     {
       "model_id": "qwen/qwen3-32b",
@@ -69,12 +72,15 @@
       "family": "open_weight_llm",
       "lab": "Qwen",
       "license": "apache-2.0",
-      "license_url": "https://github.com/QwenLM/Qwen3/blob/main/LICENSE",
-      "official_url": "https://github.com/QwenLM/Qwen3",
+      "license_url": "https://huggingface.co/Qwen/Qwen3-32B",
+      "official_url": "https://huggingface.co/Qwen/Qwen3-32B",
       "first_observed_at": "2025-04-27",
       "new_entrant": false,
       "review_status": "reviewed",
-      "reviewed_at": "2026-12-28"
+      "reviewed_at": "2026-12-28",
+      "catalog_aliases": {
+        "hugging_face": "Qwen/Qwen3-32B"
+      }
     },
     {
       "model_id": "deepseek/deepseek-v3.2",
@@ -87,7 +93,10 @@
       "first_observed_at": "2025-12-01",
       "new_entrant": false,
       "review_status": "reviewed",
-      "reviewed_at": "2026-12-28"
+      "reviewed_at": "2026-12-28",
+      "catalog_aliases": {
+        "hugging_face": "deepseek-ai/DeepSeek-V3.2"
+      }
     },
     {
       "model_id": "mistralai/Mistral-7B-v0.1",
@@ -100,7 +109,10 @@
       "first_observed_at": "2023-09-29",
       "new_entrant": false,
       "review_status": "reviewed",
-      "reviewed_at": "2026-12-28"
+      "reviewed_at": "2026-12-28",
+      "catalog_aliases": {
+        "hugging_face": "mistralai/Mistral-7B-v0.1"
+      }
     },
     {
       "model_id": "black-forest-labs/FLUX.1-schnell",
@@ -113,7 +125,10 @@
       "first_observed_at": "2024-07-31",
       "new_entrant": false,
       "review_status": "reviewed",
-      "reviewed_at": "2026-12-28"
+      "reviewed_at": "2026-12-28",
+      "catalog_aliases": {
+        "hugging_face": "black-forest-labs/FLUX.1-schnell"
+      }
     },
     {
       "model_id": "stabilityai/stable-diffusion-3.5-large",
@@ -126,7 +141,10 @@
       "first_observed_at": "2024-10-22",
       "new_entrant": false,
       "review_status": "reviewed",
-      "reviewed_at": "2026-12-28"
+      "reviewed_at": "2026-12-28",
+      "catalog_aliases": {
+        "hugging_face": "stabilityai/stable-diffusion-3.5-large"
+      }
     },
     {
       "model_id": "Wan-AI/Wan2.2-T2V-A14B",
@@ -139,7 +157,10 @@
       "first_observed_at": "2025-07-24",
       "new_entrant": false,
       "review_status": "reviewed",
-      "reviewed_at": "2026-12-28"
+      "reviewed_at": "2026-12-28",
+      "catalog_aliases": {
+        "hugging_face": "Wan-AI/Wan2.2-T2V-A14B"
+      }
     },
     {
       "model_id": "mistralai/voxtral-small-24b-2507",
@@ -147,12 +168,15 @@
       "family": "audio",
       "lab": "Mistral",
       "license": "apache-2.0",
-      "license_url": "https://huggingface.co/mistralai/voxtral-small-24b-2507",
-      "official_url": "https://huggingface.co/mistralai/voxtral-small-24b-2507",
+      "license_url": "https://huggingface.co/mistralai/Voxtral-Small-24B-2507",
+      "official_url": "https://huggingface.co/mistralai/Voxtral-Small-24B-2507",
       "first_observed_at": "2025-07-01",
       "new_entrant": false,
       "review_status": "reviewed",
-      "reviewed_at": "2026-12-28"
+      "reviewed_at": "2026-12-28",
+      "catalog_aliases": {
+        "hugging_face": "mistralai/Voxtral-Small-24B-2507"
+      }
     },
     {
       "model_id": "suno.ai/v3.5",
@@ -180,6 +204,128 @@
       "new_entrant": false,
       "review_status": "reviewed",
       "reviewed_at": "2026-12-28"
+    },
+    {
+      "model_id": "deepseek/deepseek-v4.1-flash-1214",
+      "name": "DeepSeek V4.1 Flash 1214",
+      "family": "open_weight_llm",
+      "lab": "DeepSeek",
+      "license": "mit",
+      "license_url": "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214",
+      "official_url": "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214",
+      "first_observed_at": "2026-12-28",
+      "new_entrant": true,
+      "review_status": "reviewed",
+      "reviewed_at": "2026-12-28",
+      "catalog_aliases": {
+        "hugging_face": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+        "artificial_analysis": "deepseek-v4-1-flash"
+      },
+      "note": "Exact OpenRouter ID and official Hugging Face repository were reviewed; new-entrant status is an explicit watchlist decision, not a rank/download inference."
+    },
+    {
+      "model_id": "moonshotai/kimi-k3.1-pro",
+      "name": "Kimi K3.1 Pro",
+      "family": "open_weight_llm",
+      "lab": "Moonshot AI",
+      "license": "other",
+      "license_url": "https://huggingface.co/moonshotai/Kimi-K3.1-Pro",
+      "official_url": "https://huggingface.co/moonshotai/Kimi-K3.1-Pro",
+      "first_observed_at": "2026-12-28",
+      "new_entrant": true,
+      "review_status": "reviewed",
+      "reviewed_at": "2026-12-28",
+      "catalog_aliases": {
+        "hugging_face": "moonshotai/Kimi-K3.1-Pro",
+        "artificial_analysis": "kimi-k3-1-pro"
+      },
+      "note": "Exact OpenRouter ID and official Hugging Face repository were reviewed; new-entrant status is an explicit watchlist decision, not a rank/download inference."
+    },
+    {
+      "model_id": "z-ai/glm-5.3-flash",
+      "name": "GLM 5.3 Flash",
+      "family": "open_weight_llm",
+      "lab": "Z AI",
+      "license": "mit",
+      "license_url": "https://huggingface.co/zai-org/GLM-5.3-Flash",
+      "official_url": "https://huggingface.co/zai-org/GLM-5.3-Flash",
+      "first_observed_at": "2026-12-28",
+      "new_entrant": true,
+      "review_status": "reviewed",
+      "reviewed_at": "2026-12-28",
+      "catalog_aliases": {
+        "hugging_face": "zai-org/GLM-5.3-Flash"
+      },
+      "note": "Exact OpenRouter ID and official Hugging Face repository were reviewed; new-entrant status is an explicit watchlist decision, not a rank/download inference."
+    },
+    {
+      "model_id": "anthropic/claude-opus-5.5",
+      "name": "Claude Opus 5.5",
+      "family": "frontier_lab",
+      "lab": "Anthropic",
+      "license": "proprietary",
+      "license_url": "https://www.anthropic.com/legal/commercial-terms",
+      "official_url": "https://www.anthropic.com/claude-opus-5-5",
+      "first_observed_at": "2026-12-28",
+      "new_entrant": true,
+      "review_status": "reviewed",
+      "reviewed_at": "2026-12-28",
+      "note": "Official Anthropic page resolved to this exact model page; new-entrant status is an explicit watchlist decision."
+    },
+    {
+      "model_id": "mistralai/Voxtral-Mini-4B-Realtime-2602",
+      "name": "Voxtral Mini 4B Realtime 2602",
+      "family": "audio",
+      "lab": "Mistral",
+      "license": "apache-2.0",
+      "license_url": "https://huggingface.co/mistralai/Voxtral-Mini-4B-Realtime-2602",
+      "official_url": "https://huggingface.co/mistralai/Voxtral-Mini-4B-Realtime-2602",
+      "first_observed_at": "2026-12-28",
+      "new_entrant": true,
+      "review_status": "reviewed",
+      "reviewed_at": "2026-12-28",
+      "catalog_aliases": {
+        "hugging_face": "mistralai/Voxtral-Mini-4B-Realtime-2602"
+      },
+      "note": "Exact official Hugging Face repository and license tag were reviewed; new-entrant status is an explicit watchlist decision."
+    },
+    {
+      "model_id": "Wan-AI/Wan2.2-TI2V-5B",
+      "name": "Wan 2.2 TI2V 5B",
+      "family": "video",
+      "lab": "Wan AI",
+      "license": "apache-2.0",
+      "license_url": "https://huggingface.co/Wan-AI/Wan2.2-TI2V-5B",
+      "official_url": "https://huggingface.co/Wan-AI/Wan2.2-TI2V-5B",
+      "first_observed_at": "2026-12-28",
+      "new_entrant": true,
+      "review_status": "reviewed",
+      "reviewed_at": "2026-12-28",
+      "catalog_aliases": {
+        "hugging_face": "Wan-AI/Wan2.2-TI2V-5B"
+      },
+      "note": "Exact official Hugging Face repository and license tag were reviewed; new-entrant status is an explicit watchlist decision."
     }
-  ]
+  ],
+  "alias_note": "catalog_aliases are exact identifiers in source namespaces (hugging_face, artificial_analysis, openrouter); they are matched case-sensitively within that namespace and never fuzzy or cross-source matched. The internal model_id remains the reviewed cross-catalog key.",
+  "unresolved_candidates": [
+    {
+      "model_id": "black-forest-labs/flux-2-small-decoder-BF16",
+      "candidate_url": "https://huggingface.co/black-forest-labs/flux-2-small-decoder-BF16",
+      "status": "unverifiable",
+      "reason": "Exact repository returned HTTP 401 during review; not added to the reviewed entries or compatibility calculations."
+    },
+    {
+      "model_id": "openai/gpt-6-luna",
+      "candidate_url": "https://openai.com/index/gpt-6-luna/",
+      "status": "unverifiable",
+      "reason": "Guessed official URL returned HTTP 404; no official release URL was substituted."
+    }
+  ],
+  "review_notes": {
+    "artificial_analysis": "2026-12-28 live review: the public /models page exposes an explicit initialModels array and an Intelligence Index version; only exact catalog_aliases are mapped. No live score is committed to the seed baseline. Runtime normalization requires an explicit version and uses the capture timestamp as evaluation as-of.",
+    "openrouter": "2026-12-28 live review: rankings.md is a weekly API-token usage proxy only. It is not users, market share, or a composite hotness score.",
+    "hardware": "Exact resolved seed SKUs are limited to the official NVIDIA/Apple listings recorded in baseline.json. Halo Strix 128GB, Mac Studio M5 128GB, and 128GB DDR4/DDR5 kits remain unresolved when exact manufacturer/part-number evidence is absent.",
+    "fixtures": "Committed snapshots and raw files under fixtures/ are synthetic deterministic test inputs, not live captures; runtime captures and history are private and gitignored."
+  }
 }

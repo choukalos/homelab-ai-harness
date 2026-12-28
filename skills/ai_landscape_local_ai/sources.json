@@ -1,6 +1,6 @@
 {
   "schema_version": "1.0",
-  "registry_version": "2026-12-28",
+  "registry_version": "2026-12-28-r2",
   "collection_policy": {
     "timeout_seconds": 12,
     "max_workers": 4,
@@ -11,8 +11,12 @@
       "Record HTTP status, observation time, content type, byte count, and capture digest.",
       "HTTP 401/402/403 is never treated as data; record paywalled/blocked and leave the claim unknown.",
       "Only exact model IDs and exact hardware model/part numbers are matched.",
-      "OpenRouter usage is an API-token popularity proxy, not users or market share; Hugging Face, GitHub, explicitly mapped workflow usage, and Reddit evidence remain separate."
-    ]
+      "OpenRouter usage is an API-token popularity proxy, not users or market share; Hugging Face, GitHub, explicitly mapped workflow usage, and Reddit evidence remain separate.",
+      "Match catalog_aliases case-sensitively and preserve source_model_id; never fuzzy match.",
+      "Artificial Analysis evaluations require an explicit version and as-of date; model release dates are not evaluation dates.",
+      "Model-card memory/VRAM requirements are captured only from explicit requirements; hardware capacity does not prove compatibility."
+    ],
+    "runtime_budget_seconds": 600
   },
   "sources": [
     {
@@ -89,7 +93,15 @@
       "url": "https://www.reddit.com/r/LocalLLaMA/new.json?limit=10",
       "kind": "reddit",
       "enabled": true,
-      "methodology": "Public Reddit JSON endpoint for explicitly mapped local-AI workflow discussions. Blocked responses are flagged; scores and comments are not combined with other popularity proxies."
+      "methodology": "Public Reddit JSON endpoint for explicitly mapped local-AI workflow discussions. Blocked responses are flagged; scores and comments are not combined with other popularity proxies.",
+      "workflow_map": {
+        "stable diffusion": "stabilityai/stable-diffusion-3.5-large",
+        "flux": "black-forest-labs/FLUX.1-schnell",
+        "llama 3.3": "meta-llama/llama-3.3-70b-instruct",
+        "qwen3": "qwen/qwen3-32b",
+        "wan 2.2": "Wan-AI/Wan2.2-T2V-A14B",
+        "voxtral": "mistralai/voxtral-small-24b-2507"
+      }
     },
     {
       "source_id": "reddit-machinelearning",
@@ -225,17 +237,17 @@
     },
     {
       "source_id": "hf-llama",
-      "url": "https://huggingface.co/api/models/meta-llama/llama-3.3-70b-instruct",
+      "url": "https://huggingface.co/api/models/meta-llama/Llama-3.3-70B-Instruct",
       "kind": "hugging_face_model",
-      "enabled": false,
+      "enabled": true,
       "methodology": "Exact Hugging Face model metadata for meta-llama/llama-3.3-70b-instruct. Downloads, license tags, and createdAt remain separate metadata fields.",
       "watchlist_model_id": "meta-llama/llama-3.3-70b-instruct"
     },
     {
       "source_id": "hf-qwen",
-      "url": "https://huggingface.co/api/models/qwen/qwen3-32b",
+      "url": "https://huggingface.co/api/models/Qwen/Qwen3-32B",
       "kind": "hugging_face_model",
-      "enabled": false,
+      "enabled": true,
       "methodology": "Exact Hugging Face model metadata for qwen/qwen3-32b. Downloads, license tags, and createdAt remain separate metadata fields.",
       "watchlist_model_id": "qwen/qwen3-32b"
     },
@@ -243,15 +255,15 @@
       "source_id": "hf-deepseek",
       "url": "https://huggingface.co/api/models/deepseek-ai/DeepSeek-V3.2",
       "kind": "hugging_face_model",
-      "enabled": false,
+      "enabled": true,
       "methodology": "Exact Hugging Face model metadata for deepseek-ai/DeepSeek-V3.2. Downloads, license tags, and createdAt remain separate metadata fields.",
-      "watchlist_model_id": "deepseek-ai/DeepSeek-V3.2"
+      "watchlist_model_id": "deepseek/deepseek-v3.2"
     },
     {
       "source_id": "hf-mistral",
       "url": "https://huggingface.co/api/models/mistralai/Mistral-7B-v0.1",
       "kind": "hugging_face_model",
-      "enabled": false,
+      "enabled": true,
       "methodology": "Exact Hugging Face model metadata for mistralai/Mistral-7B-v0.1. Downloads, license tags, and createdAt remain separate metadata fields.",
       "watchlist_model_id": "mistralai/Mistral-7B-v0.1"
     },
@@ -259,7 +271,7 @@
       "source_id": "hf-flux",
       "url": "https://huggingface.co/api/models/black-forest-labs/FLUX.1-schnell",
       "kind": "hugging_face_model",
-      "enabled": false,
+      "enabled": true,
       "methodology": "Exact Hugging Face model metadata for black-forest-labs/FLUX.1-schnell. Downloads, license tags, and createdAt remain separate metadata fields.",
       "watchlist_model_id": "black-forest-labs/FLUX.1-schnell"
     },
@@ -267,7 +279,7 @@
       "source_id": "hf-stability",
       "url": "https://huggingface.co/api/models/stabilityai/stable-diffusion-3.5-large",
       "kind": "hugging_face_model",
-      "enabled": false,
+      "enabled": true,
       "methodology": "Exact Hugging Face model metadata for stabilityai/stable-diffusion-3.5-large. Downloads, license tags, and createdAt remain separate metadata fields.",
       "watchlist_model_id": "stabilityai/stable-diffusion-3.5-large"
     },
@@ -275,17 +287,137 @@
       "source_id": "hf-wan",
       "url": "https://huggingface.co/api/models/Wan-AI/Wan2.2-T2V-A14B",
       "kind": "hugging_face_model",
-      "enabled": false,
+      "enabled": true,
       "methodology": "Exact Hugging Face model metadata for Wan-AI/Wan2.2-T2V-A14B. Downloads, license tags, and createdAt remain separate metadata fields.",
       "watchlist_model_id": "Wan-AI/Wan2.2-T2V-A14B"
     },
     {
       "source_id": "hf-voxtral",
-      "url": "https://huggingface.co/api/models/mistralai/voxtral-small-24b-2507",
+      "url": "https://huggingface.co/api/models/mistralai/Voxtral-Small-24B-2507",
       "kind": "hugging_face_model",
-      "enabled": false,
+      "enabled": true,
       "methodology": "Exact Hugging Face model metadata for mistralai/voxtral-small-24b-2507. Downloads, license tags, and createdAt remain separate metadata fields.",
       "watchlist_model_id": "mistralai/voxtral-small-24b-2507"
+    },
+    {
+      "source_id": "hf-deepseek-v4-1-flash-1214",
+      "url": "https://huggingface.co/api/models/deepseek-ai/DeepSeek-V4.1-Flash-1214",
+      "kind": "hugging_face_model",
+      "enabled": true,
+      "methodology": "Exact official Hugging Face model metadata; canonical ID, license tag, downloads and catalog timestamp remain separate metadata.",
+      "watchlist_model_id": "deepseek/deepseek-v4.1-flash-1214"
+    },
+    {
+      "source_id": "hf-kimi-k3-1-pro",
+      "url": "https://huggingface.co/api/models/moonshotai/Kimi-K3.1-Pro",
+      "kind": "hugging_face_model",
+      "enabled": true,
+      "methodology": "Exact official Hugging Face model metadata; canonical ID, license tag, downloads and catalog timestamp remain separate metadata.",
+      "watchlist_model_id": "moonshotai/kimi-k3.1-pro"
+    },
+    {
+      "source_id": "hf-glm-5-3-flash",
+      "url": "https://huggingface.co/api/models/zai-org/GLM-5.3-Flash",
+      "kind": "hugging_face_model",
+      "enabled": true,
+      "methodology": "Exact official Hugging Face model metadata; canonical ID, license tag, downloads and catalog timestamp remain separate metadata.",
+      "watchlist_model_id": "z-ai/glm-5.3-flash"
+    },
+    {
+      "source_id": "hf-voxtral-mini-4b-realtime-2602",
+      "url": "https://huggingface.co/api/models/mistralai/Voxtral-Mini-4B-Realtime-2602",
+      "kind": "hugging_face_model",
+      "enabled": true,
+      "methodology": "Exact official Hugging Face model metadata; canonical ID, license tag, downloads and catalog timestamp remain separate metadata.",
+      "watchlist_model_id": "mistralai/Voxtral-Mini-4B-Realtime-2602"
+    },
+    {
+      "source_id": "hf-wan2-2-ti2v-5b",
+      "url": "https://huggingface.co/api/models/Wan-AI/Wan2.2-TI2V-5B",
+      "kind": "hugging_face_model",
+      "enabled": true,
+      "methodology": "Exact official Hugging Face model metadata; canonical ID, license tag, downloads and catalog timestamp remain separate metadata.",
+      "watchlist_model_id": "Wan-AI/Wan2.2-TI2V-5B"
+    },
+    {
+      "source_id": "model-card-qwen",
+      "url": "https://huggingface.co/Qwen/Qwen3-32B/raw/main/README.md",
+      "kind": "hugging_face_model",
+      "enabled": true,
+      "methodology": "Official Hugging Face model-card README for the exact reviewed model. Only explicit requirement/inference statements are captured; hardware capacity is not proof of compatibility.",
+      "watchlist_model_id": "qwen/qwen3-32b"
+    },
+    {
+      "source_id": "model-card-deepseek-v3-2",
+      "url": "https://huggingface.co/deepseek-ai/DeepSeek-V3.2/raw/main/README.md",
+      "kind": "hugging_face_model",
+      "enabled": true,
+      "methodology": "Official Hugging Face model-card README for the exact reviewed model. Only explicit requirement/inference statements are captured; hardware capacity is not proof of compatibility.",
+      "watchlist_model_id": "deepseek/deepseek-v3.2"
+    },
+    {
+      "source_id": "model-card-mistral-7b",
+      "url": "https://huggingface.co/mistralai/Mistral-7B-v0.1/raw/main/README.md",
+      "kind": "hugging_face_model",
+      "enabled": true,
+      "methodology": "Official Hugging Face model-card README for the exact reviewed model. Only explicit requirement/inference statements are captured; hardware capacity is not proof of compatibility.",
+      "watchlist_model_id": "mistralai/Mistral-7B-v0.1"
+    },
+    {
+      "source_id": "model-card-wan-2-2",
+      "url": "https://huggingface.co/Wan-AI/Wan2.2-T2V-A14B/raw/main/README.md",
+      "kind": "hugging_face_model",
+      "enabled": true,
+      "methodology": "Official Hugging Face model-card README for the exact reviewed model. Only explicit requirement/inference statements are captured; hardware capacity is not proof of compatibility.",
+      "watchlist_model_id": "Wan-AI/Wan2.2-T2V-A14B"
+    },
+    {
+      "source_id": "model-card-voxtral-small",
+      "url": "https://huggingface.co/mistralai/Voxtral-Small-24B-2507/raw/main/README.md",
+      "kind": "hugging_face_model",
+      "enabled": true,
+      "methodology": "Official Hugging Face model-card README for the exact reviewed model. Only explicit requirement/inference statements are captured; hardware capacity is not proof of compatibility.",
+      "watchlist_model_id": "mistralai/voxtral-small-24b-2507"
+    },
+    {
+      "source_id": "model-card-deepseek-v4-1-flash-1214",
+      "url": "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214/raw/main/README.md",
+      "kind": "hugging_face_model",
+      "enabled": true,
+      "methodology": "Official Hugging Face model-card README for the exact reviewed model. Only explicit requirement/inference statements are captured; hardware capacity is not proof of compatibility.",
+      "watchlist_model_id": "deepseek/deepseek-v4.1-flash-1214"
+    },
+    {
+      "source_id": "model-card-kimi-k3-1-pro",
+      "url": "https://huggingface.co/moonshotai/Kimi-K3.1-Pro/raw/main/README.md",
+      "kind": "hugging_face_model",
+      "enabled": true,
+      "methodology": "Official Hugging Face model-card README for the exact reviewed model. Only explicit requirement/inference statements are captured; hardware capacity is not proof of compatibility.",
+      "watchlist_model_id": "moonshotai/kimi-k3.1-pro"
+    },
+    {
+      "source_id": "model-card-glm-5-3-flash",
+      "url": "https://huggingface.co/zai-org/GLM-5.3-Flash/raw/main/README.md",
+      "kind": "hugging_face_model",
+      "enabled": true,
+      "methodology": "Official Hugging Face model-card README for the exact reviewed model. Only explicit requirement/inference statements are captured; hardware capacity is not proof of compatibility.",
+      "watchlist_model_id": "z-ai/glm-5.3-flash"
+    },
+    {
+      "source_id": "model-card-voxtral-mini-4b-realtime-2602",
+      "url": "https://huggingface.co/mistralai/Voxtral-Mini-4B-Realtime-2602/raw/main/README.md",
+      "kind": "hugging_face_model",
+      "enabled": true,
+      "methodology": "Official Hugging Face model-card README for the exact reviewed model. Only explicit requirement/inference statements are captured; hardware capacity is not proof of compatibility.",
+      "watchlist_model_id": "mistralai/Voxtral-Mini-4B-Realtime-2602"
+    },
+    {
+      "source_id": "official-anthropic-claude-opus-5-5",
+      "url": "https://www.anthropic.com/claude-opus-5-5",
+      "kind": "official_release",
+      "enabled": true,
+      "methodology": "Official Anthropic model page resolved during review; capture title/date only when explicitly present.",
+      "watchlist_model_id": "anthropic/claude-opus-5.5"
     }
   ]
 }

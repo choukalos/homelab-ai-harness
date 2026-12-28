@@ -1,0 +1,1083 @@
+{
+  "schema_version": "1.0",
+  "snapshot_id": "fixture-current-20261201",
+  "generated_at": "2026-12-01T10:00:00Z",
+  "watchlist_version": "2026-12-28-r2",
+  "reporting_period": {
+    "previous_month": "2026-11",
+    "current_month": "2026-12",
+    "start": "2026-11-01",
+    "end": "2026-12-01"
+  },
+  "sources": [
+    {
+      "source_id": "openrouter-rankings-md",
+      "url": "https://openrouter.ai/rankings.md",
+      "kind": "openrouter_rankings",
+      "observed_at": "2026-12-01T10:00:00Z",
+      "publication_date": null,
+      "methodology": "OpenRouter rankings.md weekly API tokens; API-usage popularity proxy, not users or market share.",
+      "accessibility": "ok",
+      "http_status": 200,
+      "capture_file": null,
+      "capture_sha256": null,
+      "capture_bytes": 0,
+      "fixture_capture": "openrouter-rankings.md"
+    },
+    {
+      "source_id": "artificial-analysis-models",
+      "url": "https://artificialanalysis.ai/models",
+      "kind": "artificial_analysis",
+      "observed_at": "2026-12-01T10:00:00Z",
+      "publication_date": null,
+      "methodology": "Artificial Analysis public models page; explicitly labelled intelligence metric with evaluation version and as-of date.",
+      "accessibility": "ok",
+      "http_status": 200,
+      "capture_file": null,
+      "capture_sha256": null,
+      "capture_bytes": 0,
+      "fixture_capture": "artificial-analysis.html"
+    },
+    {
+      "source_id": "hugging-face-models",
+      "url": "https://huggingface.co/api/models?limit=100&sort=downloads&direction=-1",
+      "kind": "hugging_face",
+      "observed_at": "2026-12-01T10:00:00Z",
+      "publication_date": null,
+      "methodology": "Hugging Face public model API catalog downloads counter; separate from OpenRouter and not a compatibility requirement.",
+      "accessibility": "ok",
+      "http_status": 200,
+      "capture_file": null,
+      "capture_sha256": null,
+      "capture_bytes": 0,
+      "fixture_capture": "hugging-face.json"
+    },
+    {
+      "source_id": "github-qwen-releases",
+      "url": "https://api.github.com/repos/QwenLM/Qwen3/releases?per_page=5",
+      "kind": "github_releases",
+      "observed_at": "2026-12-01T10:00:00Z",
+      "publication_date": null,
+      "methodology": "GitHub public releases API; release title, URL and published date are announcements, not usage or popularity scores.",
+      "accessibility": "ok",
+      "http_status": 200,
+      "capture_file": null,
+      "capture_sha256": null,
+      "capture_bytes": 0,
+      "fixture_capture": "github-qwen.json",
+      "watchlist_model_id": "qwen/qwen3-32b"
+    },
+    {
+      "source_id": "nvidia-rtx-5090",
+      "url": "https://www.nvidia.com/en-us/geforce/graphics-cards/50-series/rtx-5090/",
+      "kind": "hardware",
+      "observed_at": "2026-12-01T10:00:00Z",
+      "publication_date": null,
+      "methodology": "Official NVIDIA product page schema.org Offer and quick specifications; exact family match only.",
+      "accessibility": "ok",
+      "http_status": 200,
+      "capture_file": null,
+      "capture_sha256": null,
+      "capture_bytes": 0,
+      "fixture_capture": "nvidia-rtx-5090.html",
+      "hardware_id": "rtx-5090"
+    },
+    {
+      "source_id": "nvidia-dgx-spark",
+      "url": "https://docs.nvidia.com/dgx/dgx-spark/hardware.html",
+      "kind": "hardware",
+      "observed_at": "2026-12-01T10:00:00Z",
+      "publication_date": null,
+      "methodology": "Official NVIDIA DGX Spark hardware overview; unified system memory is not discrete VRAM.",
+      "accessibility": "ok",
+      "http_status": 200,
+      "capture_file": null,
+      "capture_sha256": null,
+      "capture_bytes": 0,
+      "fixture_capture": "dgx-spark.html",
+      "hardware_id": "dgx-spark-128gb"
+    },
+    {
+      "source_id": "apple-mac-studio",
+      "url": "https://www.apple.com/mac-studio/",
+      "kind": "hardware",
+      "observed_at": "2026-12-01T10:00:00Z",
+      "publication_date": null,
+      "methodology": "Official Apple Mac Studio page; family information is not an exact 128GB SKU.",
+      "accessibility": "ok",
+      "http_status": 200,
+      "capture_file": null,
+      "capture_sha256": null,
+      "capture_bytes": 0,
+      "fixture_capture": "apple-mac-studio.html",
+      "hardware_id": "mac-studio-m5-128gb"
+    },
+    {
+      "source_id": "microcenter-local-llm-search",
+      "url": "https://www.microcenter.com/search/search_results.aspx?Ntt=local+LLM",
+      "kind": "microcenter_discovery",
+      "observed_at": "2026-12-01T10:00:00Z",
+      "publication_date": null,
+      "methodology": "Micro Center discovery endpoint; HTTP 403 is recorded as inaccessible and no guide content or price is inferred.",
+      "accessibility": "blocked",
+      "http_status": 403,
+      "capture_file": null,
+      "capture_sha256": null,
+      "capture_bytes": 0,
+      "fixture_capture": "microcenter-blocked.txt"
+    },
+    {
+      "source_id": "reddit-localllama",
+      "url": "https://www.reddit.com/r/LocalLLaMA/new.json?limit=10",
+      "kind": "reddit",
+      "observed_at": "2026-12-01T10:00:00Z",
+      "publication_date": null,
+      "methodology": "Public Reddit JSON endpoint; blocked responses are flagged and never treated as data.",
+      "accessibility": "blocked",
+      "http_status": 403,
+      "capture_file": null,
+      "capture_sha256": null,
+      "capture_bytes": 0,
+      "fixture_capture": "reddit-blocked.txt"
+    },
+    {
+      "source_id": "hf-mistral",
+      "url": "https://huggingface.co/api/models/mistralai/Mistral-7B-v0.1",
+      "kind": "hugging_face_model",
+      "observed_at": "2026-12-01T10:00:00Z",
+      "publication_date": null,
+      "methodology": "Exact Hugging Face model metadata; HTTP 401 is paywalled/inaccessible and no downloads or license claim is inferred.",
+      "accessibility": "paywalled",
+      "http_status": 401,
+      "capture_file": null,
+      "capture_sha256": null,
+      "capture_bytes": 0,
+      "fixture_capture": "hf-mistral-blocked.txt"
+    },
+    {
+      "source_id": "model-card-qwen",
+      "url": "https://huggingface.co/qwen/qwen3-32b",
+      "kind": "model_card",
+      "observed_at": "2026-12-01T10:00:00Z",
+      "publication_date": null,
+      "methodology": "Official Hugging Face model card; captured FP8 32GB local inference requirement and deployment guidance only.",
+      "accessibility": "ok",
+      "http_status": 200,
+      "capture_file": null,
+      "capture_sha256": null,
+      "capture_bytes": 0,
+      "fixture_capture": "qwen-model-card.json"
+    },
+    {
+      "source_id": "nvidia-rtx-5000",
+      "url": "https://www.nvidia.com/en-us/products/workstations/rtx-5000/",
+      "kind": "hardware",
+      "observed_at": "2026-12-01T10:00:00Z",
+      "publication_date": null,
+      "methodology": "Official NVIDIA RTX 5000 Ada Generation quick specifications.",
+      "accessibility": "ok",
+      "http_status": 200,
+      "capture_file": null,
+      "capture_sha256": null,
+      "capture_bytes": 0,
+      "hardware_id": "rtx-5000"
+    },
+    {
+      "source_id": "nvidia-rtx-6000",
+      "url": "https://www.nvidia.com/en-us/products/workstations/rtx-6000/",
+      "kind": "hardware",
+      "observed_at": "2026-12-01T10:00:00Z",
+      "publication_date": null,
+      "methodology": "Official NVIDIA RTX 6000 Ada Generation quick specifications.",
+      "accessibility": "ok",
+      "http_status": 200,
+      "capture_file": null,
+      "capture_sha256": null,
+      "capture_bytes": 0,
+      "hardware_id": "rtx-6000"
+    }
+  ],
+  "models": [
+    {
+      "model_id": "anthropic/claude-opus-4.6",
+      "name": "Claude Opus 4.6",
+      "family": "frontier_lab",
+      "lab": "Anthropic",
+      "license": "proprietary",
+      "license_url": "https://www.anthropic.com/legal/commercial-terms",
+      "official_url": "https://www.anthropic.com/news/claude-opus-4-6",
+      "new_entrant": false,
+      "first_observed_at": null,
+      "popularity": [
+        {
+          "model_id": "anthropic/claude-opus-4.6",
+          "metric": "openrouter_weekly_tokens",
+          "value": 117700000000000.0,
+          "unit": "tokens/week",
+          "as_of": "2026-12-01T10:00:00Z",
+          "source_family": "openrouter",
+          "provenance": {
+            "source_id": "openrouter-rankings-md",
+            "source_url": "https://openrouter.ai/rankings.md",
+            "publication_date": null,
+            "metric": "openrouter_weekly_tokens",
+            "methodology": "OpenRouter rankings.md weekly API tokens; API-usage popularity proxy, not users or market share.",
+            "snapshot_id": "fixture-current-20261201",
+            "observed_at": "2026-12-01T10:00:00Z"
+          },
+          "source_model_id": "anthropic/claude-opus-4.6"
+        }
+      ],
+      "evaluations": [
+        {
+          "model_id": "anthropic/claude-opus-4.6",
+          "metric": "artificial_analysis_intelligence_index",
+          "value": 42.1,
+          "unit": "index points",
+          "as_of": "2026-12-01T10:00:00Z",
+          "evaluation_version": "AA-2026-12",
+          "provenance": {
+            "source_id": "artificial-analysis-models",
+            "source_url": "https://artificialanalysis.ai/models",
+            "publication_date": null,
+            "metric": "artificial_analysis_intelligence_index",
+            "methodology": "Artificial Analysis public models page; explicitly labelled intelligence metric with evaluation version and as-of date.",
+            "snapshot_id": "fixture-current-20261201",
+            "observed_at": "2026-12-01T10:00:00Z"
+          },
+          "source_model_id": "anthropic/claude-opus-4.6"
+        }
+      ],
+      "compatibility": [],
+      "observation_status": "partial_observation",
+      "catalog_aliases": {}
+    },
+    {
+      "model_id": "openai/gpt-5.1",
+      "name": "GPT-5.1",
+      "family": "frontier_lab",
+      "lab": "OpenAI",
+      "license": "proprietary",
+      "license_url": "https://openai.com/policies/terms/",
+      "official_url": "https://openai.com/index/gpt-5-1/",
+      "new_entrant": false,
+      "first_observed_at": null,
+      "popularity": [
+        {
+          "model_id": "openai/gpt-5.1",
+          "metric": "openrouter_weekly_tokens",
+          "value": 62400000000000.0,
+          "unit": "tokens/week",
+          "as_of": "2026-12-01T10:00:00Z",
+          "source_family": "openrouter",
+          "provenance": {
+            "source_id": "openrouter-rankings-md",
+            "source_url": "https://openrouter.ai/rankings.md",
+            "publication_date": null,
+            "metric": "openrouter_weekly_tokens",
+            "methodology": "OpenRouter rankings.md weekly API tokens; API-usage popularity proxy, not users or market share.",
+            "snapshot_id": "fixture-current-20261201",
+            "observed_at": "2026-12-01T10:00:00Z"
+          },
+          "source_model_id": "openai/gpt-5.1"
+        }
+      ],
+      "evaluations": [
+        {
+          "model_id": "openai/gpt-5.1",
+          "metric": "artificial_analysis_intelligence_index",
+          "value": 39.8,
+          "unit": "index points",
+          "as_of": "2026-12-01T10:00:00Z",
+          "evaluation_version": "AA-2026-12",
+          "provenance": {
+            "source_id": "artificial-analysis-models",
+            "source_url": "https://artificialanalysis.ai/models",
+            "publication_date": null,
+            "metric": "artificial_analysis_intelligence_index",
+            "methodology": "Artificial Analysis public models page; explicitly labelled intelligence metric with evaluation version and as-of date.",
+            "snapshot_id": "fixture-current-20261201",
+            "observed_at": "2026-12-01T10:00:00Z"
+          },
+          "source_model_id": "openai/gpt-5.1"
+        }
+      ],
+      "compatibility": [],
+      "observation_status": "partial_observation",
+      "catalog_aliases": {}
+    },
+    {
+      "model_id": "google/gemini-3.1-pro-preview",
+      "name": "Gemini 3.1 Pro Preview",
+      "family": "frontier_lab",
+      "lab": "Google",
+      "license": "proprietary",
+      "license_url": "https://ai.google.dev/gemini-api/docs/terms",
+      "official_url": "https://ai.google.dev/gemini-api/docs/models/gemini",
+      "new_entrant": true,
+      "first_observed_at": "2026-12-15",
+      "popularity": [
+        {
+          "model_id": "google/gemini-3.1-pro-preview",
+          "metric": "openrouter_weekly_tokens",
+          "value": 12500000000000.0,
+          "unit": "tokens/week",
+          "as_of": "2026-12-01T10:00:00Z",
+          "source_family": "openrouter",
+          "provenance": {
+            "source_id": "openrouter-rankings-md",
+            "source_url": "https://openrouter.ai/rankings.md",
+            "publication_date": null,
+            "metric": "openrouter_weekly_tokens",
+            "methodology": "OpenRouter rankings.md weekly API tokens; API-usage popularity proxy, not users or market share.",
+            "snapshot_id": "fixture-current-20261201",
+            "observed_at": "2026-12-01T10:00:00Z"
+          },
+          "source_model_id": "google/gemini-3.1-pro-preview"
+        }
+      ],
+      "evaluations": [
+        {
+          "model_id": "google/gemini-3.1-pro-preview",
+          "metric": "artificial_analysis_intelligence_index",
+          "value": 36.4,
+          "unit": "index points",
+          "as_of": "2026-12-01T10:00:00Z",
+          "evaluation_version": "AA-2026-12",
+          "provenance": {
+            "source_id": "artificial-analysis-models",
+            "source_url": "https://artificialanalysis.ai/models",
+            "publication_date": null,
+            "metric": "artificial_analysis_intelligence_index",
+            "methodology": "Artificial Analysis public models page; explicitly labelled intelligence metric with evaluation version and as-of date.",
+            "snapshot_id": "fixture-current-20261201",
+            "observed_at": "2026-12-01T10:00:00Z"
+          },
+          "source_model_id": "google/gemini-3.1-pro-preview"
+        }
+      ],
+      "compatibility": [],
+      "observation_status": "partial_observation",
+      "catalog_aliases": {}
+    },
+    {
+      "model_id": "meta-llama/llama-3.3-70b-instruct",
+      "name": "Llama 3.3 70B Instruct",
+      "family": "open_weight_llm",
+      "lab": "Meta",
+      "license": "llama3.3",
+      "license_url": "https://huggingface.co/meta-llama/llama-3.3-70b-instruct",
+      "official_url": "https://huggingface.co/meta-llama/llama-3.3-70b-instruct",
+      "new_entrant": false,
+      "first_observed_at": "2024-11-26",
+      "popularity": [
+        {
+          "model_id": "meta-llama/llama-3.3-70b-instruct",
+          "metric": "openrouter_weekly_tokens",
+          "value": 88100000000000.0,
+          "unit": "tokens/week",
+          "as_of": "2026-12-01T10:00:00Z",
+          "source_family": "openrouter",
+          "provenance": {
+            "source_id": "openrouter-rankings-md",
+            "source_url": "https://openrouter.ai/rankings.md",
+            "publication_date": null,
+            "metric": "openrouter_weekly_tokens",
+            "methodology": "OpenRouter rankings.md weekly API tokens; API-usage popularity proxy, not users or market share.",
+            "snapshot_id": "fixture-current-20261201",
+            "observed_at": "2026-12-01T10:00:00Z"
+          },
+          "source_model_id": "meta-llama/llama-3.3-70b-instruct"
+        },
+        {
+          "model_id": "meta-llama/llama-3.3-70b-instruct",
+          "metric": "huggingface_downloads",
+          "value": 1250000,
+          "unit": "downloads (catalog counter)",
+          "as_of": "2026-12-01T10:00:00Z",
+          "source_family": "hugging_face",
+          "provenance": {
+            "source_id": "hugging-face-models",
+            "source_url": "https://huggingface.co/api/models?limit=100&sort=downloads&direction=-1",
+            "publication_date": null,
+            "metric": "huggingface_downloads",
+            "methodology": "Hugging Face public model API catalog downloads counter; separate from OpenRouter and not a compatibility requirement.",
+            "snapshot_id": "fixture-current-20261201",
+            "observed_at": "2026-12-01T10:00:00Z"
+          },
+          "source_model_id": "meta-llama/Llama-3.3-70B-Instruct"
+        }
+      ],
+      "evaluations": [
+        {
+          "model_id": "meta-llama/llama-3.3-70b-instruct",
+          "metric": "artificial_analysis_intelligence_index",
+          "value": 41.2,
+          "unit": "index points",
+          "as_of": "2026-12-01T10:00:00Z",
+          "evaluation_version": "AA-2026-11",
+          "provenance": {
+            "source_id": "artificial-analysis-models",
+            "source_url": "https://artificialanalysis.ai/models",
+            "publication_date": null,
+            "metric": "artificial_analysis_intelligence_index",
+            "methodology": "Artificial Analysis public models page; explicitly labelled intelligence metric with evaluation version and as-of date.",
+            "snapshot_id": "fixture-current-20261201",
+            "observed_at": "2026-12-01T10:00:00Z"
+          },
+          "source_model_id": "meta-llama/llama-3.3-70b-instruct"
+        }
+      ],
+      "compatibility": [],
+      "observation_status": "partial_observation",
+      "catalog_aliases": {
+        "hugging_face": "meta-llama/Llama-3.3-70B-Instruct"
+      }
+    },
+    {
+      "model_id": "qwen/qwen3-32b",
+      "name": "Qwen3 32B",
+      "family": "open_weight_llm",
+      "lab": "Qwen",
+      "license": "apache-2.0",
+      "license_url": "https://github.com/QwenLM/Qwen3/blob/main/LICENSE",
+      "official_url": "https://github.com/QwenLM/Qwen3",
+      "new_entrant": false,
+      "first_observed_at": "2025-04-27",
+      "popularity": [
+        {
+          "model_id": "qwen/qwen3-32b",
+          "metric": "openrouter_weekly_tokens",
+          "value": 33200000000000.0,
+          "unit": "tokens/week",
+          "as_of": "2026-12-01T10:00:00Z",
+          "source_family": "openrouter",
+          "provenance": {
+            "source_id": "openrouter-rankings-md",
+            "source_url": "https://openrouter.ai/rankings.md",
+            "publication_date": null,
+            "metric": "openrouter_weekly_tokens",
+            "methodology": "OpenRouter rankings.md weekly API tokens; API-usage popularity proxy, not users or market share.",
+            "snapshot_id": "fixture-current-20261201",
+            "observed_at": "2026-12-01T10:00:00Z"
+          },
+          "source_model_id": "qwen/qwen3-32b"
+        },
+        {
+          "model_id": "qwen/qwen3-32b",
+          "metric": "huggingface_downloads",
+          "value": 800000,
+          "unit": "downloads (catalog counter)",
+          "as_of": "2026-12-01T10:00:00Z",
+          "source_family": "hugging_face",
+          "provenance": {
+            "source_id": "hugging-face-models",
+            "source_url": "https://huggingface.co/api/models?limit=100&sort=downloads&direction=-1",
+            "publication_date": null,
+            "metric": "huggingface_downloads",
+            "methodology": "Hugging Face public model API catalog downloads counter; separate from OpenRouter and not a compatibility requirement.",
+            "snapshot_id": "fixture-current-20261201",
+            "observed_at": "2026-12-01T10:00:00Z"
+          },
+          "source_model_id": "Qwen/Qwen3-32B"
+        }
+      ],
+      "evaluations": [
+        {
+          "model_id": "qwen/qwen3-32b",
+          "metric": "artificial_analysis_intelligence_index",
+          "value": 31.5,
+          "unit": "index points",
+          "as_of": "2026-12-01T10:00:00Z",
+          "evaluation_version": "AA-2026-12",
+          "provenance": {
+            "source_id": "artificial-analysis-models",
+            "source_url": "https://artificialanalysis.ai/models",
+            "publication_date": null,
+            "metric": "artificial_analysis_intelligence_index",
+            "methodology": "Artificial Analysis public models page; explicitly labelled intelligence metric with evaluation version and as-of date.",
+            "snapshot_id": "fixture-current-20261201",
+            "observed_at": "2026-12-01T10:00:00Z"
+          },
+          "source_model_id": "qwen/qwen3-32b"
+        }
+      ],
+      "compatibility": [
+        {
+          "source_model_id": "qwen/qwen3-32b",
+          "hardware_id": "rtx-5090",
+          "deployment": "unknown",
+          "confidence": "captured",
+          "memory_requirement_gb": null,
+          "vram_requirement_gb": 32,
+          "guidance": "32 GB VRAM is captured for FP8 local inference; exact system-memory needs and deployment on this exact GPU remain unknown. Hardware capacity alone is not proof of compatibility.",
+          "provenance": {
+            "source_id": "model-card-qwen",
+            "source_url": "https://huggingface.co/qwen/qwen3-32b",
+            "observed_at": "2026-12-01T10:00:00Z",
+            "publication_date": null,
+            "metric": "local_inference_memory_requirement",
+            "methodology": "Model-card FP8 requirement transcribed from the captured model card; no compatibility is inferred for other precisions.",
+            "snapshot_id": "fixture-current-20261201"
+          }
+        }
+      ],
+      "observation_status": "partial_observation",
+      "catalog_aliases": {
+        "hugging_face": "Qwen/Qwen3-32B"
+      }
+    },
+    {
+      "model_id": "deepseek/deepseek-v3.2",
+      "name": "DeepSeek V3.2",
+      "family": "open_weight_llm",
+      "lab": "DeepSeek",
+      "license": "mit",
+      "license_url": "https://huggingface.co/deepseek-ai/DeepSeek-V3.2",
+      "official_url": "https://github.com/deepseek-ai/DeepSeek-V3.2",
+      "new_entrant": false,
+      "first_observed_at": "2025-12-01",
+      "popularity": [],
+      "evaluations": [],
+      "compatibility": [],
+      "observation_status": "partial_observation",
+      "catalog_aliases": {
+        "hugging_face": "deepseek-ai/DeepSeek-V3.2"
+      }
+    },
+    {
+      "model_id": "mistralai/Mistral-7B-v0.1",
+      "name": "Mistral 7B v0.1",
+      "family": "open_weight_llm",
+      "lab": "Mistral",
+      "license": "apache-2.0",
+      "license_url": "https://huggingface.co/mistralai/Mistral-7B-v0.1",
+      "official_url": "https://huggingface.co/mistralai/Mistral-7B-v0.1",
+      "new_entrant": false,
+      "first_observed_at": "2023-09-29",
+      "popularity": [],
+      "evaluations": [],
+      "compatibility": [],
+      "observation_status": "partial_observation",
+      "catalog_aliases": {
+        "hugging_face": "mistralai/Mistral-7B-v0.1"
+      }
+    },
+    {
+      "model_id": "black-forest-labs/FLUX.1-schnell",
+      "name": "FLUX.1 schnell",
+      "family": "image",
+      "lab": "Black Forest Labs",
+      "license": "apache-2.0",
+      "license_url": "https://huggingface.co/black-forest-labs/FLUX.1-schnell",
+      "official_url": "https://github.com/black-forest-labs/flux",
+      "new_entrant": false,
+      "first_observed_at": "2024-07-31",
+      "popularity": [
+        {
+          "model_id": "black-forest-labs/FLUX.1-schnell",
+          "metric": "huggingface_downloads",
+          "value": 950000,
+          "unit": "downloads (catalog counter)",
+          "as_of": "2026-12-01T10:00:00Z",
+          "source_family": "hugging_face",
+          "provenance": {
+            "source_id": "hugging-face-models",
+            "source_url": "https://huggingface.co/api/models?limit=100&sort=downloads&direction=-1",
+            "publication_date": null,
+            "metric": "huggingface_downloads",
+            "methodology": "Hugging Face public model API catalog downloads counter; separate from OpenRouter and not a compatibility requirement.",
+            "snapshot_id": "fixture-current-20261201",
+            "observed_at": "2026-12-01T10:00:00Z"
+          },
+          "source_model_id": "black-forest-labs/FLUX.1-schnell"
+        }
+      ],
+      "evaluations": [],
+      "compatibility": [],
+      "observation_status": "partial_observation",
+      "catalog_aliases": {
+        "hugging_face": "black-forest-labs/FLUX.1-schnell"
+      }
+    },
+    {
+      "model_id": "stabilityai/stable-diffusion-3.5-large",
+      "name": "Stable Diffusion 3.5 Large",
+      "family": "image",
+      "lab": "Stability AI",
+      "license": "stability-ai-community-license",
+      "license_url": "https://huggingface.co/stabilityai/stable-diffusion-3.5-large",
+      "official_url": "https://github.com/Stability-AI/generative-models",
+      "new_entrant": false,
+      "first_observed_at": "2024-10-22",
+      "popularity": [
+        {
+          "model_id": "stabilityai/stable-diffusion-3.5-large",
+          "metric": "huggingface_downloads",
+          "value": 420000,
+          "unit": "downloads (catalog counter)",
+          "as_of": "2026-12-01T10:00:00Z",
+          "source_family": "hugging_face",
+          "provenance": {
+            "source_id": "hugging-face-models",
+            "source_url": "https://huggingface.co/api/models?limit=100&sort=downloads&direction=-1",
+            "publication_date": null,
+            "metric": "huggingface_downloads",
+            "methodology": "Hugging Face public model API catalog downloads counter; separate from OpenRouter and not a compatibility requirement.",
+            "snapshot_id": "fixture-current-20261201",
+            "observed_at": "2026-12-01T10:00:00Z"
+          },
+          "source_model_id": "stabilityai/stable-diffusion-3.5-large"
+        }
+      ],
+      "evaluations": [],
+      "compatibility": [],
+      "observation_status": "partial_observation",
+      "catalog_aliases": {
+        "hugging_face": "stabilityai/stable-diffusion-3.5-large"
+      }
+    },
+    {
+      "model_id": "Wan-AI/Wan2.2-T2V-A14B",
+      "name": "Wan 2.2 T2V A14B",
+      "family": "video",
+      "lab": "Wan AI",
+      "license": "apache-2.0",
+      "license_url": "https://huggingface.co/Wan-AI/Wan2.2-T2V-A14B",
+      "official_url": "https://huggingface.co/Wan-AI/Wan2.2-T2V-A14B",
+      "new_entrant": false,
+      "first_observed_at": "2025-07-24",
+      "popularity": [
+        {
+          "model_id": "Wan-AI/Wan2.2-T2V-A14B",
+          "metric": "huggingface_downloads",
+          "value": 310000,
+          "unit": "downloads (catalog counter)",
+          "as_of": "2026-12-01T10:00:00Z",
+          "source_family": "hugging_face",
+          "provenance": {
+            "source_id": "hugging-face-models",
+            "source_url": "https://huggingface.co/api/models?limit=100&sort=downloads&direction=-1",
+            "publication_date": null,
+            "metric": "huggingface_downloads",
+            "methodology": "Hugging Face public model API catalog downloads counter; separate from OpenRouter and not a compatibility requirement.",
+            "snapshot_id": "fixture-current-20261201",
+            "observed_at": "2026-12-01T10:00:00Z"
+          },
+          "source_model_id": "Wan-AI/Wan2.2-T2V-A14B"
+        }
+      ],
+      "evaluations": [],
+      "compatibility": [],
+      "observation_status": "partial_observation",
+      "catalog_aliases": {
+        "hugging_face": "Wan-AI/Wan2.2-T2V-A14B"
+      }
+    },
+    {
+      "model_id": "mistralai/voxtral-small-24b-2507",
+      "name": "Voxtral Small 24B 2507",
+      "family": "audio",
+      "lab": "Mistral",
+      "license": "apache-2.0",
+      "license_url": "https://huggingface.co/mistralai/voxtral-small-24b-2507",
+      "official_url": "https://huggingface.co/mistralai/voxtral-small-24b-2507",
+      "new_entrant": false,
+      "first_observed_at": "2025-07-01",
+      "popularity": [
+        {
+          "model_id": "mistralai/voxtral-small-24b-2507",
+          "metric": "huggingface_downloads",
+          "value": 180000,
+          "unit": "downloads (catalog counter)",
+          "as_of": "2026-12-01T10:00:00Z",
+          "source_family": "hugging_face",
+          "provenance": {
+            "source_id": "hugging-face-models",
+            "source_url": "https://huggingface.co/api/models?limit=100&sort=downloads&direction=-1",
+            "publication_date": null,
+            "metric": "huggingface_downloads",
+            "methodology": "Hugging Face public model API catalog downloads counter; separate from OpenRouter and not a compatibility requirement.",
+            "snapshot_id": "fixture-current-20261201",
+            "observed_at": "2026-12-01T10:00:00Z"
+          },
+          "source_model_id": "mistralai/Voxtral-Small-24B-2507"
+        }
+      ],
+      "evaluations": [],
+      "compatibility": [],
+      "observation_status": "partial_observation",
+      "catalog_aliases": {
+        "hugging_face": "mistralai/Voxtral-Small-24B-2507"
+      }
+    },
+    {
+      "model_id": "suno.ai/v3.5",
+      "name": "Suno v3.5 (product comparator)",
+      "family": "proprietary_comparator",
+      "lab": "Suno",
+      "license": "proprietary",
+      "license_url": "https://suno.com/terms",
+      "official_url": "https://suno.com/",
+      "new_entrant": false,
+      "first_observed_at": null,
+      "popularity": [],
+      "evaluations": [],
+      "compatibility": [],
+      "observation_status": "partial_observation",
+      "catalog_aliases": {}
+    },
+    {
+      "model_id": "google/gemini-2.5-flash-image",
+      "name": "Nano Banana (Gemini 2.5 Flash Image)",
+      "family": "proprietary_comparator",
+      "lab": "Google",
+      "license": "proprietary",
+      "license_url": "https://ai.google.dev/gemini-api/docs/terms",
+      "official_url": "https://ai.google.dev/gemini-api/docs/models/gemini",
+      "new_entrant": false,
+      "first_observed_at": "2025-10-08",
+      "popularity": [],
+      "evaluations": [],
+      "compatibility": [],
+      "observation_status": "partial_observation",
+      "catalog_aliases": {}
+    },
+    {
+      "model_id": "deepseek/deepseek-v4.1-flash-1214",
+      "name": "DeepSeek V4.1 Flash 1214",
+      "family": "open_weight_llm",
+      "lab": "DeepSeek",
+      "license": "mit",
+      "license_url": "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214",
+      "official_url": "https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214",
+      "new_entrant": true,
+      "first_observed_at": "2026-12-28",
+      "catalog_aliases": {
+        "hugging_face": "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+        "artificial_analysis": "deepseek-v4-1-flash"
+      },
+      "popularity": [],
+      "evaluations": [],
+      "compatibility": [],
+      "observation_status": "no_verified_observation"
+    },
+    {
+      "model_id": "moonshotai/kimi-k3.1-pro",
+      "name": "Kimi K3.1 Pro",
+      "family": "open_weight_llm",
+      "lab": "Moonshot AI",
+      "license": "other",
+      "license_url": "https://huggingface.co/moonshotai/Kimi-K3.1-Pro",
+      "official_url": "https://huggingface.co/moonshotai/Kimi-K3.1-Pro",
+      "new_entrant": true,
+      "first_observed_at": "2026-12-28",
+      "catalog_aliases": {
+        "hugging_face": "moonshotai/Kimi-K3.1-Pro",
+        "artificial_analysis": "kimi-k3-1-pro"
+      },
+      "popularity": [],
+      "evaluations": [],
+      "compatibility": [],
+      "observation_status": "no_verified_observation"
+    },
+    {
+      "model_id": "z-ai/glm-5.3-flash",
+      "name": "GLM 5.3 Flash",
+      "family": "open_weight_llm",
+      "lab": "Z AI",
+      "license": "mit",
+      "license_url": "https://huggingface.co/zai-org/GLM-5.3-Flash",
+      "official_url": "https://huggingface.co/zai-org/GLM-5.3-Flash",
+      "new_entrant": true,
+      "first_observed_at": "2026-12-28",
+      "catalog_aliases": {
+        "hugging_face": "zai-org/GLM-5.3-Flash"
+      },
+      "popularity": [],
+      "evaluations": [],
+      "compatibility": [],
+      "observation_status": "no_verified_observation"
+    },
+    {
+      "model_id": "anthropic/claude-opus-5.5",
+      "name": "Claude Opus 5.5",
+      "family": "frontier_lab",
+      "lab": "Anthropic",
+      "license": "proprietary",
+      "license_url": "https://www.anthropic.com/legal/commercial-terms",
+      "official_url": "https://www.anthropic.com/claude-opus-5-5",
+      "new_entrant": true,
+      "first_observed_at": "2026-12-28",
+      "catalog_aliases": {},
+      "popularity": [],
+      "evaluations": [],
+      "compatibility": [],
+      "observation_status": "no_verified_observation"
+    },
+    {
+      "model_id": "mistralai/Voxtral-Mini-4B-Realtime-2602",
+      "name": "Voxtral Mini 4B Realtime 2602",
+      "family": "audio",
+      "lab": "Mistral",
+      "license": "apache-2.0",
+      "license_url": "https://huggingface.co/mistralai/Voxtral-Mini-4B-Realtime-2602",
+      "official_url": "https://huggingface.co/mistralai/Voxtral-Mini-4B-Realtime-2602",
+      "new_entrant": true,
+      "first_observed_at": "2026-12-28",
+      "catalog_aliases": {
+        "hugging_face": "mistralai/Voxtral-Mini-4B-Realtime-2602"
+      },
+      "popularity": [],
+      "evaluations": [],
+      "compatibility": [],
+      "observation_status": "no_verified_observation"
+    },
+    {
+      "model_id": "Wan-AI/Wan2.2-TI2V-5B",
+      "name": "Wan 2.2 TI2V 5B",
+      "family": "video",
+      "lab": "Wan AI",
+      "license": "apache-2.0",
+      "license_url": "https://huggingface.co/Wan-AI/Wan2.2-TI2V-5B",
+      "official_url": "https://huggingface.co/Wan-AI/Wan2.2-TI2V-5B",
+      "new_entrant": true,
+      "first_observed_at": "2026-12-28",
+      "catalog_aliases": {
+        "hugging_face": "Wan-AI/Wan2.2-TI2V-5B"
+      },
+      "popularity": [],
+      "evaluations": [],
+      "compatibility": [],
+      "observation_status": "no_verified_observation"
+    }
+  ],
+  "hardware": [
+    {
+      "hardware_id": "dgx-spark-128gb",
+      "requested_name": "DGX Spark 128GB",
+      "identity_status": "resolved",
+      "manufacturer": "NVIDIA",
+      "model_part_number": "NVIDIA DGX Spark (GB10 Grace Blackwell Superchip)",
+      "configuration": "128 GB LPDDR5x unified system memory; 1 TB or 4 TB NVMe M.2; exact storage variant not selected",
+      "memory_gb": 128,
+      "vram_gb": null,
+      "memory_kind": "unified system memory, not discrete VRAM",
+      "source_id": "nvidia-dgx-spark",
+      "source_url": "https://docs.nvidia.com/dgx/dgx-spark/hardware.html",
+      "observed_at": "2026-12-01T10:00:00Z",
+      "methodology": "Official NVIDIA DGX Spark hardware overview; memory capacity transcribed from the 128 GB configuration row.",
+      "price_observations": [],
+      "price_status": "unknown",
+      "deployment_requirements": "Local desktop inference and fine-tuning; model-specific memory and quantization requirements must be captured separately.",
+      "excluded_from_calculations": false,
+      "snapshot_id": "fixture-current-20261201"
+    },
+    {
+      "hardware_id": "halo-strix-128gb",
+      "requested_name": "Halo Strix 128GB",
+      "identity_status": "unresolved",
+      "manufacturer": null,
+      "model_part_number": null,
+      "configuration": "Requested 128GB configuration; no exact manufacturer model/part number verified",
+      "memory_gb": null,
+      "vram_gb": null,
+      "memory_kind": null,
+      "source_id": null,
+      "source_url": null,
+      "related_source_url": "https://www.microcenter.com/search/search_results.aspx?Ntt=Halo+Strix+128GB",
+      "observed_at": "2026-12-01T10:00:00Z",
+      "methodology": "No official manufacturer or accessible exact Micro Center listing was verified for this identifier; the search result is discovery evidence only.",
+      "resolution_reason": "Unverifiable identifier; no substitute product was selected.",
+      "price_observations": [],
+      "price_status": "unverifiable",
+      "deployment_requirements": null,
+      "excluded_from_calculations": true,
+      "snapshot_id": "fixture-current-20261201"
+    },
+    {
+      "hardware_id": "mac-studio-m5-128gb",
+      "requested_name": "Mac Studio M5 128GB",
+      "identity_status": "unresolved",
+      "manufacturer": "Apple",
+      "model_part_number": null,
+      "configuration": "Requested 128GB configuration spans multiple M5 chip and CPU/GPU variants; no exact SKU selected",
+      "memory_gb": null,
+      "vram_gb": null,
+      "memory_kind": "unified memory for the requested family, not a verified exact-SKU requirement",
+      "source_id": "apple-mac-studio",
+      "source_url": "https://www.apple.com/mac-studio/",
+      "related_source_url": "https://www.apple.com/shop/buy-mac/mac-studio",
+      "observed_at": "2026-12-01T10:00:00Z",
+      "methodology": "Apple's current Mac Studio page was checked; it lists M5 Max and M5 Ultra families and memory options but does not establish the requested exact 128GB SKU.",
+      "resolution_reason": "Ambiguous chip/variant identifier; exact model/part number and configuration remain unresolved.",
+      "price_observations": [],
+      "price_status": "unverifiable",
+      "deployment_requirements": null,
+      "excluded_from_calculations": true,
+      "snapshot_id": "fixture-current-20261201"
+    },
+    {
+      "hardware_id": "rtx-5090",
+      "requested_name": "NVIDIA RTX 5090",
+      "identity_status": "resolved",
+      "manufacturer": "NVIDIA",
+      "model_part_number": "NVIDIA GeForce RTX 5090",
+      "configuration": "32 GB GDDR7 memory; 512-bit memory interface",
+      "memory_gb": null,
+      "vram_gb": 32,
+      "memory_kind": "discrete GDDR7 VRAM",
+      "source_id": "nvidia-rtx-5090",
+      "source_url": "https://www.nvidia.com/en-us/geforce/graphics-cards/50-series/rtx-5090/",
+      "observed_at": "2026-12-01T10:00:00Z",
+      "methodology": "Official NVIDIA product page and its schema.org Product/Offer metadata; VRAM and offer price are separate observations.",
+      "price_observations": [
+        {
+          "observed_at": "2026-12-01T10:00:00Z",
+          "price_usd": 1999.0,
+          "currency": "USD",
+          "source_id": "nvidia-rtx-5090",
+          "source_url": "https://www.nvidia.com/en-us/geforce/graphics-cards/50-series/rtx-5090/",
+          "publication_date": null,
+          "metric": "manufacturer_list_price_usd",
+          "methodology": "Official NVIDIA product page schema.org Offer and quick specifications; exact family match only. Captured from schema.org Offer metadata.",
+          "snapshot_id": "fixture-current-20261201",
+          "status": "captured"
+        }
+      ],
+      "price_status": "captured",
+      "deployment_requirements": "Local GPU inference; exact model quantization and system-memory requirements are not inferred from VRAM alone.",
+      "excluded_from_calculations": false,
+      "snapshot_id": "fixture-current-20261201"
+    },
+    {
+      "hardware_id": "rtx-5000",
+      "requested_name": "NVIDIA RTX 5000",
+      "identity_status": "resolved",
+      "manufacturer": "NVIDIA",
+      "model_part_number": "NVIDIA RTX 5000 Ada Generation",
+      "configuration": "32 GB GDDR6 with ECC",
+      "memory_gb": null,
+      "vram_gb": 32,
+      "memory_kind": "discrete GDDR6 VRAM with ECC",
+      "source_id": "nvidia-rtx-5000",
+      "source_url": "https://www.nvidia.com/en-us/products/workstations/rtx-5000/",
+      "observed_at": "2026-12-01T10:00:00Z",
+      "methodology": "Official NVIDIA RTX 5000 Ada Generation product page quick-specification table.",
+      "price_observations": [],
+      "price_status": "unknown",
+      "deployment_requirements": "Local workstation GPU inference; exact model requirements are not inferred from VRAM alone.",
+      "excluded_from_calculations": false,
+      "snapshot_id": "fixture-current-20261201"
+    },
+    {
+      "hardware_id": "rtx-6000",
+      "requested_name": "NVIDIA RTX 6000",
+      "identity_status": "resolved",
+      "manufacturer": "NVIDIA",
+      "model_part_number": "NVIDIA RTX 6000 Ada Generation",
+      "configuration": "48 GB GDDR6 with ECC",
+      "memory_gb": null,
+      "vram_gb": 48,
+      "memory_kind": "discrete GDDR6 VRAM with ECC",
+      "source_id": "nvidia-rtx-6000",
+      "source_url": "https://www.nvidia.com/en-us/products/workstations/rtx-6000/",
+      "observed_at": "2026-12-01T10:00:00Z",
+      "methodology": "Official NVIDIA RTX 6000 Ada Generation product page quick-specification table.",
+      "price_observations": [],
+      "price_status": "unknown",
+      "deployment_requirements": "Local workstation GPU inference; exact model requirements are not inferred from VRAM alone.",
+      "excluded_from_calculations": false,
+      "snapshot_id": "fixture-current-20261201"
+    },
+    {
+      "hardware_id": "ddr4-128gb-kit",
+      "requested_name": "128GB DDR4 memory kit",
+      "identity_status": "unresolved",
+      "manufacturer": null,
+      "model_part_number": null,
+      "configuration": "Requested 128GB DDR4 kit; capacity alone does not identify a kit",
+      "memory_gb": null,
+      "vram_gb": null,
+      "memory_kind": "system memory kit",
+      "source_id": null,
+      "source_url": null,
+      "related_source_url": "https://www.microcenter.com/search/search_results.aspx?Ntt=128GB+DDR4",
+      "observed_at": "2026-12-01T10:00:00Z",
+      "methodology": "No exact manufacturer part number and official/ Micro Center listing was captured; Micro Center access returned HTTP 403 during review.",
+      "resolution_reason": "Unresolved exact SKU; capacity-only requests are excluded from price and compatibility calculations.",
+      "price_observations": [],
+      "price_status": "unverifiable",
+      "deployment_requirements": null,
+      "excluded_from_calculations": true,
+      "snapshot_id": "fixture-current-20261201"
+    },
+    {
+      "hardware_id": "ddr5-128gb-kit",
+      "requested_name": "128GB DDR5 memory kit",
+      "identity_status": "unresolved",
+      "manufacturer": null,
+      "model_part_number": null,
+      "configuration": "Requested 128GB DDR5 kit; capacity alone does not identify a kit",
+      "memory_gb": null,
+      "vram_gb": null,
+      "memory_kind": "system memory kit",
+      "source_id": null,
+      "source_url": null,
+      "related_source_url": "https://www.microcenter.com/search/search_results.aspx?Ntt=128GB+DDR5",
+      "observed_at": "2026-12-01T10:00:00Z",
+      "methodology": "No exact manufacturer part number and official/ Micro Center listing was captured; Micro Center access returned HTTP 403 during review.",
+      "resolution_reason": "Unresolved exact SKU; capacity-only requests are excluded from price and compatibility calculations.",
+      "price_observations": [],
+      "price_status": "unverifiable",
+      "deployment_requirements": null,
+      "excluded_from_calculations": true,
+      "snapshot_id": "fixture-current-20261201"
+    }
+  ],
+  "usage_signals": [
+    {
+      "source_family": "github",
+      "model_id": "qwen/qwen3-32b",
+      "metric": "github_release_activity",
+      "value": 1,
+      "unit": "release",
+      "as_of": "2026-12-15T12:00:00Z",
+      "provenance": {
+        "source_id": "github-qwen-releases",
+        "source_url": "https://api.github.com/repos/QwenLM/Qwen3/releases?per_page=5",
+        "publication_date": null,
+        "metric": "github_release_activity",
+        "methodology": "GitHub public releases API; release title, URL and published date are announcements, not usage or popularity scores.",
+        "snapshot_id": "fixture-current-20261201",
+        "observed_at": "2026-12-15T12:00:00Z"
+      }
+    }
+  ],
+  "announcements": [
+    {
+      "model_id": "qwen/qwen3-32b",
+      "title": "Qwen3 32B fixture release",
+      "url": "https://github.com/QwenLM/Qwen3/releases/tag/v0.1-fixture",
+      "published_at": "2026-12-15T12:00:00Z",
+      "source_id": "github-qwen-releases"
+    }
+  ],
+  "quality": {
+    "qa_passed": false,
+    "checks": [],
+    "errors": [],
+    "warnings": [
+      "Fixture current snapshot; blocked and unresolved sources remain unknown."
+    ]
+  },
+  "collection": {
+    "source_policy": {
+      "timeout_seconds": 12,
+      "max_workers": 4,
+      "max_bytes_per_capture": 2000000
+    },
+    "warnings": []
+  },
+  "fixture_note": "SYNTHETIC deterministic test fixture only; values are not live observations and must not be published as current market data."
+}

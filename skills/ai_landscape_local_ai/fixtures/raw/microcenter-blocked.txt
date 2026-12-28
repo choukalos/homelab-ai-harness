@@ -1,0 +1,1 @@
+HTTP 403 — fixture blocked response; no content is used.

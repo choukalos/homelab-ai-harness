@@ -21,7 +21,8 @@
       "price_observations": [],
       "price_status": "unknown",
       "deployment_requirements": "Local desktop inference and fine-tuning; model-specific memory and quantization requirements must be captured separately.",
-      "excluded_from_calculations": false
+      "excluded_from_calculations": false,
+      "snapshot_id": "hardware-baseline-2026-12-28"
     },
     {
       "hardware_id": "halo-strix-128gb",
@@ -42,7 +43,8 @@
       "price_observations": [],
       "price_status": "unverifiable",
       "deployment_requirements": null,
-      "excluded_from_calculations": true
+      "excluded_from_calculations": true,
+      "snapshot_id": "hardware-baseline-2026-12-28"
     },
     {
       "hardware_id": "mac-studio-m5-128gb",
@@ -63,7 +65,8 @@
       "price_observations": [],
       "price_status": "unverifiable",
       "deployment_requirements": null,
-      "excluded_from_calculations": true
+      "excluded_from_calculations": true,
+      "snapshot_id": "hardware-baseline-2026-12-28"
     },
     {
       "hardware_id": "rtx-5090",
@@ -94,7 +97,8 @@
       ],
       "price_status": "captured",
       "deployment_requirements": "Local GPU inference; exact model quantization and system-memory requirements are not inferred from VRAM alone.",
-      "excluded_from_calculations": false
+      "excluded_from_calculations": false,
+      "snapshot_id": "hardware-baseline-2026-12-28"
     },
     {
       "hardware_id": "rtx-5000",
@@ -113,7 +117,8 @@
       "price_observations": [],
       "price_status": "unknown",
       "deployment_requirements": "Local workstation GPU inference; exact model requirements are not inferred from VRAM alone.",
-      "excluded_from_calculations": false
+      "excluded_from_calculations": false,
+      "snapshot_id": "hardware-baseline-2026-12-28"
     },
     {
       "hardware_id": "rtx-6000",
@@ -132,7 +137,8 @@
       "price_observations": [],
       "price_status": "unknown",
       "deployment_requirements": "Local workstation GPU inference; exact model requirements are not inferred from VRAM alone.",
-      "excluded_from_calculations": false
+      "excluded_from_calculations": false,
+      "snapshot_id": "hardware-baseline-2026-12-28"
     },
     {
       "hardware_id": "ddr4-128gb-kit",
@@ -153,7 +159,8 @@
       "price_observations": [],
       "price_status": "unverifiable",
       "deployment_requirements": null,
-      "excluded_from_calculations": true
+      "excluded_from_calculations": true,
+      "snapshot_id": "hardware-baseline-2026-12-28"
     },
     {
       "hardware_id": "ddr5-128gb-kit",
@@ -174,7 +181,8 @@
       "price_observations": [],
       "price_status": "unverifiable",
       "deployment_requirements": null,
-      "excluded_from_calculations": true
+      "excluded_from_calculations": true,
+      "snapshot_id": "hardware-baseline-2026-12-28"
     }
   ]
 }

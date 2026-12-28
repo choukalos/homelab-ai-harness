@@ -88,32 +88,46 @@ Non-goals:
 ```
 
 Trust boundaries are explicit: public HTTP responses are untrusted until
-schema/provenance validation; private captures never cross into the public
-renderer; the public drop zone is the only public write surface.
+schema/provenance validation; raw capture bodies and private history never
+cross into the public renderer (only allowlisted citation metadata does); the
+public drop zone is the only public write surface.
 
 ## 3. Data flow
 
 1. Load the versioned watchlist, source registry, hardware baseline, and JSON
    schema from the task branch.
-2. Fetch enabled sources concurrently with per-request timeouts and a byte cap.
-   Save each response as a private raw capture with SHA-256 and byte count.
-   HTTP 401/402/403 and decode failures become `paywalled`, `blocked`, or
-   `unverifiable` source states; they never become numeric observations.
-3. Normalize exact model IDs and exact hardware identities. OpenRouter weekly
-   tokens, Hugging Face downloads, GitHub releases, Reddit signals, and
-   Artificial Analysis evaluations remain separate arrays with their own
-   provenance. No cross-source aggregate is calculated.
+2. Fetch enabled sources concurrently with per-request timeouts, a 600-second
+   collection budget, and a byte cap. Save each response as a private raw
+   capture with SHA-256 and byte count. HTTP 401/402/403 and decode failures
+   become `paywalled`, `blocked`, or `unverifiable` source states; they never
+   become numeric observations.
+3. Normalize exact, case-sensitive source aliases and exact hardware identities.
+   OpenRouter weekly tokens, Hugging Face downloads, GitHub releases, Reddit
+   signals, and Artificial Analysis evaluations remain separate arrays with
+   their own provenance. Artificial Analysis `initialModels` scores require an
+   explicit Intelligence Index version; the capture timestamp, not the model
+   release date, is the evaluation as-of. Explicit model-card requirements are
+   captured without inferring compatibility from hardware capacity. No
+   cross-source aggregate is calculated. Same-valued observations from
+   different registered endpoints remain separate provenance rows rather than
+   being averaged or silently deduplicated.
 4. Merge the seed hardware baseline. An unresolved identity stays unresolved,
    has no numeric requirement or price observation, and is excluded from price
    and compatibility calculations.
 5. Validate the snapshot. Build the previous-calendar-month report plus current
-   observations and load the prior snapshot for deltas. Evaluation deltas
-   require the same model, metric, unit, and evaluation version. Price deltas
-   require the same hardware ID and model/part number.
+   observations, load the prior snapshot for deltas, and load retained valid
+   snapshots for exact-SKU charts. Evaluation deltas require the same model,
+   metric, unit, source, and evaluation version. Price deltas require the same
+   hardware ID and model/part number. Charts never blend incompatible metrics;
+   each is grouped by metric/unit/source/version/as-of, and each price chart is
+   one exact SKU. Historical source records are retained so old chart/delta
+   citations resolve without borrowing current values.
 6. Render private timestamped Markdown/HTML/JSON and snapshot history. Build a
-   separate allowlisted public snapshot and public HTML. Scan both the public
-   data and HTML for host paths, capture/history references, credentials,
-   active content, and other private material; fail closed on a violation.
+   separate allowlisted public snapshot (including only source metadata needed
+   by public citations) and render public Markdown/HTML from that projection.
+   Scan both the public data and exact public artifacts for host paths,
+   capture/history references, credentials, active content, and other private
+   material; fail closed on a violation.
 7. If `publish=true`, atomically write `latest.html` and the dated HTML copy.
    If any QA check fails, return an error and write nothing to the public drop
    zone. Manual runs default to `publish=false`; the scheduled entry explicitly
@@ -136,27 +150,42 @@ versioned evaluation deltas.
 
 ## 5. Data model
 
-The versioned snapshot schema is `skills/ai_landscape_local_ai/snapshot_schema.json`.
-Its principal objects are:
+The versioned snapshot schema is `skills/ai_landscape_local_ai/snapshot_schema.json`;
+the seed hardware document has its own `baseline_schema.json`, which reuses the
+same hardware/provenance definitions without pretending the seed is a runtime
+snapshot. Its principal objects are:
 
 - `source`: URL, kind, observation/publication dates, methodology, HTTP status,
-  accessibility, and optional private capture digest/relative capture name.
+  accessibility, optional provenance `snapshot_id`, and optional private capture
+  digest/relative capture name. Historical citation metadata is allowlisted
+  separately; the private capture field never enters the public projection.
 - `provenance`: source ID/URL, observation date, publication date (or explicit
   unknown), metric, methodology, and snapshot ID. It is attached to every
-  numeric model, usage, compatibility, and price observation.
-- `model`: exact model ID, family, license, official URL, new-entrant flag,
-  separate `popularity`, `evaluations`, and `compatibility` arrays.
+  numeric model, usage, compatibility, and price observation. Captured hardware
+  memory/VRAM uses the hardware item's source/date/methodology/snapshot fields
+  with an explicit `hardware_system_memory_gb` or `hardware_vram_gb` metric.
+- `model`: exact model ID, family, license, official URL, month-relative
+  new-entrant flag (current first observation or current-month explicit review;
+  older flags expire), exact source-specific `catalog_aliases`, and separate `popularity`,
+  `evaluations`, and `compatibility` arrays.
 - `hardware`: requested name, `resolved`/`unresolved` identity, exact model/part
   number when resolved, configuration, captured memory/VRAM, source/methodology,
   price observations, and `excluded_from_calculations`.
 - `usage_signal`: a separately labelled source family and metric. It is never
   merged with OpenRouter tokens or evaluation scores.
+- `deltas`: deterministic derived rows. Numeric previous/current/delta values
+  are checked for source URL, observation dates, methodology, and current and
+  previous snapshot references; non-comparable rows carry `delta: null`.
 - `quality`: automated check results, errors, and warnings. It is private and
-  is not copied to public derived data.
+  is not copied to public derived data. Both report formats also include a
+  numeric provenance register so every value has an explicit metric, source
+  URL, observation date, methodology, snapshot reference, and citation.
 
 Git contains only the schema, watchlist, seed baseline, source registry, code,
-fixtures, tests, and documentation. Runtime snapshots and raw captures live
-under `/home/chuck/data/media/ai_landscape_local_ai/` and are never committed.
+synthetic deterministic fixtures, tests, and documentation. Fixture values are
+explicitly labelled as test inputs, not live market observations. Runtime
+snapshots and raw captures live under
+`/home/chuck/data/media/ai_landscape_local_ai/` and are never committed.
 
 ## 6. Tech choices with rationale
 
@@ -175,8 +204,9 @@ under `/home/chuck/data/media/ai_landscape_local_ai/` and are never committed.
   implementation and tests stay in the workspace; host steps are a manual
   cutover runbook only.
 - Source timeouts are bounded (12 seconds per source, four workers, 2 MB capture
-  cap). A source outage degrades to an explicit unknown/blocked observation,
-  not a fabricated value or a failed entire brief.
+  cap, 600-second collection budget, and a pre-publication deadline check). A
+  source outage degrades to an explicit unknown/blocked observation, not a
+  fabricated value or a failed entire brief.
 - Exact SKU scope is deliberately narrow. DGX Spark, RTX 5090, RTX 5000, and
   RTX 6000 have resolved official identities in the seed. Halo Strix 128GB,
   Mac Studio M5 128GB, and capacity-only 128GB DDR4/DDR5 kits remain unresolved
@@ -209,7 +239,9 @@ under `/home/chuck/data/media/ai_landscape_local_ai/` and are never committed.
 - **Context:** Raw responses can contain unredacted text and operational paths;
   the brief itself is intended for the public blog after cutover.
 - **Decision:** Keep captures/history private and publish only an allowlisted,
-  scanned HTML brief. Failed QA blocks publication.
+  scanned HTML brief. Failed QA blocks publication. Synthetic fixtures are
+  rejected by the normal public projection and are permitted only for an
+  explicitly private dry-run.
 - **Alternatives:** Publish the complete snapshot or require a per-run human
   approval after every scheduled run.
 - **Consequences:** Public output is smaller and safer; the scheduled entry can
@@ -231,6 +263,24 @@ under `/home/chuck/data/media/ai_landscape_local_ai/` and are never committed.
 - **Decision:** Write only HTML files under the existing `/files/` route.
 - **Alternatives:** Add a Caddy route or a new application endpoint.
 - **Consequences:** No Caddy reload is needed for this feature.
+
+### ADR-5 — Exact source aliases and stable internal IDs
+
+- **Context:** Public catalogs use different case and slug conventions.
+- **Decision:** Match only exact, case-sensitive `catalog_aliases` within the
+  capturing source's alias namespace; retain the original `source_model_id`
+  and stable internal `model_id`. Never fuzzy or cross-source match.
+- **Consequences:** Cross-catalog joins are auditable and ambiguous names stay
+  unmapped.
+
+### ADR-6 — Preserve seed observation identity
+
+- **Context:** A live capture must not rewrite a historical seed price as if it
+  were observed today.
+- **Decision:** Retain the seed snapshot ID and give seed sources distinct IDs;
+  add live observations separately and preserve explicit gaps.
+- **Consequences:** Price series and deltas remain historical rather than
+  relabelled or interpolated.
 
 ## 9. Rollout plan
 

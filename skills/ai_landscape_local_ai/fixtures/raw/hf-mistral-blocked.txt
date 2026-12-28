@@ -1,0 +1,1 @@
+HTTP 401 — fixture paywalled/inaccessible response; no content is used.

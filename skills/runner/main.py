@@ -465,6 +465,7 @@ _SKILL_TIMEOUTS = {
     "content_writer": 510,
     "marketing_strategy": 330,
     "memory_review": 120,  # matches skill.yml max_runtime (list_memories, no LLM)
+    "ai_landscape_local_ai": 600,  # matches skill.yml max_runtime (bounded monthly captures)
     "code_review": 120,
     "repo_maintenance": 120,
 }
