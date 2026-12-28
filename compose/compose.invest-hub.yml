@@ -1,13 +1,22 @@
 name: homelab-invest
 
 services:
+  # Pinned to the image containing Actions Runner 2.339.1; v2.337.0 is deprecated.
   github-runner:
-    image: myoung34/github-runner:latest
+    image: myoung34/github-runner@sha256:dc6dddbb9b7009631bcd9574e1849dc7d16468117adc623cb35c0b146bc689ba
     container_name: github-runner
     restart: unless-stopped
     environment:
       - REPO_URL=https://github.com/choukalos/invest-hub
       - ACCESS_TOKEN=${GITHUB_ACCESS_TOKEN}
+      # Only the variables used by this repository's Compose deployment.
+      # The credential-free shim at ../.env verifies and exports these values.
+      - GITHUB_ACCESS_TOKEN=${GITHUB_ACCESS_TOKEN}
+      - DATABASE_URL=${DATABASE_URL}
+      - INVEST_ADMIN_EMAIL=${INVEST_ADMIN_EMAIL}
+      - INVEST_ADMIN_PASSWORD=${INVEST_ADMIN_PASSWORD}
+      - INVEST_JWT_SECRET=${INVEST_JWT_SECRET}
+      - TZ
       - RUNNER_NAME=invest-hub-runner
       - RUNNER_SCOPE=repo
       - RUNNER_WORKDIR=/tmp/runner/work
@@ -20,7 +29,7 @@ services:
       - /home/chuck/data/invest-hub-runner:/runner/data
       - /tmp/runner:/tmp/runner
       - /home/chuck/homelab/compose:/home/github-runner/work/compose
-      - /home/chuck/homelab/.env:/home/github-runner/work/.env
+      - /home/chuck/homelab/compose/ci-env/invest-hub.env:/home/github-runner/work/.env:ro
     networks:
       - public-net
 
@@ -37,12 +46,21 @@ services:
   # so only ONE docker build ever runs on thor at a time; the others wait.
   # ---------------------------------------------------------------------------
   data-hub-runner:
-    image: myoung34/github-runner:latest
+    image: myoung34/github-runner@sha256:dc6dddbb9b7009631bcd9574e1849dc7d16468117adc623cb35c0b146bc689ba
     container_name: data-hub-runner
     restart: unless-stopped
     environment:
       - REPO_URL=https://github.com/choukalos/data-hub
       - ACCESS_TOKEN=${GITHUB_ACCESS_TOKEN}
+      # Only the variables used by this repository's Compose deployment.
+      # The credential-free shim at ../.env verifies and exports these values.
+      - GITHUB_ACCESS_TOKEN=${GITHUB_ACCESS_TOKEN}
+      - DH_APP_USER=${DH_APP_USER}
+      - DH_APP_PASS=${DH_APP_PASS}
+      - DH_REPORTS_USER=${DH_REPORTS_USER}
+      - DH_REPORTS_PASS=${DH_REPORTS_PASS}
+      - LITELLM_KEY_INTERNAL=${LITELLM_KEY_INTERNAL}
+      - TZ
       - RUNNER_NAME=data-hub-runner
       - RUNNER_SCOPE=repo
       - RUNNER_WORKDIR=/tmp/runner/work-data
@@ -55,17 +73,26 @@ services:
       - /home/chuck/data/data-hub-runner:/runner/data
       - /tmp/runner:/tmp/runner
       - /home/chuck/homelab/compose:/home/github-runner/work/compose
-      - /home/chuck/homelab/.env:/home/github-runner/work/.env
+      - /home/chuck/homelab/compose/ci-env/data-hub.env:/home/github-runner/work/.env:ro
     networks:
       - public-net
 
   report-hub-runner:
-    image: myoung34/github-runner:latest
+    image: myoung34/github-runner@sha256:dc6dddbb9b7009631bcd9574e1849dc7d16468117adc623cb35c0b146bc689ba
     container_name: report-hub-runner
     restart: unless-stopped
     environment:
       - REPO_URL=https://github.com/choukalos/report-hub
       - ACCESS_TOKEN=${GITHUB_ACCESS_TOKEN}
+      # Only the variables used by this repository's Compose deployment.
+      # The credential-free shim at ../.env verifies and exports these values.
+      - GITHUB_ACCESS_TOKEN=${GITHUB_ACCESS_TOKEN}
+      - DH_APP_USER=${DH_APP_USER}
+      - DH_APP_PASS=${DH_APP_PASS}
+      - DH_REPORTS_USER=${DH_REPORTS_USER}
+      - DH_REPORTS_PASS=${DH_REPORTS_PASS}
+      - LITELLM_KEY_INTERNAL=${LITELLM_KEY_INTERNAL}
+      - TZ
       - RUNNER_NAME=report-hub-runner
       - RUNNER_SCOPE=repo
       - RUNNER_WORKDIR=/tmp/runner/work-report
@@ -78,7 +105,7 @@ services:
       - /home/chuck/data/report-hub-runner:/runner/data
       - /tmp/runner:/tmp/runner
       - /home/chuck/homelab/compose:/home/github-runner/work/compose
-      - /home/chuck/homelab/.env:/home/github-runner/work/.env
+      - /home/chuck/homelab/compose/ci-env/data-hub.env:/home/github-runner/work/.env:ro
     networks:
       - public-net
 
