@@ -118,7 +118,7 @@ LiteLLM Key Management
       Rotate a key end-to-end (Phase 13.2): back up .env, mint a new key
       with identical attributes (alias, user, models, limits, MCP access
       groups), atomically update the .env var, regenerate derived maps,
-      restart affected containers, BLOCK the old key, reload Caddy when
+      restart affected containers, BLOCK the old key, recreate Caddy when
       rotating the family keys, run scripts/key-sync-check.sh.
 
       Options:
@@ -1251,14 +1251,19 @@ PY
 
   # ── 5. Restart affected containers ──
   # Services whose compose block references \${env_var} must be recreated to
-  # pick up the new value. Caddy consumes the family keys via env_file
-  # (no explicit ref) — recreate it too; a plain 'caddy reload' re-parses
-  # with the container's baked env and would keep the OLD keys.
+  # pick up the new value. Caddy's family keys are explicit required entries;
+  # recreate it for those keys because a plain reload cannot refresh its baked
+  # environment.
   local restart_cmds=() f svc
   for f in compose/*.yml; do
-    grep -q "\${${env_var}}" "$f" || continue
+    # Also match required interpolation such as ${VAR:?required}.
+    grep -q "\${${env_var}" "$f" || continue
     while IFS= read -r svc; do
-      [[ -n "${svc}" ]] && restart_cmds+=("docker compose --env-file .env -f ${f} up -d ${svc}")
+      if [[ "$svc" == "caddy" && ( "$env_var" == "LITELLM_KEY_CHUCK" || "$env_var" == "LITELLM_KEY_DYLAN" ) ]]; then
+        restart_cmds+=("docker compose --env-file .env -f ${f} up -d --force-recreate ${svc}")
+      else
+        restart_cmds+=("docker compose --env-file .env -f ${f} up -d ${svc}")
+      fi
     done < <(python3 -c "
 import sys
 var, path = sys.argv[1], sys.argv[2]
@@ -1275,12 +1280,6 @@ for s, body in services.items():
         print(s)
 " "$f" "${env_var}")
   done
-  case "${env_var}" in
-    LITELLM_KEY_CHUCK|LITELLM_KEY_DYLAN)
-      restart_cmds+=("docker compose --env-file .env -f compose/compose.core.yml up -d caddy")
-      ;;
-  esac
-
   if [[ ${#restart_cmds[@]} -eq 0 ]]; then
     echo "✅ 6/8 no containers reference \${${env_var}} — nothing to restart"
   else

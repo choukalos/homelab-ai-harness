@@ -285,8 +285,8 @@ old value until their next recreate; `key-sync-check.sh` tracks them.
 
 | Env Var | Gates | Rotation Policy |
 |---|---|---|
-| `$LITELLM_KEY_CHUCK` | `llm.choukalos.com` (all paths; X-Api-Key or Bearer) + `siri.choukalos.com` `/siri/*` (X-Api-Key) | Rotate with the LiteLLM key: re-mint in LiteLLM, update `.env`, **reload Caddy** (`docker exec caddy caddy reload --config /etc/caddy/Caddyfile`) — Caddy reads the env at load time, so a stale Caddy env 401s the new key |
-| `$LITELLM_KEY_DYLAN` | same as above | same as above |
+| `$LITELLM_KEY_CHUCK` | `llm.choukalos.com` (all paths; X-Api-Key or Bearer) + `siri.choukalos.com` `/siri/*` (X-Api-Key) | Rotate with the LiteLLM key: re-mint in LiteLLM, update `.env`, then **recreate Caddy** (`docker compose --env-file .env -f compose/compose.core.yml up -d --force-recreate caddy`). Caddy reads these keys when the container starts; `caddy reload` alone leaves the old environment in place. |
+| `$LITELLM_KEY_DYLAN` | same as above | same as above — recreate Caddy after updating `.env`; do not rely on `caddy reload` |
 
 `$LITELLM_PUBLIC_API_KEY` was **removed 2026-11-15** (security_todo Phase 3,
 finding F11) — it was dead: assigned to an unused variable in

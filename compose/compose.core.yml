@@ -16,8 +16,11 @@ services:
     image: caddy:2.11.9
     container_name: caddy
     restart: unless-stopped
-    env_file:
-      - ../.env
+    # The Caddyfile reads only these two family keys for its auth expressions.
+    # Required interpolation fails closed instead of creating empty-key gates.
+    environment:
+      - LITELLM_KEY_CHUCK=${LITELLM_KEY_CHUCK:?required}
+      - LITELLM_KEY_DYLAN=${LITELLM_KEY_DYLAN:?required}
     networks:
       - edge-net
       - public-net
