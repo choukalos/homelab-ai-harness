@@ -11,14 +11,14 @@ import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parent.parent
 SKILLS = ROOT / "skills"
 sys.path.insert(0, str(SKILLS))
 sys.path.insert(0, str(ROOT))
 
-from annual_brief_common import compound_return, md_to_html, run_sql  # noqa: E402
+from annual_brief_common import chat_json, compound_return, md_to_html, run_sql  # noqa: E402
 from runner.scheduler import CronExpression  # noqa: E402
 
 
@@ -124,6 +124,20 @@ class AnnualBriefTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             investment._assert_public_safe("10 shares", {"name": "Chuck"})
 
+    def test_public_identifier_redaction_preserves_unrelated_safe_links(self):
+        user = {"name": "Chuck", "email": "choukalos@yahoo.com"}
+        report = (
+            "Chuck's portfolio\n"
+            "- [Safe source](https://example.com/news)\n"
+            "- [Private source](https://choukalos.com/private)\n"
+            "Contact choukalos@yahoo.com\n"
+        )
+        cleaned = investment._redact_public_identifiers(report, user)
+        self.assertNotIn("Chuck", cleaned)
+        self.assertNotIn("choukalos", cleaned.lower())
+        self.assertIn("https://example.com/news", cleaned)
+        investment._assert_public_safe(cleaned, user)
+
     def test_sql_errors_are_not_treated_as_empty_datasets(self):
         class ErrorClient:
             def mcp_call(self, *args, **kwargs):
@@ -171,9 +185,16 @@ class AnnualBriefTests(unittest.TestCase):
         investment_cron = CronExpression("0 9 31 12 *")
         resolutions_cron = CronExpression("30 9 31 12 *")
         self.assertTrue(investment_cron.matches_datetime(datetime(2026, 12, 31, 9, 0)))
+        self.assertTrue(investment_cron.matches_datetime(datetime(2027, 12, 31, 9, 0)))
         self.assertFalse(investment_cron.matches_datetime(datetime(2026, 12, 31, 9, 30)))
         self.assertTrue(resolutions_cron.matches_datetime(datetime(2026, 12, 31, 9, 30)))
         self.assertFalse(investment_cron.matches_datetime(datetime(2026, 12, 30, 9, 0)))
+
+    def test_year_defaults_review_current_year_and_outlook_next_year(self):
+        now = datetime(2026, 12, 31, 9, 0)
+        self.assertEqual(investment._resolve_years({}, now), (2026, 2027))
+        self.assertEqual(investment._resolve_years({}, datetime(2027, 12, 31, 9, 0)), (2027, 2028))
+        self.assertEqual(investment._resolve_years({"review_year": 2025}, now), (2025, 2026))
 
     def test_schedule_entries_are_present_and_enabled(self):
         schedule = json.loads((ROOT / "scheduler" / "schedules.json").read_text())
@@ -182,6 +203,35 @@ class AnnualBriefTests(unittest.TestCase):
         self.assertEqual(entries["annual-new-year-resolutions-brief"]["cron"], "30 9 31 12 *")
         self.assertTrue(entries["annual-year-end-investment-brief"]["enabled"])
         self.assertTrue(entries["annual-new-year-resolutions-brief"]["enabled"])
+
+
+class AnnualBriefCommonTests(unittest.TestCase):
+    @staticmethod
+    def _response(content, finish_reason="stop"):
+        return {"choices": [{"message": {"content": content}, "finish_reason": finish_reason}]}
+
+    def test_chat_json_retries_malformed_response_with_larger_budget(self):
+        client = Mock()
+        client.chat_completion.side_effect = [
+            self._response('{"winners": ['),
+            self._response('{"winners": []}'),
+        ]
+        result = chat_json(client, "test-model", [], max_tokens=100)
+        self.assertEqual(result, {"winners": []})
+        self.assertEqual(client.chat_completion.call_count, 2)
+        retry_kwargs = client.chat_completion.call_args_list[1].kwargs
+        self.assertEqual(retry_kwargs["max_tokens"], 200)
+        self.assertNotIn("response_format", retry_kwargs)
+
+    def test_chat_json_rejects_response_that_is_still_truncated(self):
+        client = Mock()
+        client.chat_completion.side_effect = [
+            self._response('{"winners": [', "length"),
+            self._response('{"winners": [', "length"),
+        ]
+        with self.assertRaisesRegex(RuntimeError, "truncated after retry"):
+            chat_json(client, "test-model", [], max_tokens=100)
+        self.assertEqual(client.chat_completion.call_count, 2)
 
 
 class FakeJob:
@@ -227,7 +277,7 @@ class FakeInvestmentClient:
     def chat_completion(self, model, messages, **kwargs):
         payload = {
             "winners": [
-                {"ticker": "AAA", "expected_forward_return_low_pct": 5, "expected_forward_return_high_pct": 15, "confidence": "medium", "thesis": "Persistent technology leader.", "risks": "Valuation risk.", "sources": [{"title": "Public market news", "url": "https://example.com/news"}]},
+                {"ticker": "AAA", "expected_forward_return_low_pct": 5, "expected_forward_return_high_pct": 15, "confidence": "medium", "thesis": "Chuck's persistent technology leader.", "risks": "Valuation risk.", "sources": [{"title": "Public market news", "url": "https://example.com/news"}]},
                 {"ticker": "BBB", "expected_forward_return_low_pct": 2, "expected_forward_return_high_pct": 12, "confidence": "medium", "thesis": "Multi-year momentum with fundamental support.", "risks": "Sector rotation risk.", "sources": [{"title": "Public market news", "url": "https://example.com/news"}]},
             ],
             "sell_review": [{"ticker": "TT", "action": "sell_partial", "sell_fraction_pct": 50, "expected_forward_return_low_pct": -10, "expected_forward_return_high_pct": 5, "reasons": "Concentration and sector weakness.", "reallocation": "AAA", "sources": [{"title": "Public market news", "url": "https://example.com/news"}]}],

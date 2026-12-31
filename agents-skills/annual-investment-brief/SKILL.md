@@ -8,11 +8,13 @@ description: Annual year-end investment brief — screens InvestorHub large-cap 
 Use this wrapper to run the skill-runner job `annual_investment_brief` for the
 year-end market and holdings review. Call `mcp_skills.run_skill` with
 `name: annual_investment_brief`; optional params are `user_email`, `publish`,
-`max_holdings`, and `news_days`.
+`max_holdings`, `news_days`, `review_year`, and `outlook_year`.
 
-The scheduled job runs at 09:00 CT on December 31. It reviews the previous
-complete calendar year and produces a next-year outlook. `publish: true`
-auto-publishes the latest and dated pages under `/files/briefs/`.
+The scheduled job runs at 09:00 CT on December 31. By default it reviews the
+current calendar year and produces a forecast for the following year. For
+example, the 2026-12-31 run reviews 2026 and forecasts 2027; the 2027-12-31
+run reviews 2027 and forecasts 2028. `publish: true` auto-publishes the latest
+and dated pages under `/files/briefs/`.
 
 Public output uses portfolio weights and percentages, not dollar values, share
 counts, account identifiers, or cost-basis amounts. Forward returns and tax

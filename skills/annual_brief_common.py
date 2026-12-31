@@ -282,6 +282,26 @@ def _parse_json_content(content: str) -> Any:
     return json.loads(text.strip())
 
 
+def _completion_content(result: dict[str, Any]) -> tuple[str, str]:
+    """Extract content and finish metadata without exposing response text."""
+    choices = result.get("choices") or []
+    if not choices:
+        raise RuntimeError("LiteLLM returned no choices")
+    choice = choices[0]
+    content = choice.get("message", {}).get("content")
+    finish_reason = choice.get("finish_reason", "unknown")
+    if not content and finish_reason != "length":
+        raise RuntimeError(f"LiteLLM returned empty content (finish_reason={finish_reason})")
+    return str(content or ""), str(finish_reason)
+
+
+def _parse_json_object(content: str) -> dict[str, Any]:
+    parsed = _parse_json_content(content)
+    if not isinstance(parsed, dict):
+        raise ValueError("LiteLLM JSON response was not an object")
+    return parsed
+
+
 def chat_json(
     client: Any,
     model: str,
@@ -289,7 +309,7 @@ def chat_json(
     max_tokens: int = 4096,
     temperature: float = 0.2,
 ) -> dict[str, Any]:
-    """Request a JSON object from LiteLLM and parse it defensively."""
+    """Request a JSON object, retrying once if the response is incomplete."""
     kwargs: dict[str, Any] = {
         "max_tokens": max_tokens,
         "temperature": temperature,
@@ -304,17 +324,45 @@ def chat_json(
         # the parser still accepts a fenced JSON object when necessary.
         kwargs.pop("response_format", None)
         result = client.chat_completion(model, messages, **kwargs)
-    choices = result.get("choices") or []
-    if not choices:
-        raise RuntimeError("LiteLLM returned no choices")
-    content = choices[0].get("message", {}).get("content")
-    if not content:
-        raise RuntimeError(
-            f"LiteLLM returned empty content (finish_reason={choices[0].get('finish_reason', 'unknown')})"
+
+    content, finish_reason = _completion_content(result)
+    try:
+        if finish_reason == "length":
+            raise ValueError("LiteLLM response was truncated")
+        parsed = _parse_json_object(content)
+    except ValueError as exc:
+        # A malformed or token-limited response must not abort the whole brief.
+        # Retry once with more output room and without the optional response
+        # format constraint; never accept a response marked as truncated.
+        retry_kwargs = dict(kwargs)
+        retry_kwargs["max_tokens"] = min(max_tokens * 2, 32768)
+        retry_kwargs.pop("response_format", None)
+        usage = result.get("usage") or {}
+        logger.warning(
+            "LiteLLM JSON response was invalid or truncated "
+            "(finish_reason=%s, completion_tokens=%s, content_chars=%s); "
+            "retrying once with max_tokens=%s",
+            finish_reason,
+            usage.get("completion_tokens"),
+            len(content),
+            retry_kwargs["max_tokens"],
         )
-    parsed = _parse_json_content(str(content))
-    if not isinstance(parsed, dict):
-        raise RuntimeError("LiteLLM JSON response was not an object")
+        retry_result = client.chat_completion(model, messages, **retry_kwargs)
+        retry_content, retry_finish = _completion_content(retry_result)
+        if retry_finish == "length":
+            retry_usage = retry_result.get("usage") or {}
+            logger.warning(
+                "LiteLLM JSON retry was truncated "
+                "(finish_reason=%s, completion_tokens=%s, content_chars=%s)",
+                retry_finish,
+                retry_usage.get("completion_tokens"),
+                len(retry_content),
+            )
+            raise RuntimeError("LiteLLM JSON response was truncated after retry") from exc
+        try:
+            parsed = _parse_json_object(retry_content)
+        except ValueError as retry_exc:
+            raise RuntimeError(f"LiteLLM returned invalid JSON after retry: {retry_exc}") from retry_exc
     return parsed
 
 

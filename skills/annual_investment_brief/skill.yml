@@ -21,9 +21,18 @@ inputs:
     required: false
     default: 45
     description: "Recent-news freshness window in days, capped at 180."
+  - name: review_year
+    type: integer
+    required: false
+    description: "Optional review-year override; defaults to the current calendar year in America/Chicago."
+  - name: outlook_year
+    type: integer
+    required: false
+    description: "Optional outlook-year override; defaults to review_year plus one."
 config:
   cadence: yearly
-  review_rule: previous_complete_calendar_year
+  review_rule: current_calendar_year
+  outlook_rule: next_calendar_year
   artifact_path: /home/chuck/data/media/annual_briefs/
   publish_path: /home/chuck/data/media/public/briefs/annual_investment_brief.html
   public_url: https://choukalos.com/files/briefs/annual_investment_brief.html

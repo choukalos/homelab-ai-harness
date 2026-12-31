@@ -989,6 +989,36 @@ def _render_report(
     return "\n".join(lines).strip() + "\n"
 
 
+def _account_identifiers(user: dict[str, Any]) -> list[str]:
+    name = str(user.get("name") or "").strip()
+    email = str(user.get("email") or "").strip()
+    identifiers = [name, email.split("@", 1)[0]]
+    if name:
+        identifiers.extend(re.split(r"[^A-Za-z0-9_-]+", name))
+    return [part for part in dict.fromkeys(identifiers) if len(part) > 2]
+
+
+def _redact_public_identifiers(report: str, user: dict[str, Any]) -> str:
+    """Remove account identifiers without damaging unrelated safe links."""
+    identifiers = _account_identifiers(user)
+    cleaned_lines: list[str] = []
+    for line in report.splitlines(keepends=True):
+        # A source line with an identifying title or URL is not useful public
+        # evidence; drop it rather than leaving a broken or private link.
+        if line.lstrip().startswith("- [") and any(
+            re.search(rf"\b{re.escape(identifier)}\b", line, re.I)
+            for identifier in identifiers
+        ):
+            continue
+        line = EMAIL_RE.sub("[redacted]", line)
+        for identifier in identifiers:
+            line = re.sub(
+                rf"\b{re.escape(identifier)}\b", "[redacted]", line, flags=re.I
+            )
+        cleaned_lines.append(line)
+    return "".join(cleaned_lines)
+
+
 def _assert_public_safe(report: str, user: dict[str, Any]) -> None:
     """Fail closed before publishing if an identifier or amount slipped through."""
     if EMAIL_RE.search(report):
@@ -999,12 +1029,7 @@ def _assert_public_safe(report: str, user: dict[str, Any]) -> None:
         r"\b(?:shares|units)\s*[:=]\s*\d+", report, re.I
     ):
         raise ValueError("public investment brief contains a share/unit count")
-    name = str(user.get("name") or "").strip()
-    email = str(user.get("email") or "").strip()
-    identifiers = [name, email.split("@", 1)[0]]
-    if name:
-        identifiers.extend(re.split(r"[^A-Za-z0-9_-]+", name))
-    for identifier in dict.fromkeys(part for part in identifiers if len(part) > 2):
+    for identifier in _account_identifiers(user):
         if re.search(rf"\b{re.escape(identifier)}\b", report, re.I):
             raise ValueError("public investment brief contains an account holder identifier")
     lowered = report.lower()
@@ -1019,6 +1044,13 @@ def _int_param(value: Any, default: int, minimum: int, maximum: int) -> int:
     except (TypeError, ValueError):
         parsed = default
     return max(minimum, min(parsed, maximum))
+
+
+def _resolve_years(params: dict[str, Any], local_now: datetime) -> tuple[int, int]:
+    """Review the current calendar year and forecast the following year."""
+    review_year = _int_param(params.get("review_year"), local_now.year, 2000, 2100)
+    outlook_year = _int_param(params.get("outlook_year"), review_year + 1, 2000, 2100)
+    return review_year, outlook_year
 
 
 def _bool_param(value: Any, default: bool = True) -> bool:
@@ -1037,8 +1069,7 @@ def run(params: dict[str, Any], job: Any, litellm_client: Any = None) -> dict[st
     max_holdings = _int_param(params.get("max_holdings"), 100, 1, 200)
     news_days = _int_param(params.get("news_days"), 45, 7, 180)
     local_now = datetime.now(timezone.utc).astimezone(ZoneInfo("America/Chicago"))
-    review_year = _int_param(params.get("review_year"), local_now.year - 1, 2000, 2100)
-    outlook_year = _int_param(params.get("outlook_year"), local_now.year + 1, 2000, 2100)
+    review_year, outlook_year = _resolve_years(params, local_now)
     decade = (review_year // 10) * 10
 
     try:
@@ -1106,7 +1137,7 @@ def run(params: dict[str, Any], job: Any, litellm_client: Any = None) -> dict[st
             "sector_news": sector_news,
         }
         system_prompt = f"""You are an analytical year-end investment brief writer. Use only the supplied data and linked public news.
-Review year is {review_year}; the forward scenario year is {outlook_year}.
+Review what happened in {review_year}; use that evidence to identify potential buys and sells for the {outlook_year} forward scenario.
 Return ONLY a JSON object with this shape:
 {{
   "winners": [{{"ticker":"...", "expected_forward_return_low_pct":0, "expected_forward_return_high_pct":0, "confidence":"low|medium|high", "thesis":"...", "risks":"...", "sources":[{{"title":"...","url":"https://..."}}]}}],
@@ -1115,9 +1146,10 @@ Return ONLY a JSON object with this shape:
   "notes": ["..."]
 }}
 Rules:
-- Choose 2 or 3 winners from candidates, emphasizing persistent multi-year evidence rather than one-year momentum alone.
+- Choose 2 potential buy/research winners from candidates for {outlook_year}, emphasizing persistent multi-year evidence and {review_year} performance rather than one-year momentum alone.
+- Return at most 3 sell_review items and 3 sector_rotation items. Keep each thesis, risks, reasons, reallocation, and observation to at most 2 sentences; include at most 2 sources per item and at most 2 notes.
 - Give each winner a numeric forward return range in percent for {outlook_year}; low must be <= high. Include risks and clickable public sources.
-- Review holdings for sell_all, sell_partial (25%, 50%, or 75%), hold, or review. Do not invent a sell candidate if evidence is weak.
+- Review holdings for potential sells, holds, or further review for {outlook_year} using sell_all, sell_partial (25%, 50%, or 75%), hold, or review. Do not invent a sell candidate if evidence is weak.
 - Use sell_all only when the entire expected forward range implies a decline greater than 50%; otherwise use a partial sale or review. For a partial sale, 50% is appropriate when concentration and expected underperformance justify it.
 - For every winner and sell/review item, the renderer will add the exact 1Y/3Y/5Y returns and tax scenarios. Do not repeat dollar values, share counts, account names, account types, emails, or cost-basis amounts.
 - For partial sales, name a real reallocation from the winner list or say 'a diversified ETF'; never use a placeholder such as BLAH.
@@ -1132,13 +1164,14 @@ Rules:
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": json.dumps(context, ensure_ascii=False)},
             ],
-            max_tokens=6000,
+            max_tokens=12000,
             temperature=0.2,
         )
         normalized = _normalize_payload(payload, candidates, holdings)
         report = _render_report(
             normalized, candidates, holdings, sector_context, sector_news, review_year, outlook_year
         )
+        report = _redact_public_identifiers(report, user)
         _assert_public_safe(report, user)
 
         artifact_path = ARTIFACT_DIR / f"annual_investment_brief_{outlook_year}.md"

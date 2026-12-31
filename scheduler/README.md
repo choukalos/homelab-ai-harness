@@ -50,6 +50,10 @@ Append an entry to `schedules.json`:
 |---|---|---|---|
 | `daily-recent-activity` | `0 17 * * *` (17:00 CT, daily) | `recent_activity` | 7-day window; reports stay in `/home/chuck/data/media/homelab_reports/` |
 | `weekday-morning-brief` | `0 9 * * 1-5` (09:00 CT, Mon–Fri) | `morning_brief` | `publish: true` → overwrites `/home/chuck/data/media/public/briefs/latest.md` → https://choukalos.com/files/briefs/latest.md (single-file retention) |
+| `annual-year-end-investment-brief` | `0 9 31 12 *` (09:00 CT, Dec 31) | `annual_investment_brief` | Reviews the current calendar year and forecasts the next; the 2027-12-31 run uses 2027/2028. `publish: true` writes the latest and dated pages under `/files/briefs/`. |
+
+The annual investment defaults are evaluated in `America/Chicago`; explicit
+`review_year` and `outlook_year` params can override them for a one-off run.
 
 ## Ops
 
