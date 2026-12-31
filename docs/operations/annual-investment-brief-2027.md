@@ -70,7 +70,10 @@ job fails or the privacy check does not pass.
 After the no-publish run passes, launch the same skill with `publish:true`.
 Verify both public URLs return HTTP 200 and that the dated page names the 2027
 outlook. Check the public HTML for account identifiers, dollar amounts, share
-counts, and cost-basis amounts before considering publication complete.
+counts, and cost-basis amounts before considering publication complete. The
+runner job response does not currently map `published_path`, `dated_path`, or
+`published_url`; verify the files and URLs directly rather than treating null
+response fields as a publication failure.
 
 ## Schedule acceptance check for 2027
 
@@ -93,5 +96,25 @@ PY
 
 ## Cutover verification record
 
-Pending host cutover; record the actual job IDs, health response, publish results,
-and public HTTP statuses here after the steps above.
+Verified 2026-12-31 by the pi host session:
+
+- Targeted `skill-runner:local` rebuild and forced recreate completed. `/health`
+  returned `{"status":"ok","port":8091,...}` after the startup window. No
+  LiteLLM, MCP, Caddy, or whole-stack operation was performed.
+- No-publish job `3f7de2ee1397` completed. Its log recorded
+  `review_year=2026, outlook_year=2027, publish=False`; the artifact was
+  `/home/chuck/data/media/annual_briefs/annual_investment_brief_2027.md` and
+  the artifact year/sanitization checks passed.
+- Publish job `ff164d928f27` completed. Its log recorded
+  `review_year=2026, outlook_year=2027, publish=True`. Both
+  `https://choukalos.com/files/briefs/annual_investment_brief.html` and
+  `https://choukalos.com/files/briefs/annual_investment_brief_2027.html`
+  returned HTTP 200. Live HTML matched the published source after removing
+  Cloudflare's injected script; the brief content had no dollar amounts,
+  emails, or account-name matches.
+- The scheduler API after deploy showed the job enabled with cron
+  `0 9 31 12 *`, timezone `America/Chicago`, and
+  `next_run_at=2027-12-31T09:00:00-06:00`. The deterministic check confirmed
+  `_resolve_years({}, datetime(2027, 12, 31, 9, 0)) == (2027, 2028)`.
+- Post-deploy watch: 10 one-minute health checks all returned `status=ok`;
+  the new-log error scan was clean.
