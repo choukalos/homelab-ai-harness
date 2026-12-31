@@ -1,6 +1,6 @@
 name: annual_investment_brief
 version: "1.0"
-description: "Annual year-end investment brief — screens InvestorHub large-cap stocks using 1Y/3Y/5Y and decade total returns, compares sector ETFs and recent news, reviews holdings with percentage-only tax scenarios, and publishes a sanitized public HTML outlook."
+description: "Annual year-end investment brief — screens InvestorHub large-cap stocks, calculates current-weight portfolio and SPY/DIA/BND benchmark returns, compares sector ETFs and recent news, reviews holdings with percentage-only tax scenarios, and publishes a sanitized public HTML outlook."
 inputs:
   - name: user_email
     type: string

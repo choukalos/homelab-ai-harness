@@ -57,7 +57,9 @@ MAX_PUBLIC_BYTES = 2_000_000
 
 # ETFs are used as benchmarks, not as a substitute for stock-level analysis.
 SECTOR_ETFS = {
-    "SPY": "S&P 500 / broad U.S. market",
+    "SPY": "S&P 500 (SPY ETF proxy)",
+    "DIA": "Dow Jones Industrial Average (DIA ETF proxy)",
+    "BND": "Total bond market (BND ETF proxy)",
     "QQQ": "Nasdaq-100 / growth and technology",
     "IWM": "Small-cap equities",
     "XLK": "Technology",
@@ -73,6 +75,11 @@ SECTOR_ETFS = {
     "TLT": "Long-term bonds",
     "VXUS": "International equities",
 }
+
+# ETF proxies keep the benchmark calculations in the same InvestorHub return
+# tables as the holdings.  The composite is rebalanced at each year boundary.
+BENCHMARK_TICKERS = ("SPY", "DIA", "BND")
+COMPOSITE_WEIGHTS = {"SPY": 0.60, "DIA": 0.30, "BND": 0.10}
 
 SECTOR_KEYWORDS = {
     "Technology": ("technology", "semiconductor", "software", "computer", "electronic"),
@@ -211,6 +218,208 @@ def _annual_returns(
         """
         rows.extend(run_sql(client, DATABASE, query))
     return rows
+
+
+def _annual_return_details(
+    client: Any, tickers: set[str] | list[str], first_year: int, last_year: int
+) -> list[dict[str, Any]]:
+    """Fetch the annual price/total-return decomposition used by the portfolio table."""
+    rows: list[dict[str, Any]] = []
+    for chunk in _chunks(sorted(set(tickers)), 60):
+        if not chunk:
+            continue
+        query = f"""
+            SELECT s.ticker, ar.year, ar.priceReturn, ar.totalReturn, ar.hasFullData
+            FROM `{DATABASE}`.SymbolAnnualReturn ar
+            JOIN `{DATABASE}`.Symbol s ON ar.symbolId = s.id
+            WHERE s.ticker IN ({_ticker_list(chunk)})
+              AND ar.year BETWEEN {first_year} AND {last_year}
+            ORDER BY s.ticker, ar.year
+        """
+        rows.extend(run_sql(client, DATABASE, query))
+    return rows
+
+
+def _annual_detail_map(rows: list[dict[str, Any]]) -> dict[str, dict[int, dict[str, Any]]]:
+    grouped: dict[str, dict[int, dict[str, Any]]] = {}
+    for row in rows:
+        ticker = str(row.get("ticker", "")).upper()
+        year = as_float(row.get("year"))
+        if ticker and year is not None:
+            grouped.setdefault(ticker, {})[int(year)] = row
+    return grouped
+
+
+def _period_years(review_year: int, period: str) -> list[int]:
+    if period == "1y":
+        return [review_year]
+    if period == "3y":
+        return list(range(review_year - 2, review_year + 1))
+    if period == "5y":
+        return list(range(review_year - 4, review_year + 1))
+    raise ValueError(f"Unknown return period: {period}")
+
+
+def _valid_annual_value(row: Optional[dict[str, Any]], field: str) -> Optional[float]:
+    if not row or str(row.get("hasFullData", "0")) not in ("1", "1.0", "true", "True"):
+        return None
+    value = as_float(row.get(field))
+    return value if value is not None and value > -1 else None
+
+
+def _compound_annual_values(values: list[Optional[float]]) -> Optional[float]:
+    if not values or any(value is None or value <= -1 for value in values):
+        return None
+    result = 1.0
+    for value in values:
+        result *= 1.0 + float(value)
+    return result - 1.0
+
+
+def _portfolio_period_return(
+    holdings: list[dict[str, Any]],
+    details: dict[str, dict[int, dict[str, Any]]],
+    years: list[int],
+    field: str,
+) -> dict[str, Any]:
+    """Return a current-weight, annually rebalanced holding proxy.
+
+    InvestorHub stores current positions, not historical trades.  Holdings
+    without a complete requested history are excluded, and coverage reports
+    how much of the current priced portfolio those eligible holdings represent.
+    """
+    priced: list[tuple[dict[str, Any], float]] = []
+    for holding in holdings:
+        weight = as_float(holding.get("weight"))
+        if weight is not None and weight > 0:
+            priced.append((holding, weight))
+    total_weight = sum(weight for _, weight in priced)
+    if total_weight <= 0:
+        return {"return": None, "coverage": None, "holdings": 0, "total_holdings": 0}
+
+    eligible: list[tuple[float, list[Optional[float]]]] = []
+    for holding, weight in priced:
+        ticker = str(holding.get("ticker", "")).upper()
+        rows = [details.get(ticker, {}).get(year) for year in years]
+        values = [_valid_annual_value(row, field) for row in rows]
+        if all(value is not None for value in values):
+            eligible.append((weight, values))
+
+    eligible_weight = sum(weight for weight, _ in eligible)
+    if eligible_weight <= 0:
+        return {
+            "return": None,
+            "coverage": 0.0,
+            "holdings": 0,
+            "total_holdings": len(priced),
+        }
+    annual_returns: list[float] = []
+    for index in range(len(years)):
+        annual_returns.append(
+            sum(weight * float(values[index]) for weight, values in eligible) / eligible_weight
+        )
+    return {
+        "return": _compound_annual_values(annual_returns),
+        "coverage": eligible_weight / total_weight,
+        "holdings": len(eligible),
+        "total_holdings": len(priced),
+    }
+
+
+def _portfolio_yield(
+    holdings: list[dict[str, Any]], fundamentals: dict[str, dict[str, Any]]
+) -> dict[str, Optional[float]]:
+    """Weight available indicated yields without treating missing yields as zero."""
+    priced: list[tuple[dict[str, Any], float]] = []
+    for holding in holdings:
+        weight = as_float(holding.get("weight"))
+        if weight is not None and weight > 0:
+            priced.append((holding, weight))
+    total_weight = sum(weight for _, weight in priced)
+    weighted_yield = 0.0
+    covered_weight = 0.0
+    for holding, weight in priced:
+        ticker = str(holding.get("ticker", "")).upper()
+        value = as_float(fundamentals.get(ticker, {}).get("dividendYield"))
+        if value is not None and value >= 0:
+            weighted_yield += weight * value
+            covered_weight += weight
+    return {
+        "portfolio": weighted_yield / covered_weight if covered_weight > 0 else None,
+        "coverage": covered_weight / total_weight if total_weight > 0 else None,
+    }
+
+
+def _build_performance(
+    holdings: list[dict[str, Any]],
+    annual_detail_rows: list[dict[str, Any]],
+    fundamentals: dict[str, dict[str, Any]],
+    review_year: int,
+    adjusted_rows: Optional[list[dict[str, Any]]] = None,
+) -> dict[str, Any]:
+    """Build portfolio and benchmark metrics from the two InvestorHub series.
+
+    Price return comes from annual unadjusted-close rows. Total return uses
+    the adjusted-close SymbolYearReturn series, matching the existing holding
+    and sector tables. Tests and callers that only have annual rows use its
+    totalReturn as a fallback.
+    """
+    details = _annual_detail_map(annual_detail_rows)
+    adjusted_details = _annual_detail_map(adjusted_rows) if adjusted_rows is not None else details
+    portfolio: dict[str, dict[str, Any]] = {}
+    for period in ("1y", "3y", "5y"):
+        years = _period_years(review_year, period)
+        portfolio[f"price_{period}"] = _portfolio_period_return(
+            holdings, details, years, "priceReturn"
+        )
+        portfolio[f"total_{period}"] = _portfolio_period_return(
+            holdings, adjusted_details, years, "totalReturn"
+        )
+
+    benchmarks: dict[str, dict[str, Optional[float]]] = {}
+    for ticker in BENCHMARK_TICKERS:
+        benchmarks[ticker] = {}
+        for period in ("1y", "3y", "5y"):
+            years = _period_years(review_year, period)
+            values = [
+                _valid_annual_value(adjusted_details.get(ticker, {}).get(year), "totalReturn")
+                for year in years
+            ]
+            benchmarks[ticker][period] = _compound_annual_values(values)
+
+    composite: dict[str, Optional[float]] = {}
+    for period in ("1y", "3y", "5y"):
+        annual_returns: list[float] = []
+        for year in _period_years(review_year, period):
+            values = [
+                _valid_annual_value(adjusted_details.get(ticker, {}).get(year), "totalReturn")
+                for ticker in BENCHMARK_TICKERS
+            ]
+            if any(value is None for value in values):
+                annual_returns = []
+                break
+            annual_returns.append(
+                sum(COMPOSITE_WEIGHTS[ticker] * float(value) for ticker, value in zip(BENCHMARK_TICKERS, values))
+            )
+        composite[period] = _compound_annual_values(annual_returns)
+
+    yield_info = _portfolio_yield(holdings, fundamentals)
+    sp500_yield = as_float(fundamentals.get("SPY", {}).get("dividendYield"))
+    if sp500_yield is not None and sp500_yield < 0:
+        sp500_yield = None
+    portfolio_yield = yield_info.get("portfolio")
+    yield_info["sp500"] = sp500_yield
+    yield_info["spread"] = (
+        portfolio_yield - sp500_yield
+        if portfolio_yield is not None and sp500_yield is not None
+        else None
+    )
+    return {
+        "portfolio": portfolio,
+        "benchmarks": benchmarks,
+        "composite": composite,
+        "yield": yield_info,
+    }
 
 
 def _decade_returns(
@@ -784,6 +993,11 @@ def _fmt_number_pct(value: Optional[float]) -> str:
     return "n/a" if value is None else f"{value:+.1f}%"
 
 
+def _fmt_pp(value: Optional[float]) -> str:
+    """Format a decimal return/yield difference as percentage points."""
+    return "n/a" if value is None else f"{value * 100:+.1f} pp"
+
+
 def _metrics_line(item: dict[str, Any]) -> str:
     def annualized(value: Optional[float]) -> str:
         return "n/a" if value is None else f" ({value * 100:+.1f}% annualized)"
@@ -847,8 +1061,10 @@ def _render_report(
     sector_news: list[dict[str, str]],
     review_year: int,
     outlook_year: int,
+    performance: Optional[dict[str, Any]] = None,
 ) -> str:
     candidate_map = {item["ticker"]: item for item in candidates}
+    performance = performance or {}
     lines: list[str] = [
         f"# Year-End Investment Brief — {outlook_year} Outlook",
         "",
@@ -876,7 +1092,75 @@ def _render_report(
         )
     else:
         lines.append("- **Holdings flagged for sale/review:** none met the supplied evidence threshold; no forced sell recommendation is made.")
-    lines += ["", "## Sector rotation and benchmark trends", ""]
+
+    portfolio_metrics = performance.get("portfolio", {})
+    benchmark_metrics = performance.get("benchmarks", {})
+    composite_metrics = performance.get("composite", {})
+    yield_metrics = performance.get("yield", {})
+    lines += [
+        "",
+        "## Portfolio performance and benchmarks",
+        "",
+        "_Current-holdings proxy: current portfolio weights applied to annual holding returns with annual rebalancing; this is not a reconstruction of historical trades or cash flows._",
+        "",
+        f"| Period | Portfolio price return | Portfolio total return | S&P 500 total return (SPY) | Composite total return | Portfolio vs S&P 500 | Portfolio vs composite |",
+        "|---|---:|---:|---:|---:|---:|---:|",
+    ]
+    for period, label in (("1y", f"{review_year} (1Y)"), ("3y", "3Y cumulative"), ("5y", "5Y cumulative")):
+        price_metric = portfolio_metrics.get(f"price_{period}", {})
+        total_metric = portfolio_metrics.get(f"total_{period}", {})
+        portfolio_total = total_metric.get("return")
+        sp500_total = benchmark_metrics.get("SPY", {}).get(period)
+        composite_total = composite_metrics.get(period)
+        sp500_difference = (
+            portfolio_total - sp500_total
+            if portfolio_total is not None and sp500_total is not None
+            else None
+        )
+        composite_difference = (
+            portfolio_total - composite_total
+            if portfolio_total is not None and composite_total is not None
+            else None
+        )
+        lines.append(
+            f"| {label} | {pct(price_metric.get('return'))} | {pct(portfolio_total)} | "
+            f"{pct(sp500_total)} | {pct(composite_total)} | {_fmt_pp(sp500_difference)} | "
+            f"{_fmt_pp(composite_difference)} |"
+        )
+
+    lines += [
+        "",
+        "### Benchmark total returns",
+        "",
+        "| Benchmark | 1Y | 3Y cumulative | 5Y cumulative |",
+        "|---|---:|---:|---:|",
+    ]
+    for ticker, label in (
+        ("SPY", "SPY — S&P 500 ETF proxy"),
+        ("DIA", "DIA — Dow Jones Industrial Average ETF proxy"),
+        ("BND", "BND — total bond market ETF proxy"),
+    ):
+        values = benchmark_metrics.get(ticker, {})
+        lines.append(
+            f"| {label} | {pct(values.get('1y'))} | {pct(values.get('3y'))} | {pct(values.get('5y'))} |"
+        )
+    lines.append(
+        f"| 60% SPY / 30% DIA / 10% BND composite | {pct(composite_metrics.get('1y'))} | "
+        f"{pct(composite_metrics.get('3y'))} | {pct(composite_metrics.get('5y'))} |"
+    )
+    coverage_text = ", ".join(
+        f"{period.upper()} price {pct(portfolio_metrics.get(f'price_{period}', {}).get('coverage'), signed=False)} / "
+        f"total {pct(portfolio_metrics.get(f'total_{period}', {}).get('coverage'), signed=False)}"
+        for period in ("1y", "3y", "5y")
+    )
+    lines += [
+        "",
+        f"- **Current indicated yield:** portfolio {pct(yield_metrics.get('portfolio'), signed=False)} versus S&P 500 (SPY) {pct(yield_metrics.get('sp500'), signed=False)} ({_fmt_pp(yield_metrics.get('spread'))}); available-yield coverage {pct(yield_metrics.get('coverage'), signed=False)}.",
+        f"- **Return proxy coverage (price / total):** {coverage_text}. Holdings without complete history for a period are excluded, not assigned zero returns.",
+        "- **Composite method:** 60% SPY, 30% DIA, and 10% BND, rebalanced at each year boundary; component and composite returns are total returns.",
+        "",
+        "## Sector rotation and benchmark trends", "",
+    ]
     lines += [
         f"| Benchmark / sector ETF | {review_year} total return | 3Y annualized | 5Y annualized |",
         "|---|---:|---:|---:|",
@@ -964,7 +1248,9 @@ def _render_report(
         "## Methodology and limitations",
         "",
         f"- Candidate screen: active large-cap symbols with complete {review_year - 4}–{review_year} annual total-return histories, recent price/volume, ETF exclusions, and U.S.-style ticker filtering; InvestorHub has no exchange metadata, so listing identity is a conservative heuristic rather than verified exchange data.",
-        "- Returns use InvestorHub's precomputed adjusted total-return series. Missing or partial histories are shown as n/a rather than filled with estimates.",
+        "- Price returns use InvestorHub's annual unadjusted-close rows; total returns use its adjusted-close SymbolYearReturn series, consistent with the holding and sector tables. Missing or partial histories are shown as n/a rather than filled with estimates.",
+        "- Portfolio performance is a current-weight, annually rebalanced proxy because InvestorHub has current positions but no historical trade/cash-flow ledger; it is not actual historical portfolio performance. Coverage is shown for every period.",
+        "- Benchmark comparisons use SPY, DIA, and BND ETF total-return proxies. The composite is 60% SPY, 30% DIA, and 10% BND, rebalanced annually. Yield uses available current indicated-yield data; missing yields are not treated as zero.",
         "- Sector rotation is evaluated with the ETF benchmarks above and recent public news; correlation is not proof of causation.",
         "- Forward ranges are scenario estimates informed by the supplied returns, fundamentals, analyst targets where available, and news. They are not guaranteed outcomes.",
         "- Tax scenarios use only percentages and illustrative federal LTCG rates of 15%, 20%, and a 23.8% NIIT-inclusive case. InvestorHub lacks lot-level acquisition dates, so short-term/long-term character, state tax, and actual liability cannot be determined.",
@@ -1104,8 +1390,11 @@ def run(params: dict[str, Any], job: Any, litellm_client: Any = None) -> dict[st
         candidates = selected[:12]
 
         holding_tickers = {str(row.get("ticker", "")).upper() for row in holding_rows if row.get("ticker")}
-        detail_tickers = holding_tickers | set(SECTOR_ETFS) | {item["ticker"] for item in candidates}
+        detail_tickers = holding_tickers | set(SECTOR_ETFS) | set(BENCHMARK_TICKERS) | {item["ticker"] for item in candidates}
         detail_annual_rows = _annual_returns(client, detail_tickers, review_year - 4, review_year)
+        annual_detail_rows = _annual_return_details(
+            client, holding_tickers | set(BENCHMARK_TICKERS), review_year - 4, review_year
+        )
         all_metrics = _return_metrics(detail_annual_rows, review_year)
         fundamentals = _fundamentals(client, detail_tickers)
         prices: dict[str, float] = {}
@@ -1120,7 +1409,12 @@ def run(params: dict[str, Any], job: Any, litellm_client: Any = None) -> dict[st
             if ticker not in prices and as_float(fundamentals.get(ticker, {}).get("lastPrice")) is None
         }
         prices.update(_latest_price_fallback(client, missing_prices))
-        holdings = _build_holdings(holding_rows, all_metrics, fundamentals, prices)[:max_holdings]
+        all_holdings = _build_holdings(holding_rows, all_metrics, fundamentals, prices)
+        holdings = all_holdings[:max_holdings]
+        performance = _build_performance(
+            all_holdings, annual_detail_rows, fundamentals, review_year,
+            adjusted_rows=detail_annual_rows,
+        )
         sector_context, sector_metrics = _sector_context(client, review_year, local_now.year)
         sector_news = _attach_news(
             client, candidates, holdings, news_days, outlook_year, local_now.year
@@ -1129,9 +1423,10 @@ def run(params: dict[str, Any], job: Any, litellm_client: Any = None) -> dict[st
         context = {
             "review_year": review_year,
             "outlook_year": outlook_year,
-            "methodology": "Large-cap full-history screen; 1Y/3Y/5Y total returns; current-decade context; ETF sector rotation; recent public news.",
+            "methodology": "Large-cap full-history screen; 1Y/3Y/5Y total returns; current-decade context; current-weight portfolio and 60/30/10 benchmark proxy; ETF sector rotation; recent public news.",
             "tax_assumptions": "Percentage-only federal LTCG scenarios: 15%, 20%, and 23.8% NIIT-inclusive. No lot-level holding-period or state-tax data is available.",
             "sector_benchmarks": sector_context,
+            "portfolio_performance": performance,
             "candidates": [_public_candidate(item) for item in candidates],
             "holdings": [_public_holding(item) for item in holdings],
             "sector_news": sector_news,
@@ -1154,6 +1449,7 @@ Rules:
 - For every winner and sell/review item, the renderer will add the exact 1Y/3Y/5Y returns and tax scenarios. Do not repeat dollar values, share counts, account names, account types, emails, or cost-basis amounts.
 - For partial sales, name a real reallocation from the winner list or say 'a diversified ETF'; never use a placeholder such as BLAH.
 - Discuss past-year and possible forward sector rotation using the ETF benchmarks and sector news. Distinguish evidence from speculation.
+- Treat portfolio_performance as a current-weight proxy, not actual historical portfolio performance; use the deterministic report table for exact values and never invent missing data.
 - Do not claim precise tax liability. The renderer supplies percentage-only tax scenarios.
 - If evidence is insufficient, return an empty sell_review list and explain in notes.
 """
@@ -1169,7 +1465,8 @@ Rules:
         )
         normalized = _normalize_payload(payload, candidates, holdings)
         report = _render_report(
-            normalized, candidates, holdings, sector_context, sector_news, review_year, outlook_year
+            normalized, candidates, holdings, sector_context, sector_news, review_year, outlook_year,
+            performance=performance,
         )
         report = _redact_public_identifiers(report, user)
         _assert_public_safe(report, user)
@@ -1196,7 +1493,7 @@ Rules:
             published_url = public_url(LATEST_PATH, PUBLIC_ROOT, PUBLIC_BASE)
 
         return {
-            "summary": f"Annual investment brief generated for {outlook_year}: {len(normalized['winners'])} winners, {len(normalized['sell_review'])} holdings flagged, {len(holdings)} holdings reviewed.",
+            "summary": f"Annual investment brief generated for {outlook_year}: {len(normalized['winners'])} winners, {len(normalized['sell_review'])} holdings flagged, {len(all_holdings)} holdings reviewed.",
             "report": report,
             "artifact_path": str(artifact_path),
             "published_path": published_path,
@@ -1204,7 +1501,8 @@ Rules:
             "published_url": published_url,
             "winners": [item["ticker"] for item in normalized["winners"]],
             "sell_review": [item["ticker"] for item in normalized["sell_review"]],
-            "holdings_count": len(holdings),
+            "holdings_count": len(all_holdings),
+            "displayed_holdings_count": len(holdings),
             "candidate_count": len(candidates),
             "privacy_checked": True,
         }

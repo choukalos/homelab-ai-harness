@@ -45,6 +45,58 @@ class AnnualBriefTests(unittest.TestCase):
         rows[1]["hasFullData"] = 0
         self.assertIsNone(compound_return(rows, [2023, 2024, 2025]))
 
+    def test_portfolio_performance_weights_returns_and_composite(self):
+        holdings = [{"ticker": "AAA", "weight": 0.6}, {"ticker": "BBB", "weight": 0.4}]
+        rows = []
+        for ticker, price, total in (("AAA", 0.10, 0.12), ("BBB", 0.20, 0.22), ("SPY", 0.09, 0.10), ("DIA", 0.19, 0.20), ("BND", 0.04, 0.05)):
+            for year in range(2022, 2027):
+                rows.append({"ticker": ticker, "year": year, "priceReturn": price, "totalReturn": total, "hasFullData": 1})
+        fundamentals = {
+            "AAA": {"dividendYield": 0.01},
+            "BBB": {"dividendYield": 0.03},
+            "SPY": {"dividendYield": 0.02},
+        }
+        adjusted_rows = [dict(row) for row in rows]
+        annual_rows = [dict(row, totalReturn=0.99) for row in rows]
+        performance = investment._build_performance(
+            holdings, annual_rows, fundamentals, 2026, adjusted_rows=adjusted_rows
+        )
+        self.assertAlmostEqual(performance["portfolio"]["price_1y"]["return"], 0.14)
+        self.assertAlmostEqual(performance["portfolio"]["total_1y"]["return"], 0.16)
+        self.assertAlmostEqual(performance["portfolio"]["total_3y"]["return"], 1.16 ** 3 - 1)
+        self.assertAlmostEqual(performance["portfolio"]["total_5y"]["return"], 1.16 ** 5 - 1)
+        self.assertAlmostEqual(performance["benchmarks"]["SPY"]["1y"], 0.10)
+        self.assertAlmostEqual(performance["composite"]["1y"], 0.125)
+        self.assertAlmostEqual(performance["composite"]["3y"], 1.125 ** 3 - 1)
+        self.assertAlmostEqual(performance["yield"]["portfolio"], 0.018)
+        self.assertAlmostEqual(performance["yield"]["coverage"], 1.0)
+        self.assertAlmostEqual(performance["yield"]["spread"], -0.002)
+
+    def test_portfolio_performance_reports_incomplete_coverage_and_missing_yields(self):
+        holdings = [{"ticker": "AAA", "weight": 0.8}, {"ticker": "BBB", "weight": 0.2}]
+        rows = []
+        for year in range(2022, 2027):
+            rows.append({"ticker": "AAA", "year": year, "priceReturn": 0.09, "totalReturn": 0.10, "hasFullData": 1})
+        rows.append({"ticker": "BBB", "year": 2026, "priceReturn": 0.40, "totalReturn": 0.50, "hasFullData": 1})
+        for ticker, total in (("SPY", 0.10), ("DIA", 0.20)):
+            for year in range(2022, 2027):
+                rows.append({"ticker": ticker, "year": year, "priceReturn": total - 0.01, "totalReturn": total, "hasFullData": 1})
+        performance = investment._build_performance(
+            holdings,
+            rows,
+            {"AAA": {"dividendYield": 0.01}, "BBB": {"dividendYield": None}, "SPY": {"dividendYield": 0.02}},
+            2026,
+        )
+        self.assertAlmostEqual(performance["portfolio"]["total_1y"]["return"], 0.18)
+        self.assertEqual(performance["portfolio"]["total_1y"]["coverage"], 1.0)
+        self.assertAlmostEqual(performance["portfolio"]["total_3y"]["return"], 1.10 ** 3 - 1)
+        self.assertAlmostEqual(performance["portfolio"]["total_3y"]["coverage"], 0.8)
+        self.assertEqual(performance["portfolio"]["total_3y"]["holdings"], 1)
+        self.assertAlmostEqual(performance["yield"]["portfolio"], 0.01)
+        self.assertAlmostEqual(performance["yield"]["coverage"], 0.8)
+        self.assertIsNone(performance["composite"]["1y"])
+        self.assertIsNone(performance["composite"]["3y"])
+
     def test_tax_scenarios_are_percentage_based(self):
         full = investment._tax_impact(50.0, 1.0)
         self.assertTrue(full["available"])
@@ -245,7 +297,7 @@ class FakeJob:
 
 class FakeInvestmentClient:
     def __init__(self):
-        self.tickers = ["AAA", "BBB", "CCC", "TT", "SPY", "XLK"]
+        self.tickers = ["AAA", "BBB", "CCC", "TT", "SPY", "DIA", "BND", "XLK"]
 
     def mcp_call(self, tool_name, arguments, server_id=None, **kwargs):
         if tool_name == "search_news":
@@ -261,6 +313,13 @@ class FakeInvestmentClient:
             return {"rows": [{"ticker": ticker, "totalReturn": 0.5, "yearsInPeriod": 5, "hasFullData": 1} for ticker in ["AAA", "BBB", "CCC"]]}
         if "SymbolFundamentals" in sql:
             return {"rows": [{"ticker": ticker, "lastPrice": 100, "marketCap": 2000000000, "analystTargetMeanPrice": 120, "earningsGrowth": 0.2, "avgAnnualTotalReturn": 0.15, "beta": 1.1, "forwardPeRatio": 20, "profitMargin": 0.2, "operatingMargin": 0.25, "dividendYield": 0.01} for ticker in self.tickers]}
+        if "SymbolAnnualReturn" in sql:
+            rows = []
+            for ticker in self.tickers:
+                total = {"SPY": 0.10, "DIA": 0.20, "BND": 0.05}.get(ticker, 0.10)
+                for year in range(2021, 2026):
+                    rows.append({"ticker": ticker, "year": year, "priceReturn": total - 0.01, "totalReturn": total, "hasFullData": 1})
+            return {"rows": rows}
         if "SymbolYearReturn" in sql and "review_return" in sql:
             rows = []
             for ticker in ["AAA", "BBB", "CCC"]:
@@ -269,8 +328,9 @@ class FakeInvestmentClient:
         if "SymbolYearReturn" in sql:
             rows = []
             for ticker in self.tickers:
+                total = {"SPY": 0.10, "DIA": 0.20, "BND": 0.05}.get(ticker, 0.10)
                 for year in range(2021, 2026):
-                    rows.append({"ticker": ticker, "year": year, "totalReturn": 0.10, "hasFullData": 1})
+                    rows.append({"ticker": ticker, "year": year, "totalReturn": total, "hasFullData": 1})
             return {"rows": rows}
         return {"rows": []}
 
@@ -316,6 +376,9 @@ class AnnualBriefEndToEndTests(unittest.TestCase):
             self.assertTrue(Path(result["dated_path"]).exists())
             self.assertIn("Sell 50%", result["report"])
             self.assertIn("Current-decade total return", result["report"])
+            self.assertIn("Portfolio performance and benchmarks", result["report"])
+            self.assertIn("60% SPY / 30% DIA / 10% BND composite", result["report"])
+            self.assertIn("+12.5%", result["report"])
             self.assertIn("2.5%, 3.3%, and 4.0%", result["report"])
             self.assertNotIn("Chuck", result["report"])
             self.assertNotIn("$", result["report"])
